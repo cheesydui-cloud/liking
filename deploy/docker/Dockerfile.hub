@@ -1,0 +1,15 @@
+# Hub image. The workflow builds linux/amd64 and linux/arm64 binaries first.
+# buildx only copies the matching binary, so the image stays scratch.
+FROM scratch
+ARG TARGETARCH
+COPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY liking-server-linux-${TARGETARCH} /usr/local/bin/liking-server
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+EXPOSE 8899
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/local/bin/liking-server"]
+CMD ["--addr", "0.0.0.0:8899", "--db", "/var/lib/liking/panel.db"]
+HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 CMD ["/usr/local/bin/liking-server", "--health", "http://127.0.0.1:8899/healthz"]
+LABEL org.opencontainers.image.title="liking" \
+      org.opencontainers.image.source="https://github.com/cheesydui-cloud/liking" \
+      org.opencontainers.image.description="liking panel"

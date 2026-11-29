@@ -60,6 +60,8 @@ bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/cheesyd
 
 已有这份安装、又没有 systemd 服务时，直接 `liking-upgrade` 也会走容器。对所有地址开放端口用 `--addr 0.0.0.0:8899`。这种发布方式不信任转发头。
 
+1Panel 里想点容器后面的升级，镜像用 Docker Hub 上的 `duqiqiang/liking:latest`。数据目录、端口和原来的挂载保持不动。第一次把容器镜像从 `liking:panel` 改成 `duqiqiang/liking:latest` 并重建。之后每次发版都会推送 `:latest`，在容器那一行点升级即可。
+
 ## 升级
 
 ```bash
