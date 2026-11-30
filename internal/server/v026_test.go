@@ -143,8 +143,45 @@ func TestShouldResetClampsShortMonth(t *testing.T) {
 		t.Fatal("feb 28 should reset when day is 31")
 	}
 	mar1 := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
-	if shouldResetAt(u, nil, mar1) {
-		t.Fatal("mar 1 is not the clamped reset day")
+	if !shouldResetAt(u, nil, mar1) {
+		t.Fatal("mar 1 should catch up a missed feb 28 reset")
+	}
+	reset := &db.User{TrafficResetDay: 31, CycleStart: time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC).Unix()}
+	if shouldResetAt(reset, nil, mar1) {
+		t.Fatal("mar 1 should not reset again after the feb 28 cycle")
+	}
+}
+
+func TestShouldResetCatchesMissedCalendarDay(t *testing.T) {
+	loc := time.UTC
+	day := 29
+	opened := time.Date(2026, 11, 5, 8, 0, 0, 0, loc).Unix()
+	cases := []struct {
+		name  string
+		start int64
+		at    time.Time
+		want  bool
+	}{
+		{"after reset day", opened, time.Date(2026, 11, 30, 12, 0, 0, 0, loc), true},
+		{"on reset day", opened, time.Date(2026, 11, 29, 0, 0, 0, 0, loc), true},
+		{"before reset day", opened, time.Date(2026, 11, 28, 23, 0, 0, 0, loc), false},
+		{"already reset this cycle", time.Date(2026, 11, 29, 0, 0, 0, 0, loc).Unix(), time.Date(2026, 11, 30, 12, 0, 0, 0, loc), false},
+		{"opened after boundary", time.Date(2026, 11, 29, 9, 0, 0, 0, loc).Unix(), time.Date(2026, 11, 30, 12, 0, 0, 0, loc), false},
+		{"next month catch-up", opened, time.Date(2026, 12, 1, 1, 0, 0, 0, loc), true},
+		{"no cycle before day", 0, time.Date(2026, 11, 28, 12, 0, 0, 0, loc), false},
+		{"no cycle after day", 0, time.Date(2026, 11, 30, 12, 0, 0, 0, loc), true},
+		{"no cycle next month before day", 0, time.Date(2026, 12, 1, 12, 0, 0, 0, loc), false},
+	}
+	for _, tc := range cases {
+		u := &db.User{TrafficResetDay: day, CycleStart: tc.start}
+		if got := shouldResetAt(u, nil, tc.at); got != tc.want {
+			t.Errorf("%s: got %v want %v", tc.name, got, tc.want)
+		}
+	}
+	pkg := &db.Package{ResetDay: 29}
+	u := &db.User{CycleStart: opened}
+	if !shouldResetAt(u, pkg, time.Date(2026, 11, 30, 12, 0, 0, 0, loc)) {
+		t.Fatal("package reset day should catch up when the user day is unset")
 	}
 }
 

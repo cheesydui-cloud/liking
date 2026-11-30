@@ -313,14 +313,20 @@ func shouldResetAt(u *db.User, pkg *db.Package, t time.Time) bool {
 		day = u.TrafficResetDay
 	}
 	if day > 0 {
-		if t.Day() != db.ResetDayOn(t, day) {
+		// Reset at the billing boundary, then catch up if that calendar day was
+		// missed. Same-month cycle_start used to skip the reset day entirely
+		// when the account was opened or the package was bound earlier that month.
+		boundary := db.MonthResetStart(t, day)
+		if boundary.IsZero() || t.Before(boundary) {
 			return false
 		}
-		if u.CycleStart == 0 {
-			return true
+		if u.CycleStart <= 0 {
+			// No recorded cycle. Wait for this month's reset instant so the
+			// tail of an unknown previous cycle is not cleared early.
+			thisMonth := time.Date(t.Year(), t.Month(), db.ResetDayOn(t, day), 0, 0, 0, 0, t.Location())
+			return !t.Before(thisMonth)
 		}
-		prev := time.Unix(u.CycleStart, 0).In(t.Location())
-		return prev.Year() != t.Year() || prev.Month() != t.Month()
+		return time.Unix(u.CycleStart, 0).Before(boundary)
 	}
 	if cycle > 0 && u.CycleStart > 0 {
 		return t.Unix() >= u.CycleStart+int64(cycle)*86400
