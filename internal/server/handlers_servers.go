@@ -492,13 +492,29 @@ func findAgentBinary(goos, arch string) string {
 	if runtime.GOOS == goos && runtime.GOARCH == arch {
 		candidates = append(candidates, filepath.Join("bin", "liking-agent"), filepath.Join(".", "liking-agent"))
 	}
+	return pickAgentBinary(candidates)
+}
+
+// pickAgentBinary prefers a file that matches this panel version. A Docker Hub
+// upgrade replaces the image but leaves the previous agent on the host mount.
+// The first large file used to win, so one-click upgrade kept reading that old
+// build.
+func pickAgentBinary(candidates []string) string {
+	fallback := ""
 	for _, p := range candidates {
 		st, err := os.Stat(p)
-		if err == nil && st.Size() > 1<<20 && !st.IsDir() {
+		if err != nil || st.IsDir() || st.Size() <= 1<<20 {
+			continue
+		}
+		if fallback == "" {
+			fallback = p
+		}
+		ok, err := agentBinaryHasVersion(p, version.Version)
+		if err == nil && ok {
 			return p
 		}
 	}
-	return ""
+	return fallback
 }
 
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {

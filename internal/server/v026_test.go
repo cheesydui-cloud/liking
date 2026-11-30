@@ -5,12 +5,35 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"liking/internal/db"
+	"liking/internal/version"
 	"liking/internal/wsproto"
 )
+
+func TestPickAgentBinaryPrefersPanelVersion(t *testing.T) {
+	dir := t.TempDir()
+	oldPath := filepath.Join(dir, "old")
+	newPath := filepath.Join(dir, "new")
+	pad := bytes.Repeat([]byte("x"), 1<<20+8)
+	if err := os.WriteFile(oldPath, pad, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	matched := append(append([]byte{}, pad...), []byte(version.VersionMarker)...)
+	if err := os.WriteFile(newPath, matched, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := pickAgentBinary([]string{oldPath, newPath}); got != newPath {
+		t.Fatalf("got %s", got)
+	}
+	if got := pickAgentBinary([]string{oldPath}); got != oldPath {
+		t.Fatalf("fallback got %s", got)
+	}
+}
 
 func TestFindAgentBinaryRejectsTraversal(t *testing.T) {
 	if findAgentBinary("linux", "amd64/../panel.db") != "" {
