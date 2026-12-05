@@ -1181,6 +1181,7 @@ export default function Users() {
             <div>计费流量</div><div className="r-num">在线</div><div>状态</div><div>启用</div><div></div>
           </div>
         <SortableGrid
+          items={rows}
           className="machine-grid row-table row-user"
           onPreview={(next) => {
             order.hold()

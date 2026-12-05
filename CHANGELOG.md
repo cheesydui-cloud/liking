@@ -2,6 +2,18 @@
 
 每个版本必须先写本章节，再打 tag / 发 GitHub Release。
 
+## v0.3.65 — 2026-12-05
+
+用户页可以打开了。
+
+### 变更
+- 用户列表把用户数据传回表格。上一版漏了这一项，打开用户页会提示 Cannot read properties of undefined (reading 'map')
+
+### 升级注意
+- 这次只改管理页。订阅、清零、机器人和节点上的 Agent 都不变
+- 容器升级后刷新用户页即可。不用为这次点一键升级
+- 回滚：`liking-upgrade --release v0.3.64`。Docker 用 `liking-upgrade docker --release v0.3.64`。镜像已切到 Docker Hub 的，把标签从 `latest` 改回 `0.3.64` 后重建
+
 ## v0.3.64 — 2026-12-05
 
 管理页的实例、节点、套餐和用户改成对齐的表格。总览报警改成一行一条。
