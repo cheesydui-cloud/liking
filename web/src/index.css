@@ -3177,3 +3177,317 @@ html.ux-admin .is-rows .machine-title {
 html.ux-admin .is-rows .machine-host {
   margin-top: 1px;
 }
+
+/* ---------------- 第五批：真正的行式表格（DOM 重写，不是把卡片横过来） ---------------- */
+
+html.ux-admin .row-srv {
+  --cols: minmax(200px, 300px) 88px 92px 92px 56px 120px 92px 92px 48px 104px 1fr;
+}
+html.ux-admin .row-head {
+  display: grid;
+  grid-template-columns: var(--cols);
+  column-gap: 10px;
+  align-items: center;
+  padding: 8px 14px;
+  border: 1px solid var(--color-line);
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--color-app);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-ink-mut);
+  letter-spacing: 0.02em;
+}
+html.ux-admin .row-table {
+  grid-template-columns: 1fr !important;
+  gap: 0 !important;
+  border: 1px solid var(--color-line);
+  border-top: 0;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+html.ux-admin .row-table .row-item {
+  display: grid;
+  grid-template-columns: var(--cols);
+  column-gap: 10px;
+  align-items: center;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--color-line-soft);
+  border-left: 3px solid transparent;
+  background: var(--color-surface);
+}
+html.ux-admin .row-table .row-item:last-child {
+  border-bottom: 0;
+}
+html.ux-admin .row-table .row-item.is-live {
+  border-left-color: var(--color-ok);
+}
+html.ux-admin .row-table .row-item.is-fault {
+  border-left-color: var(--color-danger);
+}
+html.ux-admin .row-table .row-item.is-off {
+  border-left-color: #d4d4d8;
+}
+html.ux-admin .row-table .row-item.is-warn {
+  border-left-color: var(--color-warn);
+}
+@media (hover: hover) and (pointer: fine) {
+  html.ux-admin .row-table .row-item:hover {
+    background: #fcfcfd;
+  }
+  html.dark.ux-admin .row-table .row-item:hover {
+    background: #1f1f22;
+  }
+}
+html.ux-admin .row-item .r-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+html.ux-admin .row-item .r-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+html.ux-admin .row-item .r-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--color-ink-mut);
+}
+html.ux-admin .row-item .r-sub > * {
+  white-space: nowrap;
+  flex: none;
+}
+html.ux-admin .row-item .r-sub > .truncate {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.ux-admin .row-item .r-cell {
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--color-ink-soft);
+}
+html.ux-admin .row-item .r-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+/* 表头的数字列也要右对齐，否则标签左对齐、数据右对齐，看着像错列 */
+html.ux-admin .row-head .r-num {
+  text-align: right;
+  font-family: var(--font-mono);
+}
+html.ux-admin .row-item .r-tiny {
+  font-size: 12px;
+  line-height: 1.45;
+}
+html.ux-admin .row-item .r-mut {
+  color: var(--color-ink-mut);
+}
+html.ux-admin .row-item .r-bad {
+  color: var(--color-danger);
+}
+html.ux-admin .row-item .r-mt {
+  margin-top: 3px;
+}
+html.ux-admin .row-item .r-link {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+html.ux-admin .row-item .r-acts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+html.ux-admin .row-item .machine-name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+html.ux-admin .row-item .icon-btn.is-mini {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+}
+html.ux-admin .row-item .meter {
+  height: 4px;
+}
+html.ux-admin .row-item .row-band {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 7px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+html.ux-admin .row-item .row-band.is-fault {
+  background: var(--badge-danger-bg);
+  color: var(--badge-danger-fg);
+}
+html.ux-admin .row-item .row-band.is-warn {
+  background: var(--badge-warn-bg);
+  color: var(--badge-warn-fg);
+}
+html.ux-admin .row-item .row-band.is-info {
+  background: var(--badge-info-bg);
+  color: var(--badge-info-fg);
+}
+html.ux-admin .row-item .row-band-msg {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 套餐行：11 列（模板写字面量，避免变量继承差异） */
+html.ux-admin .row-pkg {
+  --cols: minmax(180px, 260px) 88px 60px 56px 60px 88px 84px 92px 82px 64px 96px 1fr;
+}
+html.ux-admin .row-head.row-pkg,
+html.ux-admin .row-table.row-pkg .row-item {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 10px;
+  align-items: center;
+}
+html.ux-admin .row-head.row-pkg > *,
+html.ux-admin .row-table.row-pkg .row-item > * {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+html.ux-admin .row-head.row-pkg > *:nth-child(1),
+html.ux-admin .row-table.row-pkg .row-item > *:nth-child(1) {
+  flex: 1 1 220px;
+}
+html.ux-admin .row-head.row-pkg > *:nth-child(2),
+html.ux-admin .row-table.row-pkg .row-item > *:nth-child(2) { width: 88px; }
+html.ux-admin .row-head.row-pkg > *:nth-child(3),
+html.ux-admin .row-table.row-pkg .row-item > *:nth-child(3) { width: 58px; }
+html.ux-admin .row-head.row-pkg > *:nth-child(4),
+html.ux-admin .row-table.row-pkg .row-item > *:nth-child(4) { width: 54px; }
+html.ux-admin .row-head.row-pkg > *:nth-child(5),
+html.ux-admin .row-table.row-pkg .row-item > *:nth-child(5) { width: 60px; }
+html.ux-admin .row-head.row-pkg > *:nth-child(6),
+html.ux-admin .row-table.row-pkg .row-item > *:nth-child(6) { width: 84px; }
+html.ux-admin .row-head.row-pkg > *:nth-child(7),
+html.ux-admin .row-table.row-pkg .row-item > *:nth-child(7) { width: 80px; }
+html.ux-admin .row-head.row-pkg > *:nth-child(8),
+html.ux-admin .row-table.row-pkg .row-item > *:nth-child(8) { width: 88px; }
+html.ux-admin .row-head.row-pkg > *:nth-child(9),
+html.ux-admin .row-table.row-pkg .row-item > *:nth-child(9) { width: 80px; }
+html.ux-admin .row-head.row-pkg > *:nth-child(10),
+html.ux-admin .row-table.row-pkg .row-item > *:nth-child(10) { width: 62px; }
+html.ux-admin .row-head.row-pkg > *:nth-child(11),
+html.ux-admin .row-table.row-pkg .row-item > *:nth-child(11) { width: 96px; }
+html.ux-admin .row-item .r-linkbtn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--color-accent);
+  cursor: pointer;
+}
+html.ux-admin .row-item .r-linkbtn:hover {
+  text-decoration: underline;
+}
+
+/* 节点行：7 列 */
+html.ux-admin .row-node {
+  --cols: minmax(200px, 300px) 140px 80px 110px 150px 88px 120px 1fr;
+}
+
+/* 用户行：9 列（首列是勾选） */
+html.ux-admin .row-user {
+  --cols: 26px minmax(180px, 260px) 96px 92px 150px 56px 80px 52px 200px 1fr;
+}
+html.ux-admin .row-user .row-item .node-check {
+  margin: 0;
+}
+html.ux-admin .row-user .row-item .ux-sw {
+  margin-right: 0;
+}
+
+/* 总览告警：一墙卡片 → 紧凑列表（每行一条，严重/注意用左侧色条） */
+html.ux-admin .alert-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+html.ux-admin .alert-card {
+  flex-direction: row;
+  align-items: center;
+  min-height: 0;
+  padding: 7px 12px;
+  border-radius: 8px;
+  box-shadow: none;
+  border-left-width: 3px;
+  background: var(--color-surface);
+}
+html.ux-admin .alert-card.is-fault {
+  border-left-color: var(--color-danger);
+}
+html.ux-admin .alert-card.is-warn {
+  border-left-color: var(--color-warn);
+}
+html.ux-admin .alert-card .alert-card-k {
+  flex: none;
+  gap: 6px;
+  margin-right: 10px;
+}
+html.ux-admin .alert-card .alert-card-name {
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0;
+  flex: none;
+  max-width: 40%;
+}
+html.ux-admin .alert-card .alert-card-reason {
+  margin: 0 0 0 10px;
+  font-size: 12px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+/* 窄屏兜底：表头和行一起横向滚动，不隐藏标签（隐藏后数字没有含义） */
+html.ux-admin .row-wrap {
+  display: contents;
+}
+html.ux-admin .row-wrap.is-scroll {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+html.ux-admin .row-wrap.is-scroll .row-head,
+html.ux-admin .row-wrap.is-scroll .row-item {
+  min-width: 900px;
+}
+html.ux-admin .row-wrap.is-scroll .row-head.row-pkg,
+html.ux-admin .row-wrap.is-scroll .row-table.row-pkg .row-item {
+  min-width: 1120px;
+}
+html.ux-admin .row-wrap.is-scroll .row-head.row-srv,
+html.ux-admin .row-wrap.is-scroll .row-table.row-srv .row-item {
+  min-width: 1180px;
+}
+html.ux-admin .node-cluster .row-table {
+  border-top: 1px solid var(--color-line);
+  margin-bottom: 14px;
+}

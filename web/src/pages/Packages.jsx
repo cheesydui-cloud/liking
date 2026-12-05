@@ -444,9 +444,15 @@ export default function Packages() {
           } />
         </div>
       ) : (
+        <div className="row-wrap is-scroll">
+        <div className="row-head row-pkg">
+          <div>套餐</div><div className="r-num">流量</div><div>计费</div><div className="r-num">节点</div>
+          <div className="r-num">用户</div><div>清零</div><div>限速</div><div>分流</div>
+          <div>访问</div><div>防泄漏</div><div></div>
+        </div>
         <SortableGrid
           items={list}
-          className="machine-grid is-rows"
+          className="machine-grid row-table row-pkg"
           onPreview={(next) => {
             order.hold()
             setList(prev => putList('packages', spliceById(prev, next), cacheGen()))
@@ -459,74 +465,41 @@ export default function Packages() {
             const fwLines = (p.forward_ids || []).map(id => forwards.find(x => Number(x.id) === Number(id))).filter(Boolean)
             const nodeTip = meta.names.length ? meta.names.join('、') : (meta.servers.join(' · ') || undefined)
             return (
-              <div key={p.id} className={`machine is-pkg${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
-                <div className="machine-head">
+              <div key={p.id} className={`row-item is-pkg${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
+                <div className="r-name">
+                  <DragHandle drag={drag} />
                   <div className="min-w-0 flex-1">
-                    <div className="machine-title">
-                      <span className="machine-name truncate">{p.name}</span>
+                    <div className="r-title"><span className="machine-name truncate">{p.name}</span></div>
+                    <div className="r-sub">
+                      <span className="truncate" title={nodeTip}>{p.remark || meta.servers.join(' · ') || (meta.all ? '还没选节点' : '—')}</span>
+                      {fwLines.length ? <span>流量中转 {fwLines.length}</span> : null}
                     </div>
-                    {p.remark ? (
-                      <div className="machine-host">
-                        <span className="machine-remark" title={p.remark}>{p.remark}</span>
-                      </div>
-                    ) : null}
-                    {meta.servers.length ? (
-                      <div className="machine-host">
-                        <span className="machine-host-addr" title={nodeTip}>{meta.servers.join(' · ')}</span>
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="machine-toolbar">
-                    <DragHandle drag={drag} />
-                    <button type="button" className="icon-btn" onClick={() => startEdit(p)} aria-label="编辑套餐" title="编辑">
-                      <Icon name="pencil" size={14} />
-                    </button>
-                    <MoreMenu iconOnly items={[
-                      { label: '编辑', onSelect: () => startEdit(p) },
-                      { label: '预览', onSelect: () => openPreview(p) },
-                      { label: '删除', danger: true, onSelect: () => del(p.id) },
-                    ]} />
                   </div>
                 </div>
-                <div className="machine-metrics">
-                  <Metric label={p.reset_mode === 'anniversary' ? '每月' : '流量'} value={trafficLabel(p.traffic_bytes)} />
-                  <Metric label="计费" value={p.direction === 'twoway' ? '双向' : '单向'} />
-                  <Metric label="节点" value={meta.all ? '0' : String(meta.count)} />
-                  <Metric label="用户" value={String(n)} title="查看用这个套餐的用户" onClick={(e) => { e.stopPropagation(); setUserPkg(p) }} />
-                  <Metric label="清零" value={p.reset_mode === 'anniversary' ? '按开通日' : '不清零'} plain />
-                  <Metric label="限速" value={speedLine(p)} plain />
-                  <Metric label="分流" value={ruleLine(p.sub_rule_preset)} plain />
-                  <Metric label="访问" value={accessLine(p)} plain />
-                  <Metric label="防泄漏" value={p.leak_protect ? '开' : '关'} plain />
+                <div className="r-cell r-num">{trafficLabel(p.traffic_bytes)}</div>
+                <div className="r-cell">{p.direction === 'twoway' ? '双向' : '单向'}</div>
+                <div className="r-cell r-num" title={nodeTip}>{meta.all ? '0' : String(meta.count)}</div>
+                <div className="r-cell r-num">
+                  <button type="button" className="r-linkbtn" title="查看用这个套餐的用户" onClick={(e) => { e.stopPropagation(); setUserPkg(p) }}>{n}</button>
                 </div>
-                <div className="pkg-card-nodes" title={nodeTip}>
-                  {meta.all && fwLines.length === 0 ? (
-                    <div className="pkg-card-more">还没选节点，订阅里不会有线路</div>
-                  ) : meta.lines.slice(0, 4).map(line => (
-                    <div key={line.id} className="pkg-card-node">
-                      <span className="pkg-card-node-proto">{line.proto}</span>
-                      <span className="pkg-card-node-name">{line.name}{line.mult ? ` ×${line.mult}` : ''}</span>
-                      {line.transit ? <span className="line-tag">中转</span> : null}
-                    </div>
-                  ))}
-                  {!meta.all && meta.lines.length > 4 ? (
-                    <div className="pkg-card-more">还有 {meta.lines.length - 4} 个</div>
-                  ) : null}
-                  {fwLines.slice(0, 3).map(fw => (
-                    <div key={`fw-${fw.id}`} className="pkg-card-node">
-                      <span className="pkg-card-node-proto">流量</span>
-                      <span className="pkg-card-node-name">{fw.name || '流量中转'}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="machine-foot">
-                  <button type="button" className="machine-ports" onClick={() => openPreview(p)}>预览</button>
-                  <button type="button" className="row-act" onClick={() => startEdit(p)}>编辑</button>
+                <div className="r-cell">{p.reset_mode === 'anniversary' ? '按开通日' : '不清零'}</div>
+                <div className="r-cell">{speedLine(p)}</div>
+                <div className="r-cell">{ruleLine(p.sub_rule_preset)}</div>
+                <div className="r-cell">{accessLine(p)}</div>
+                <div className="r-cell">{p.leak_protect ? '开' : '关'}</div>
+                <div className="r-cell r-acts">
+                  <button type="button" className="row-act" onClick={() => openPreview(p)}>预览</button>
+                  <MoreMenu iconOnly items={[
+                    { label: '编辑', onSelect: () => startEdit(p) },
+                    { label: '预览', onSelect: () => openPreview(p) },
+                    { label: '删除', danger: true, onSelect: () => del(p.id) },
+                  ]} />
                 </div>
               </div>
             )
           }}
         />
+        </div>
       )}
       <Modal open={formOpen} title={editId ? '编辑套餐' : '新建套餐'} onClose={closeForm} size="lg" footer={
         <>
@@ -839,4 +812,7 @@ export default function Packages() {
     </div>
   )
 }
+
+
+
 

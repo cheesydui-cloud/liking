@@ -805,7 +805,11 @@ export default function Nodes() {
           />
         </div>
       ) : (
-        <div>
+        <div className="row-wrap is-scroll">
+          <div className="row-head row-node">
+            <div>节点</div><div>协议</div><div className="r-num">端口</div><div className="r-num">全站</div>
+            <div>实时</div><div>状态</div><div></div>
+          </div>
           {groups.map(({ server: s, nodes }) => {
             const userForwards = list.filter(x => Number(x.owner_user_id) && Number(x.server_id) === Number(s.id)).length
             return (
@@ -818,7 +822,7 @@ export default function Nodes() {
               </div>
               <SortableGrid
                   items={nodes}
-                  className="machine-grid is-rows"
+                  className="machine-grid row-table row-node"
                   onPreview={(next) => {
                     order.hold()
                     setList(prev => putList('inbounds', spliceById(prev, next), cacheGen()))
@@ -829,67 +833,55 @@ export default function Nodes() {
                     const chain = inb.line_kind === 'chain' || !!inb.exit_uri
                     const used = (inb.used_up || 0) + (inb.used_down || 0)
                     const exitSrv = inb.profile === 'wireguard' ? servers.find(x => Number(x.id) === wgExitServerID(inb)) : null
+                    const subs = []
+                    if (inb.reject_cn) subs.push('拒绝中国 IP')
+                    if (inb.profile === 'wireguard') subs.push(exitSrv ? `家宽 ${exitSrv.name}` : '还没选家宽')
+                    if (chain) subs.push(`转到 ${landingText(inb, byID)}`)
                     return (
-                      <div key={inb.id} className={`machine ${nodeTone(st)}${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
-                        <div className="machine-head">
+                      <div key={inb.id} className={`row-item ${nodeTone(st)}${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
+                        <div className="r-name">
+                          <DragHandle drag={drag} />
                           <div className="min-w-0 flex-1">
-                            <div className="machine-title">
+                            <div className="r-title">
                               <span className="machine-name truncate">{inb.name}</span>
                               {chain ? <span className="line-tag">中转</span> : null}
-                              <LineStatus status={st} />
                             </div>
-                            {inb.reject_cn ? (
-                              <div className="machine-host">
-                                <span className="text-[12px] text-ink-mut">拒绝中国 IP</span>
-                              </div>
-                            ) : null}
-                            {inb.profile === 'wireguard' ? (
-                              <div className="machine-host">
-                                <span className="text-[12px] text-ink-mut">{exitSrv ? `家宽 ${exitSrv.name}` : '还没选家宽'}</span>
-                              </div>
-                            ) : null}
-                            {chain ? (
-                              <div className="machine-host">
-                                <span className="text-[12px] text-ink-mut truncate">转到 {landingText(inb, byID)}</span>
-                              </div>
-                            ) : null}
-                          </div>
-                          <div className="machine-toolbar">
-                            <DragHandle drag={drag} />
-                            <button type="button" className="icon-btn" onClick={() => startEdit(inb)} aria-label="编辑节点" title="编辑">
-                              <Icon name="pencil" size={14} />
-                            </button>
-                            <MoreMenu iconOnly items={[
-                              { label: '编辑', onSelect: () => startEdit(inb) },
-                              { label: '复制', onSelect: () => copyShare(inb) },
-                              { label: '参数', onSelect: () => setParamInb(inb) },
-                              { label: '探测端口', onSelect: () => probeListen(inb) },
-                              { sep: true },
-                              ...(inb.profile === 'wireguard' ? [] : [{ label: inb.reject_cn ? '允许中国 IP' : '拒绝中国 IP', onSelect: () => toggleRejectCN(inb) }]),
-                              { label: inb.enabled ? '停用' : '启用', onSelect: () => toggle(inb) },
-                              { sep: true },
-                              { label: '删除', danger: true, onSelect: () => delLine(inb.id) },
-                            ]} />
+                            <div className="r-sub">
+                              <span className="truncate" title={subs.join(' · ')}>{subs.join(' · ') || `${inb.listen || '0.0.0.0'}:${inb.port}`}</span>
+                            </div>
                           </div>
                         </div>
-                        <div className="machine-metrics">
-                          <Metric label="协议" value={protoShort(inb.profile)} plain />
-                          <Metric label="端口" value={String(inb.port || '')} />
-                          <Metric label="全站" value={fmtBytes(used)} />
-                          <Metric label="实时" stack value={s.online ? (
+                        <div className="r-cell font-mono">{protoShort(inb.profile)}</div>
+                        <div className="r-cell r-num">{inb.port}</div>
+                        <div className="r-cell r-num">{fmtBytes(used)}</div>
+                        <div className="r-cell">
+                          {s.online ? (
                             <>
-                              <span className="speed-up">↑ {fmtBps(inb.net_up_bps)}</span>
-                              <span className="speed-down">↓ {fmtBps(inb.net_down_bps)}</span>
+                              <div className="r-tiny speed-up">↑ {fmtBps(inb.net_up_bps)}</div>
+                              <div className="r-tiny speed-down">↓ {fmtBps(inb.net_down_bps)}</div>
                             </>
-                          ) : '—'} />
+                          ) : <div className="r-tiny r-mut">—</div>}
                         </div>
-                        {st === '离线' ? <div className="text-[12px] text-ink-mut px-3 pb-1">实例离线，累计是上次在线时的数字</div> : null}
-                        {st === '流量已满' ? <div className="text-[12px] px-3 pb-1" style={{ color: 'var(--color-danger)' }}>实例流量已满，节点已停用</div> : null}
-                        <div className="machine-foot">
-                          <button type="button" className="machine-ports" onClick={() => setParamInb(inb)}>参数</button>
-                          <button type="button" className="row-act" onClick={() => probeListen(inb)}>探测端口</button>
+                        <div className="r-cell"><LineStatus status={st} /></div>
+                        <div className="r-cell r-acts">
                           <button type="button" className="row-act" onClick={() => copyShare(inb)}>复制</button>
+                          <MoreMenu iconOnly items={[
+                            { label: '编辑', onSelect: () => startEdit(inb) },
+                            { label: '复制', onSelect: () => copyShare(inb) },
+                            { label: '参数', onSelect: () => setParamInb(inb) },
+                            { label: '探测端口', onSelect: () => probeListen(inb) },
+                            { sep: true },
+                            ...(inb.profile === 'wireguard' ? [] : [{ label: inb.reject_cn ? '允许中国 IP' : '拒绝中国 IP', onSelect: () => toggleRejectCN(inb) }]),
+                            { label: inb.enabled ? '停用' : '启用', onSelect: () => toggle(inb) },
+                            { sep: true },
+                            { label: '删除', danger: true, onSelect: () => delLine(inb.id) },
+                          ]} />
                         </div>
+                        {st === '离线' || st === '流量已满' ? (
+                          <div className={`row-band ${st === '流量已满' ? 'is-fault' : 'is-warn'}`}>
+                            <span className="row-band-msg">{st === '流量已满' ? '实例流量已满，节点已停用' : '实例离线，累计是上次上线时的数字'}</span>
+                          </div>
+                        ) : null}
                       </div>
                     )
                   }}
@@ -1245,4 +1237,8 @@ export default function Nodes() {
     </div>
   )
 }
+
+
+
+
 

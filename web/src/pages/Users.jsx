@@ -1175,9 +1175,13 @@ export default function Users() {
           <Empty title="没有匹配的用户" hint="换个关键词或套餐筛选。" />
         </div>
       ) : (
+        <div className="row-wrap is-scroll">
+          <div className="row-head row-user">
+            <div></div><div>用户</div><div>套餐</div><div className="r-num">到期</div>
+            <div>计费流量</div><div className="r-num">在线</div><div>状态</div><div>启用</div><div></div>
+          </div>
         <SortableGrid
-          items={rows}
-          className="machine-grid is-user-grid"
+          className="machine-grid row-table row-user"
           onPreview={(next) => {
             order.hold()
             setList(prev => putList('users', spliceById(prev, next), cacheGen()))
@@ -1193,78 +1197,44 @@ export default function Users() {
             const downOver = capBps > 0 && (u.net_down_bps || 0) > capBps
             const hint = wgHint(u)
             const ratePlain = wgSilent(u) && !(u.net_up_bps > 0) && !(u.net_down_bps > 0)
+            const liveCount = asArray(u.live_nodes).length
+            const status = !u.enabled ? '停用' : (liveCount ? '在线' : '离线')
+            const statusTone = !u.enabled ? '' : (liveCount ? ' is-live' : ' is-off')
             return (
-              <div key={u.id} className={`machine ${userTone(u)}${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
-                <div className="machine-head">
-                  <button
-                    type="button"
-                    className={`node-check shrink-0 mt-1 ${selected.has(u.id) ? 'is-on' : ''}`}
-                    aria-pressed={selected.has(u.id)}
-                    aria-label={selected.has(u.id) ? '取消选择' : '选择'}
-                    onClick={() => toggleSelect(u.id)}
-                  >
-                    {selected.has(u.id) ? '✓' : ''}
-                  </button>
+              <div key={u.id} className={`row-item${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
+                <button
+                  type="button"
+                  className={`node-check ${selected.has(u.id) ? 'is-on' : ''}`}
+                  aria-pressed={selected.has(u.id)}
+                  aria-label={selected.has(u.id) ? '取消选择' : '选择'}
+                  onClick={() => toggleSelect(u.id)}
+                >
+                  {selected.has(u.id) ? '✓' : ''}
+                </button>
+                <div className="r-name">
+                  <DragHandle drag={drag} />
                   <div className="min-w-0 flex-1">
-                    <div className="machine-title">
+                    <div className="r-title">
                       <span className="machine-name truncate">{u.username}</span>
                       {u.tg_bound ? <TGMark /> : null}
                       <UserFlags u={u} />
                     </div>
-                    {u.remark ? (
-                      <div className="machine-host">
-                        <span className="machine-remark" title={u.remark}>{u.remark}</span>
-                      </div>
-                    ) : null}
-                    {asArray(u.live_nodes).length ? (
-                      <div className="machine-host">
-                        <span className="text-[12px] text-ink-mut truncate" title={asArray(u.live_nodes).map(n => n.inbound_name || n.server_name).join('、')}>
-                          在线 {asArray(u.live_nodes).map(n => n.inbound_name || n.server_name).filter(Boolean).join(' · ') || '连接中'}
-                        </span>
-                      </div>
-                    ) : null}
-                    {hint ? (
-                      <div className="machine-host">
-                        <span className="text-[12px] text-ink-mut truncate" title={hint}>{hint}</span>
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="machine-toolbar">
-                    <DragHandle drag={drag} />
-                    <button type="button" className="icon-btn" onClick={() => openEdit(u)} aria-label="编辑用户" title="编辑">
-                      <Icon name="pencil" size={14} />
-                    </button>
-                    <MoreMenu iconOnly items={[
-                      { label: '编辑', onSelect: () => openEdit(u) },
-                      { label: '分流规则', onSelect: () => setRuleUser(u) },
-                      { label: '访问限制', onSelect: () => setDenyUser(u) },
-                      { label: 'IP 白名单', onSelect: () => setIpUser(u) },
-                      { label: '预览节点', onSelect: () => openPreview(u) },
-                      { label: '重置密码', onSelect: () => resetPassword(u) },
-                      { sep: true },
-                      { label: '流量', onSelect: () => openTraffic(u) },
-                      { label: u.enabled ? '停用' : '启用', onSelect: () => toggleEnabled(u) },
-                      { sep: true },
-                      { label: '删除', danger: true, onSelect: () => remove(u) },
-                    ]} />
+                    <div className="r-sub">
+                      {u.remark ? <span className="truncate" title={u.remark}>{u.remark}</span> : null}
+                      {liveCount ? <span className="truncate">在线 {asArray(u.live_nodes).map(n => n.inbound_name || n.server_name).filter(Boolean).join(' · ') || '连接中'}</span> : null}
+                      {hint ? <span className="truncate" title={hint}>{hint}</span> : null}
+                    </div>
                   </div>
                 </div>
-                <div className="machine-metrics">
-                  <Metric label="套餐" value={u.package_name || '未绑定'} plain />
-                  <Metric label="到期" value={expTs ? fmtDateShort(expTs) : '不限期'} danger={expired} />
-                  <Metric label="清零" value={Number(u.traffic_reset_day) > 0 ? `每月 ${u.traffic_reset_day} 号` : '—'} plain />
-                  <Metric label="额度" value={cap > 0 ? fmtBytes(cap) : '不限'} />
-                  <Metric label="计费" value={u.direction === 'twoway' ? '双向' : '单向'} plain />
-                  <Metric label="已用" value={fmtBytes(used)} />
-                  <Metric label="上行" value={wgRate(u, u.net_up_bps)} plain={ratePlain} tone={ratePlain || upOver ? undefined : 'up'} danger={upOver} />
-                  <Metric label="下行" value={wgRate(u, u.net_down_bps)} plain={ratePlain} tone={ratePlain || downOver ? undefined : 'down'} danger={downOver} />
-                </div>
-                <div className="machine-meter">
+                <div className="r-cell"><span className="badge">{u.package_name || '未绑定'}</span></div>
+                <div className={`r-cell r-num${expired ? ' r-bad' : ''}`}>{expTs ? fmtDateShort(expTs) : '不限期'}</div>
+                <div className="r-cell">
                   <Meter value={used} max={cap} />
-                  {cap > 0 ? <div className="text-[12px] text-ink-mut mt-1">剩余 {fmtBytes(Math.max(0, cap - used))}</div> : null}
+                  <div className="r-num r-tiny r-mt">{fmtBytes(used)}{cap > 0 ? <span className="r-mut"> / {fmtBytes(cap)}</span> : null}</div>
                 </div>
-                <div className="machine-foot">
-                  {/* 行内开关：只做「启用/停用」这种可逆操作；停用仍走原来的二次确认 */}
+                <div className="r-cell r-num">{liveCount || '—'}</div>
+                <div className="r-cell"><span className={`status-word${statusTone}`}>{status}</span></div>
+                <div className="r-cell">
                   <button
                     type="button"
                     role="switch"
@@ -1274,16 +1244,30 @@ export default function Users() {
                     className={`ux-sw${u.enabled ? ' is-on' : ''}`}
                     onClick={() => toggleEnabled(u)}
                   />
-                  <button type="button" className="machine-ports" onClick={() => setSubUser(u)}>订阅</button>
-                  <button type="button" className="row-act" onClick={() => copyCard(u)}>复制名片</button>
-                  {asArray(u.live_nodes).length ? (
-                    <button type="button" className="row-act" onClick={() => kickUser(u)}>踢下线</button>
-                  ) : null}
+                </div>
+                <div className="r-cell r-acts">
+                  <button type="button" className="row-act" onClick={() => setSubUser(u)}>订阅</button>
+                  <button type="button" className="row-act" onClick={() => copyCard(u)}>名片</button>
+                  {liveCount ? <button type="button" className="row-act" onClick={() => kickUser(u)}>踢下线</button> : null}
+                  <MoreMenu iconOnly items={[
+                    { label: '编辑', onSelect: () => openEdit(u) },
+                    { label: '分流规则', onSelect: () => setRuleUser(u) },
+                    { label: '访问限制', onSelect: () => setDenyUser(u) },
+                    { label: 'IP 白名单', onSelect: () => setIpUser(u) },
+                    { label: '预览节点', onSelect: () => openPreview(u) },
+                    { label: '重置密码', onSelect: () => resetPassword(u) },
+                    { sep: true },
+                    { label: '流量', onSelect: () => openTraffic(u) },
+                    { label: u.enabled ? '停用' : '启用', onSelect: () => toggleEnabled(u) },
+                    { sep: true },
+                    { label: '删除', danger: true, onSelect: () => remove(u) },
+                  ]} />
                 </div>
               </div>
             )
           }}
         />
+        </div>
       )}
       <Modal open={formOpen} title={editing ? `编辑 ${editUser.username}` : '新建用户'} onClose={closeForm} size="lg" footer={
         <>

@@ -860,9 +860,22 @@ export default function Servers() {
           <Empty title="没有匹配的实例" hint="换个关键词或筛选。" />
         </div>
       ) : (
+        <div className="row-wrap is-scroll">
+        <div className="row-head row-srv">
+          <div>名称</div>
+          <div>状态</div>
+          <div className="r-num">上行</div>
+          <div className="r-num">下行</div>
+          <div className="r-num">负载</div>
+          <div>已用</div>
+          <div>Agent</div>
+          <div>到期</div>
+          <div className="r-num">节点</div>
+          <div></div>
+        </div>
         <SortableGrid
           items={visible}
-          className="machine-grid is-rows"
+          className="machine-grid row-table row-srv"
           onPreview={(next) => {
             order.hold()
             setList(prev => putList('servers', spliceById(prev, next), cacheGen()))
@@ -878,157 +891,139 @@ export default function Servers() {
             const expSoon = !expired && s.expires_at && Number(s.expires_at) * 1000 < Date.now() + 7 * 86400 * 1000
             const quotaPct = s.traffic_limit ? Math.min(100, Math.floor(used * 100 / Number(s.traffic_limit))) : 0
             const cardBusy = busyId === s.id || upgradeBusy || syncBusy
+            const cores = parseCores(s.cores)
+            const band = (() => {
+              if (fresh) {
+                return { tone: 'info', msg: '还没装 Agent。复制命令到机器上以 root 执行。', label: '复制安装命令', icon: 'copy', onClick: () => showInstall(s.id) }
+              }
+              if (s.last_error) {
+                if (/nftables/i.test(s.last_error)) {
+                  return { tone: 'fault', msg: s.last_error, label: s.can_push_nft ? '安装 nftables' : '先升级 Agent', disabled: cardBusy, onClick: () => nftCta(s) }
+                }
+                if (/wireguard-tools/i.test(s.last_error)) {
+                  return { tone: 'fault', msg: s.last_error, label: s.can_push_wg ? '安装 WireGuard' : '先升级 Agent', disabled: cardBusy, onClick: () => wgCta(s) }
+                }
+                return { tone: 'fault', msg: s.last_error }
+              }
+              if (s.needs_reinstall) {
+                return { tone: 'warn', msg: 'Agent 版本太旧，需要重装', label: '复制安装命令', icon: 'copy', onClick: () => showInstall(s.id) }
+              }
+              if (s.online && s.needs_upgrade) {
+                return { tone: 'warn', msg: '有新版本可用', label: cardBusy ? '升级中…' : '一键升级', disabled: cardBusy, onClick: () => upgradeAgent(s) }
+              }
+              if (s.online && s.has_clock && clockDrifted(s.clock_skew_ms)) {
+                return { tone: 'warn', msg: `时钟${clockOff(s.clock_skew_ms)}，SS 可能连不上`, label: '对齐时间', disabled: cardBusy, onClick: () => syncTime(s) }
+              }
+              return null
+            })()
             return (
-              <div key={s.id} className={`machine ${machineTone(s)}${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
-                <div className="machine-head">
+              <div key={s.id} className={`row-item ${machineTone(s)}${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
+                <div className="r-name">
+                  <DragHandle drag={drag} />
                   <div className="min-w-0 flex-1">
-                    <div className="machine-title">
+                    <div className="r-title">
                       <span className="machine-name truncate">{s.name}</span>
-                      <LineStatus status={st} />
                       {expired ? <Badge tone="danger">已到期</Badge> : expSoon ? <Badge tone="warn">即将到期</Badge> : null}
-                      {s.needs_reinstall ? <Badge tone="warn">需重装</Badge>
-                        : s.needs_upgrade ? <Badge tone="warn">可升级</Badge> : null}
-                      {s.over_quota ? <Badge tone="danger">流量已满</Badge>
-                        : quotaPct >= 80 ? <Badge tone="warn">{quotaPct}%</Badge> : null}
+                      {s.over_quota ? <Badge tone="danger">流量已满</Badge> : quotaPct >= 80 ? <Badge tone="warn">{quotaPct}%</Badge> : null}
                     </div>
-                    <div className="machine-host">
-                      <span className="machine-host-addr">{s.public_host || '未填公开地址'}</span>
-                      <button type="button" className="icon-btn" onClick={() => saveHost(s)} aria-label="改公开地址" title="改公开地址">
-                        <Icon name="pencil" size={13} />
+                    <div className="r-sub">
+                      <span className="font-mono truncate">{s.public_host || '未填公开地址'}</span>
+                      <span className="r-mut">端口 {formatPortRange(s)}</span>
+                      <button type="button" className="icon-btn is-mini" onClick={() => saveHost(s)} aria-label="改公开地址" title="改公开地址">
+                        <Icon name="pencil" size={12} />
                       </button>
+                      {cores.map(c => <span key={c} className={`core-tag is-${c}`}>{coreLabel(c)}</span>)}
                     </div>
-                  </div>
-                  <div className="machine-toolbar">
-                    <DragHandle drag={drag} />
-                    {s.online && !fresh ? (
-                      <button type="button" className="row-act" disabled={cardBusy} onClick={() => sync(s.id)}>同步</button>
-                    ) : null}
-                    <MoreMenu iconOnly items={[
-                      { label: '安装命令', onSelect: () => showInstall(s.id) },
-                      { label: '从 CF 同步', onSelect: () => openCF(s) },
-                      { label: '改公开地址', onSelect: () => saveHost(s) },
-                      { label: '编辑', hint: '名称、端口区间、到期、流量、IPv6', onSelect: () => openEdit(s) },
-                      {
-                        label: '放行端口',
-                        hint: s.can_allow_port ? '放行这台机器自己的防火墙' : (s.online ? '需先升级 Agent' : '需在线'),
-                        disabled: !s.online || cardBusy,
-                        onSelect: () => openAllow(s),
-                      },
-                      { label: '推送核心', hint: s.can_push_cores ? '安装或卸载 Xray / sing-box / Mita，也可装 WireGuard、nftables' : (s.online ? '需先升级 Agent' : '需在线'), onSelect: () => openCores(s) },
-                      ...(parseCores(s.cores).includes('wireguard') ? [{
-                        label: '卸载 WireGuard',
-                        danger: true,
-                        hint: s.can_remove_wg ? '关掉隧道并卸掉 wg、wg-quick' : (s.online ? '需先升级 Agent' : '需在线'),
-                        disabled: !s.online || cardBusy,
-                        onSelect: () => removeWG(s),
-                      }] : []),
-                      {
-                        label: '对齐时间',
-                        hint: s.can_sync_time ? '偏差超过 5 秒会拨正，并尽量打开 NTP' : (s.online ? '需先升级 Agent' : '需在线'),
-                        disabled: !s.online || cardBusy,
-                        onSelect: () => syncTime(s),
-                      },
-                      {
-                        label: bbrOn(s) ? '恢复系统 TCP' : '开启 BBR',
-                        hint: s.can_tune_bbr ? '只改这台机器的 TCP，UDP 节点不变。客户端不用改。' : (s.online ? '需先升级 Agent' : '需在线'),
-                        disabled: !s.online || cardBusy,
-                        onSelect: () => tuneBBR(s),
-                      },
-                      { label: '流量上限', onSelect: () => saveLimit(s) },
-                      {
-                        label: s.disable_ipv6 ? '允许 IPv6' : '禁止 IPv6',
-                        hint: s.disable_ipv6 ? '重新获取 IPv6 地址' : '立刻清掉 IPv6 地址，随时可再打开',
-                        onSelect: () => toggleIPv6(s),
-                      },
-                      { sep: true },
-                      {
-                        label: '一键升级',
-                        hint: s.needs_reinstall ? '版本太旧，将打开安装命令' : (s.online ? '升到面板版本并重启' : '需在线'),
-                        disabled: !s.online || cardBusy,
-                        onSelect: () => upgradeAgent(s),
-                      },
-                      { label: '轮换令牌', onSelect: () => rotateToken(s) },
-                      { sep: true },
-                      { label: '一键卸载', danger: true, disabled: !s.online || cardBusy, hint: s.needs_reinstall ? '版本太旧，无法远程卸载' : '同机不删面板', onSelect: () => uninstallAgent(s) },
-                      { label: '删除实例', danger: true, onSelect: () => del(s.id) },
-                    ]} />
                   </div>
                 </div>
-                <ServerDates s={s} />
-                {fresh ? (
-                  <div className="machine-fresh">
-                    <div className="text-[12px] text-ink-mut mb-2">还没装 Agent。复制命令到机器上以 root 执行。</div>
-                    <button type="button" className="btn-primary h-8 w-full" onClick={() => showInstall(s.id)}>
-                      <Icon name="copy" size={14} /> 复制安装命令
-                    </button>
+                <div className="r-cell"><LineStatus status={st} /></div>
+                <div className="r-cell r-num">{s.online ? fmtBps(s.net_up_bps) : '—'}</div>
+                <div className="r-cell r-num">{s.online ? fmtBps(s.net_down_bps) : '—'}</div>
+                <div className="r-cell r-num">{loadAvg}</div>
+                <div className="r-cell">
+                  <Meter value={used} max={Number(s.traffic_limit) || 0} />
+                  <div className="r-num r-tiny r-mt">
+                    {fmtBytes(used)}{s.traffic_limit ? <span className="r-mut"> / {fmtBytes(Number(s.traffic_limit))}</span> : null}
                   </div>
-                ) : s.online ? (
-                  <>
-                    <div className="machine-metrics">
-                      <Metric label="上行" value={fmtBps(s.net_up_bps)} tone="up" />
-                      <Metric label="下行" value={fmtBps(s.net_down_bps)} tone="down" />
-                      <Metric label="负载" value={loadAvg} />
-                      <Metric label="已用流量" value={fmtBytes(used)} />
-                    </div>
-                    <div className="machine-meter">
-                      <Meter value={used} max={Number(s.traffic_limit) || 0} />
-                    </div>
-                  </>
-                ) : (
-                  s.last_error ? <div className="machine-fault">{s.last_error}</div> : null
-                )}
-                {s.online && s.last_error ? (
-                  <div>
-                    <div className="machine-fault">{s.last_error}</div>
-                    {/nftables/i.test(s.last_error) ? (
-                      <div className="px-3 pb-2">
-                        <button type="button" className="btn-primary h-8 w-full" disabled={cardBusy} onClick={() => nftCta(s)}>
-                          {busyId === s.id ? '处理中…' : (s.can_push_nft ? '安装 nftables' : '先升级 Agent')}
-                        </button>
-                      </div>
-                    ) : null}
-                    {/wireguard-tools/i.test(s.last_error) ? (
-                      <div className="px-3 pb-2">
-                        <button type="button" className="btn-primary h-8 w-full" disabled={cardBusy} onClick={() => wgCta(s)}>
-                          {busyId === s.id ? '处理中…' : (s.can_push_wg ? '安装 WireGuard' : '先升级 Agent')}
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-                {!fresh && !(/nftables|wireguard-tools/i.test(s.last_error || '')) && s.needs_reinstall ? (
-                  <div className="px-3 pb-2">
-                    <button type="button" className="btn-primary h-8 w-full" onClick={() => showInstall(s.id)}>
-                      <Icon name="copy" size={14} /> 复制安装命令
-                    </button>
-                  </div>
-                ) : null}
-                {!fresh && s.online && s.needs_upgrade && !s.needs_reinstall && !(/nftables|wireguard-tools/i.test(s.last_error || '')) ? (
-                  <div className="px-3 pb-2">
-                    <button type="button" className="btn-primary h-8 w-full" disabled={cardBusy} onClick={() => upgradeAgent(s)}>
-                      {busyId === s.id ? '升级中…' : '一键升级'}
-                    </button>
-                  </div>
-                ) : null}
-                {s.online && s.has_clock && clockDrifted(s.clock_skew_ms) ? (
-                  <div className="px-3 pb-2">
-                    <div className="machine-clock">时钟{clockOff(s.clock_skew_ms)}，SS 可能连不上</div>
-                    <button type="button" className="btn-primary h-8 w-full" disabled={cardBusy} onClick={() => syncTime(s)}>
-                      {busyId === s.id ? '对齐中…' : '对齐时间'}
-                    </button>
-                  </div>
-                ) : null}
-                {!fresh ? <ServerMeta s={s} onRemoveWG={removeWG} /> : null}
-                <div className="machine-foot">
-                  <button type="button" className="machine-ports" onClick={() => openEdit(s)} title="编辑实例">
-                    端口 {formatPortRange(s)}
-                  </button>
-                  <Link to={`/nodes?server=${s.id}`} className="row-act">{n} 个节点</Link>
                 </div>
+                <div className="r-cell">
+                  <div className="r-tiny">{s.agent_ver || '—'}</div>
+                  <div className="r-tiny r-mut">{fmtAgo(s.last_seen)}</div>
+                </div>
+                <div className="r-cell">
+                  <div className={`r-tiny${expired ? ' r-bad' : ''}`}>{fmtExpires(s.expires_at)}</div>
+                  <div className="r-tiny r-mut">{fmtResetDay(s.traffic_reset_day)}</div>
+                </div>
+                <div className="r-cell r-num"><Link to={`/nodes?server=${s.id}`} className="r-link">{n}</Link></div>
+                <div className="r-cell r-acts">
+                  {s.online && !fresh ? (
+                    <button type="button" className="row-act" disabled={cardBusy} onClick={() => sync(s.id)}>同步</button>
+                  ) : null}
+                  <MoreMenu iconOnly items={[
+                    { label: '安装命令', onSelect: () => showInstall(s.id) },
+                    { label: '从 CF 同步', onSelect: () => openCF(s) },
+                    { label: '改公开地址', onSelect: () => saveHost(s) },
+                    { label: '编辑', hint: '名称、端口区间、到期、流量、IPv6', onSelect: () => openEdit(s) },
+                    {
+                      label: '放行端口',
+                      hint: s.can_allow_port ? '放行这台机器自己的防火墙' : (s.online ? '需先升级 Agent' : '需在线'),
+                      disabled: !s.online || cardBusy,
+                      onSelect: () => openAllow(s),
+                    },
+                    { label: '推送核心', hint: s.can_push_cores ? '安装或卸载 Xray / sing-box / Mita，也可装 WireGuard、nftables' : (s.online ? '需先升级 Agent' : '需在线'), onSelect: () => openCores(s) },
+                    ...(cores.includes('wireguard') ? [{
+                      label: '卸载 WireGuard',
+                      danger: true,
+                      hint: s.can_remove_wg ? '关掉隧道并卸掉 wg、wg-quick' : (s.online ? '需先升级 Agent' : '需在线'),
+                      disabled: !s.online || cardBusy,
+                      onSelect: () => removeWG(s),
+                    }] : []),
+                    {
+                      label: '对齐时间',
+                      hint: s.can_sync_time ? '偏差超过 5 秒会拨正，并尽量打开 NTP' : (s.online ? '需先升级 Agent' : '需在线'),
+                      disabled: !s.online || cardBusy,
+                      onSelect: () => syncTime(s),
+                    },
+                    {
+                      label: bbrOn(s) ? '恢复系统 TCP' : '开启 BBR',
+                      hint: s.can_tune_bbr ? '只改这台机器的 TCP，UDP 节点不变。客户端不用改。' : (s.online ? '需先升级 Agent' : '需在线'),
+                      disabled: !s.online || cardBusy,
+                      onSelect: () => tuneBBR(s),
+                    },
+                    { label: '流量上限', onSelect: () => saveLimit(s) },
+                    {
+                      label: s.disable_ipv6 ? '允许 IPv6' : '禁止 IPv6',
+                      hint: s.disable_ipv6 ? '重新获取 IPv6 地址' : '立刻清掉 IPv6 地址，随时可再打开',
+                      onSelect: () => toggleIPv6(s),
+                    },
+                    { sep: true },
+                    {
+                      label: '一键升级',
+                      hint: s.needs_reinstall ? '版本太旧，将打开安装命令' : (s.online ? '升到面板版本并重启' : '需在线'),
+                      disabled: !s.online || cardBusy,
+                      onSelect: () => upgradeAgent(s),
+                    },
+                    { label: '轮换令牌', onSelect: () => rotateToken(s) },
+                    { sep: true },
+                    { label: '一键卸载', danger: true, disabled: !s.online || cardBusy, hint: s.needs_reinstall ? '版本太旧，无法远程卸载' : '同机不删面板', onSelect: () => uninstallAgent(s) },
+                    { label: '删除实例', danger: true, onSelect: () => del(s.id) },
+                  ]} />
+                </div>
+                {band ? (
+                  <div className={`row-band is-${band.tone}`}>
+                    <span className="row-band-msg" title={band.msg}>{band.msg}</span>
+                    {band.label ? (
+                      <button type="button" className="btn-ghost h-7" style={{ padding: '0 10px', fontSize: 12 }} disabled={band.disabled} onClick={band.onClick}>
+                        {band.icon ? <Icon name={band.icon} size={13} /> : null}{band.label}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             )
           }}
         />
+        </div>
       )}
 
       <Modal open={formOpen} title="添加实例" onClose={() => setFormOpen(false)} footer={
@@ -1375,4 +1370,8 @@ function UpgradeReportList({ report }) {
     </div>
   )
 }
+
+
+
+
 
