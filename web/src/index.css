@@ -3491,3 +3491,157 @@ html.ux-admin .node-cluster .row-table {
   border-top: 1px solid var(--color-line);
   margin-bottom: 14px;
 }
+
+/* 中转：一行一条。绿实线为通，红虚线为断，灰虚线为未测 */
+html.ux-admin .fwd-scroll {
+  overflow-x: auto;
+}
+html.ux-admin .fwd-list {
+  min-width: 920px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+html.ux-admin .fwd-row {
+  display: grid;
+  grid-template-columns: minmax(168px, 240px) minmax(220px, 1fr) 76px auto auto;
+  gap: 8px 14px;
+  align-items: center;
+  padding: 11px 14px 12px;
+  border-bottom: 1px solid var(--color-line-soft);
+}
+html.ux-admin .fwd-row:last-child {
+  border-bottom: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  html.ux-admin .fwd-row:hover { background: #fcfcfd; }
+  html.dark.ux-admin .fwd-row:hover { background: #1f1f22; }
+}
+html.ux-admin .fwd-id {
+  min-width: 0;
+}
+html.ux-admin .fwd-id .r-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+html.ux-admin .fwd-id .machine-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+html.ux-admin .fwd-sub {
+  margin-top: 3px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--color-ink-mut);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html.ux-admin .fwd-sub.is-bad {
+  color: var(--color-danger);
+}
+html.ux-admin .fwd-track {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+html.ux-admin .fwd-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+  width: 92px;
+  min-width: 0;
+  padding-top: 2px;
+}
+html.ux-admin .fwd-cell.has-seg::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: calc(50% + 6px);
+  width: calc(100% - 12px);
+  border-top: 2px solid #d4d4d8;
+}
+html.ux-admin .fwd-cell.has-seg.is-up::after { border-top-color: #15803d; }
+html.ux-admin .fwd-cell.has-seg.is-udp::after { border-top-color: #2563eb; }
+html.ux-admin .fwd-cell.has-seg.is-down::after,
+html.ux-admin .fwd-cell.has-seg.is-skip::after { border-top-style: dashed; }
+html.ux-admin .fwd-cell.has-seg.is-down::after { border-top-color: #dc2626; }
+html.ux-admin .fwd-dot {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #c8c8ce;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.05);
+}
+html.ux-admin .fwd-dot.is-up {
+  background: #15803d;
+  box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.14);
+}
+html.ux-admin .fwd-dot.is-down {
+  background: #dc2626;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14);
+}
+html.ux-admin .fwd-dot.is-udp {
+  background: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+html.ux-admin .fwd-hop-name {
+  max-width: 100%;
+  margin-top: 6px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--color-ink-mut);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html.ux-admin .fwd-lat {
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-mut);
+  text-align: right;
+  white-space: nowrap;
+}
+html.ux-admin .fwd-lat.is-ok { color: var(--color-ok); }
+html.ux-admin .fwd-lat.is-bad { color: var(--color-danger); }
+html.ux-admin .fwd-row .row-act {
+  justify-self: end;
+  min-width: 64px;
+  font-weight: 500;
+  background: var(--color-surface);
+}
+html.ux-admin .fwd-row .more-menu {
+  justify-self: end;
+}
+html.ux-admin .fwd-row .icon-btn {
+  background: transparent;
+  border-color: transparent;
+}
+html.ux-admin .fwd-row .icon-btn:hover {
+  background: var(--color-fill);
+  border-color: var(--color-line);
+}
+html.ux-admin .fwd-foot {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--color-ink-mut);
+}
+html.dark.ux-admin .fwd-cell.has-seg::after { border-top-color: #3f3f46; }
+html.dark.ux-admin .fwd-cell.has-seg.is-up::after { border-top-color: #4ade80; }
+html.dark.ux-admin .fwd-cell.has-seg.is-down::after { border-top-color: #f87171; }
+html.dark.ux-admin .fwd-cell.has-seg.is-udp::after { border-top-color: #93c5fd; }
+html.dark.ux-admin .fwd-dot { background: #3f3f46; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06); }
+html.dark.ux-admin .fwd-dot.is-up { background: #4ade80; box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.18); }
+html.dark.ux-admin .fwd-dot.is-down { background: #f87171; box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.18); }
+html.dark.ux-admin .fwd-dot.is-udp { background: #93c5fd; box-shadow: 0 0 0 3px rgba(147, 197, 253, 0.18); }

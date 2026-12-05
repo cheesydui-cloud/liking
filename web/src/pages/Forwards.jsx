@@ -9,12 +9,11 @@ import { useToast, useDialog } from '../components/Layout'
 import { formatPortRange } from '../lib/ports'
 import { hopStatus, isDirectNode, nodeStatus } from '../lib/status'
 import { parseShareURI } from '../lib/share'
-import { RelayDiagram } from '../components/RelayDiagram'
 import {
   LAND_PROFILES, MAX_HOPS, inboundSettings, forwardKind, kindLabel, protoShort,
   formatSocks, hopText, hopProto, pathHops, landingText, usedPortsText, hopFromSaved,
 } from '../lib/forwards'
-import { Empty, Field, Icon, LineStatus, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows } from '../components/ui'
+import { Empty, Field, FilterTabs, Icon, LineStatus, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows } from '../components/ui'
 
 function emptyHop() {
   return { kind: 'panel', inbound_id: '', sk5_host: '', sk5_port: '1080', sk5_user: '', sk5_pass: '', uri: '' }
@@ -284,6 +283,60 @@ function latencyValue(row) {
   if (row.state === 'busy') return '…'
   if (row.state === 'ok') return `${row.ms} ms`
   return '失败'
+}
+
+function trackTone(status) {
+  if (status === 'up' || status === 'down' || status === 'udp') return status
+  return 'skip'
+}
+
+function nodeTone(i, marks) {
+  if (!marks.length) return 'skip'
+  const seg = i === 0 ? marks[0] : marks[i - 1]
+  const st = trackTone(seg && seg.status)
+  // 失败段的起点仍算通，红点落在断掉的那一跳上
+  if (i === 0 && st === 'down') return 'up'
+  return st
+}
+
+function reachFailText(reach) {
+  if (!reach || reach.state === 'busy') return ''
+  if (reach.state === 'err') return reach.error || '测通失败'
+  const bad = asArray(reach.hops).find(h => h.status === 'down')
+  if (!bad) return ''
+  const where = bad.to_name || (bad.host ? `${bad.host}${bad.port ? `:${bad.port}` : ''}` : '')
+  return ['测通失败', where, bad.error].filter(Boolean).join('：')
+}
+
+function latCell(reach, probe) {
+  const hops = asArray(reach?.hops)
+  if (reach?.state === 'busy' || probe?.state === 'busy') return { text: '…', tone: '' }
+  if (reach?.state === 'err' || hops.some(h => h.status === 'down')) return { text: '不通', tone: 'is-bad' }
+  if (probe?.state === 'err') return { text: '失败', tone: 'is-bad' }
+  if (probe?.state === 'ok') return { text: `${probe.ms} ms`, tone: 'is-ok' }
+  const lats = hops.map(h => Number(h.latency_ms)).filter(n => n > 0)
+  if (reach?.state === 'ok' && lats.length) return { text: `${lats[lats.length - 1]} ms`, tone: 'is-ok' }
+  return { text: '—', tone: '' }
+}
+
+function RelayTrack({ parts, marks, label }) {
+  const nodes = (parts || []).filter(Boolean).map(String)
+  const list = asArray(marks)
+  if (nodes.length < 2) return <div className="fwd-track" />
+  return (
+    <div className="fwd-track" role="img" aria-label={label || nodes.join(' 到 ')}>
+      {nodes.map((name, i) => {
+        const next = i < nodes.length - 1 ? list[i] : null
+        const seg = next ? ` has-seg is-${trackTone(next.status)}` : ''
+        return (
+          <span key={`${i}-${name}`} className={`fwd-cell${seg}`}>
+            <span className={`fwd-dot is-${nodeTone(i, list)}`} />
+            <span className="fwd-hop-name" title={name}>{name}</span>
+          </span>
+        )
+      })}
+    </div>
+  )
 }
 
 function formFromInbound(inb) {
@@ -938,14 +991,18 @@ function ForwardsPanel() {
       />
       {pollErr ? <div className="alert-row is-warn mb-4">{pollErr}</div> : null}
       {forwards.length > 0 || traffic.length > 0 ? (
-        <div className="flex flex-col sm:flex-row gap-2 mb-3">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2 mb-3">
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="搜索入口 / 落地 / 实例" />
-          <select className="input-field toolbar-select" value={kindFilter} onChange={e => setKindFilter(e.target.value)}>
-            <option value="">全部类型</option>
-            <option value="chain">链式</option>
-            <option value="port">端口中转</option>
-            <option value="traffic">流量中转</option>
-          </select>
+          <FilterTabs
+            value={kindFilter}
+            onChange={setKindFilter}
+            items={[
+              ['', `全部 ${forwards.length + traffic.length}`],
+              ['chain', `链式 ${forwards.filter(x => forwardKind(x) === 'chain').length}`],
+              ['port', `端口 ${forwards.filter(x => forwardKind(x) === 'port').length}`],
+              ['traffic', `流量 ${traffic.length}`],
+            ]}
+          />
         </div>
       ) : null}
 
@@ -964,56 +1021,41 @@ function ForwardsPanel() {
           <Empty title="没有匹配的中转" hint="换个关键词或类型。" />
         </div>
       ) : (
-        <div className="machine-grid">
+        <div className="fwd-scroll">
+          <div className="fwd-list">
           {trafficRows.map(fw => {
             const stale = trafficNeedsAgent(fw, serversByID)
             const title = fw.name || '流量中转'
             const reach = reaches[`traffic-${fw.id}`]
-            const reachNote = reach?.state === 'busy' ? '通断测试中…' : reach?.state === 'ok' ? reachFoot(reach.hops) : ''
-            const reachDetail = asArray(reach?.hops).map(h => h.error || h.note).filter(Boolean).join(' · ')
+            const fail = reachFailText(reach)
+            const hopsN = (fw.hops || []).length
+            const sub = fail || [
+              fw.enabled === false ? '已停用' : '',
+              '流量中转',
+              hopsN ? `${hopsN} 跳` : '直达落地',
+              `落地 ${protoShort(fw.landing_profile) || fw.landing_name || '—'}`,
+            ].filter(Boolean).join(' · ')
+            const lat = latCell(reach, null)
+            const probed = reach?.state === 'ok' || reach?.state === 'err'
+            const on = fw.enabled !== false
             return (
-              <div key={`tf-${fw.id}`} className="machine is-static">
-                <div className="machine-head">
-                  <div className="min-w-0 flex-1">
-                    <div className="machine-title">
-                      <span className="machine-name truncate">{title}</span>
-                      <LineStatus status={fw.enabled === false ? '停用' : '正常'} />
-                    </div>
-                    <div className="machine-host">
-                      <span className="machine-host-addr">{fw.entry_server_name || '—'}{fw.entry_host ? ` · ${fw.entry_host}:${fw.entry_port || ''}` : ''}</span>
-                    </div>
-                  </div>
-                  <div className="machine-toolbar">
-                    <button type="button" className="icon-btn" onClick={() => startEditTraffic(fw)} aria-label="编辑流量中转" title="编辑">
-                      <Icon name="pencil" size={14} />
-                    </button>
-                    <MoreMenu iconOnly items={[
-                      { label: '编辑', onSelect: () => startEditTraffic(fw) },
-                      { label: '测通断', onSelect: () => probeReach('traffic', fw.id) },
-                      { label: fw.enabled ? '停用' : '启用', onSelect: () => toggleTraffic(fw) },
-                      { sep: true },
-                      { label: '删除', danger: true, onSelect: () => delTraffic(fw) },
-                    ]} />
-                  </div>
+              <div key={`tf-${fw.id}`} className="fwd-row">
+                <div className="fwd-id">
+                  <div className="r-title"><span className="machine-name truncate">{title}</span></div>
+                  <div className={`fwd-sub${fail ? ' is-bad' : ''}`} title={fail || (stale ? '入口或中间机器的 Agent 还不能转发' : sub)}>{sub}</div>
                 </div>
-                <div className="fwd-path">
-                  <RelayDiagram parts={trafficParts(fw)} marks={reach?.hops} label={`${fw.name || '流量中转'} 链路`} />
-                  <div className="text-[11px] text-ink-mut mt-0.5">{protoShort(fw.landing_profile) || '落地'} · 流量在落地节点计费</div>
-                </div>
-                <div className="machine-metrics">
-                  <Metric label="类型" value="流量中转" plain />
-                  <Metric label="经过" value={String((fw.hops || []).length)} />
-                  <Metric label="落地" value={fw.landing_name || '—'} plain />
-                  <Metric label="入口" value={fw.entry_server_name || '—'} plain />
-                </div>
-                <div className="machine-foot">
-                  <span className="fwd-probe-note" title={reachDetail || reachNote || (stale ? '入口或中间机器的 Agent 还不能转发' : '从每一跳的上一台测到它真正连的地址')}>
-                    {reachNote || (stale ? 'Agent 还不能转发，升级后再用' : '订阅地址是入口')}
-                  </span>
-                  <button type="button" className="row-act" disabled={reach?.state === 'busy'} onClick={() => probeReach('traffic', fw.id)}>
-                    {reach?.state === 'busy' ? '测试中…' : '测通断'}
-                  </button>
-                </div>
+                <RelayTrack parts={trafficParts(fw)} marks={on ? reach?.hops : null} label={`${title} 链路`} />
+                <div className={`fwd-lat${lat.tone ? ` ${lat.tone}` : ''}`}>{lat.text}</div>
+                <button type="button" className="row-act" disabled={on && reach?.state === 'busy'} onClick={() => (on ? probeReach('traffic', fw.id) : toggleTraffic(fw))}>
+                  {!on ? '启用' : reach?.state === 'busy' ? '测试中…' : (probed && fail ? '重新测' : '测通断')}
+                </button>
+                <MoreMenu iconOnly items={[
+                  { label: '编辑', onSelect: () => startEditTraffic(fw) },
+                  { label: '测通断', onSelect: () => probeReach('traffic', fw.id) },
+                  { label: fw.enabled ? '停用' : '启用', onSelect: () => toggleTraffic(fw) },
+                  { sep: true },
+                  { label: '删除', danger: true, onSelect: () => delTraffic(fw) },
+                ]} />
               </div>
             )
           })}
@@ -1022,74 +1064,43 @@ function ForwardsPanel() {
             const n = k === 'chain' ? pathHops(inb).length : 0
             const st = forwardStatus(inb, byID, serversByID)
             const title = inb.name || (k === 'port' ? '端口中转' : '链式中转')
-            const addr = `${inb.server_host || ''}${inb.port ? `:${inb.port}` : ''}`
             const row = probes[inb.id]
             const reach = reaches[`in-${inb.id}`]
-            const latencyFoot = !row
-              ? (k === 'port' ? '从入口测到目标' : (n > 1 ? '从入口直连最后一跳' : '从入口测到落地'))
-              : row.state === 'busy'
-                ? '测量中…'
-                : row.state === 'ok'
-                  ? `${row.host}:${row.port}`
-                  : (row.error || '探测失败')
-            const foot = reach?.state === 'busy'
-              ? '通断测试中…'
-              : reach?.state === 'ok'
-                ? (row?.state === 'ok' ? `${reachFoot(reach.hops)} · ${row.ms} ms` : reachFoot(reach.hops))
-                : latencyFoot
+            const fail = reachFailText(reach)
+            const lastHop = pathHops(inb).slice(-1)[0]
+            const landProto = lastHop ? hopProto(lastHop, byID) : ''
+            const normal = k === 'port'
+              ? `端口中转 · ${pathSub(inb, byID)} · 不进订阅`
+              : [protoShort(inb.profile), `${n || 1} 跳`, landProto && landProto !== '—' ? `落地 ${landProto}` : ''].filter(Boolean).join(' · ')
+            const sub = fail || [inb.enabled === false ? '已停用' : '', st !== '正常' && st !== '停用' ? st : '', normal].filter(Boolean).join(' · ')
+            const lat = latCell(reach, row)
+            const probed = reach?.state === 'ok' || reach?.state === 'err'
+            const on = inb.enabled !== false
             const reachDetail = asArray(reach?.hops).map(h => h.error || h.note).filter(Boolean).join(' · ')
             return (
-              <div key={inb.id} className={`machine is-static ${forwardCardTone(st)}`}>
-                <div className="machine-head">
-                  <div className="min-w-0 flex-1">
-                    <div className="machine-title">
-                      <span className="machine-name truncate">{title}</span>
-                      <LineStatus status={st} />
-                    </div>
-                    <div className="machine-host">
-                      <span className="machine-host-addr">{inb.server_name || '—'}{addr ? ` · ${addr}` : ''}</span>
-                    </div>
-                  </div>
-                  <div className="machine-toolbar">
-                    <button type="button" className="icon-btn" onClick={() => startEdit(inb)} aria-label="编辑中转" title="编辑">
-                      <Icon name="pencil" size={14} />
-                    </button>
-                    <MoreMenu iconOnly items={[
-                      { label: '编辑', onSelect: () => startEdit(inb) },
-                      { label: '测通断', onSelect: () => probeReach('in', inb.id) },
-                      { label: '测延迟', onSelect: () => probeLatency(inb) },
-                      { label: inb.enabled ? '停用' : '启用', onSelect: () => toggle(inb) },
-                      { sep: true },
-                      { label: '删除', danger: true, onSelect: () => del(inb) },
-                    ]} />
-                  </div>
+              <div key={inb.id} className="fwd-row">
+                <div className="fwd-id">
+                  <div className="r-title"><span className="machine-name truncate">{title}</span></div>
+                  <div className={`fwd-sub${fail ? ' is-bad' : ''}`} title={reachDetail || sub}>{sub}</div>
                 </div>
-                <div className="fwd-path">
-                  <RelayDiagram parts={inboundParts(inb, byID)} marks={reach?.hops} label={`${inb.name || '中转'} 链路`} />
-                  <div className="text-[11px] text-ink-mut mt-0.5">{pathSub(inb, byID)}{n > 1 ? ` · ${n} 跳` : ''}</div>
-                </div>
-                <div className="machine-metrics">
-                  <Metric label="类型" value={kindLabel(k)} plain />
-                  {k === 'port'
-                    ? <Metric label="网络" value={pathSub(inb, byID)} plain />
-                    : <Metric label="跳数" value={String(n || 1)} />}
-                  <Metric label="延迟" value={latencyValue(row)} />
-                  <Metric label="入口" value={inb.server_name || '—'} plain />
-                </div>
-                <div className="machine-foot">
-                  <span className="fwd-probe-note" title={reachDetail || foot}>{foot}</span>
-                  <span className="fwd-foot-acts">
-                    <button type="button" className="row-act" disabled={reach?.state === 'busy'} onClick={() => probeReach('in', inb.id)}>
-                      {reach?.state === 'busy' ? '测试中…' : '测通断'}
-                    </button>
-                    <button type="button" className="row-act" disabled={row?.state === 'busy'} onClick={() => probeLatency(inb)}>
-                      {row?.state === 'busy' ? '测量中…' : '测延迟'}
-                    </button>
-                  </span>
-                </div>
+                <RelayTrack parts={inboundParts(inb, byID)} marks={on ? reach?.hops : null} label={`${title} 链路`} />
+                <div className={`fwd-lat${lat.tone ? ` ${lat.tone}` : ''}`} title={row?.state === 'ok' ? `${row.host}:${row.port}` : undefined}>{lat.text}</div>
+                <button type="button" className="row-act" disabled={on && reach?.state === 'busy'} onClick={() => (on ? probeReach('in', inb.id) : toggle(inb))}>
+                  {!on ? '启用' : reach?.state === 'busy' ? '测试中…' : (probed && fail ? '重新测' : '测通断')}
+                </button>
+                <MoreMenu iconOnly items={[
+                  { label: '编辑', onSelect: () => startEdit(inb) },
+                  { label: '测通断', onSelect: () => probeReach('in', inb.id) },
+                  { label: '测延迟', onSelect: () => probeLatency(inb) },
+                  { label: inb.enabled ? '停用' : '启用', onSelect: () => toggle(inb) },
+                  { sep: true },
+                  { label: '删除', danger: true, onSelect: () => del(inb) },
+                ]} />
               </div>
             )
           })}
+          </div>
+          <div className="fwd-foot">共 {trafficRows.length + rows.length} 条 · {trafficRows.filter(fw => fw.enabled !== false).length + rows.filter(inb => inb.enabled !== false).length} 条启用</div>
         </div>
       )}
 

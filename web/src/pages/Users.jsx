@@ -1231,7 +1231,6 @@ export default function Users() {
                 <div className={`r-cell r-num${expired ? ' r-bad' : ''}`}>{expTs ? fmtDateShort(expTs) : '不限期'}</div>
                 <div className="r-cell">
                   <Meter value={used} max={cap} />
-                  <div className="r-num r-tiny r-mt">{fmtBytes(used)}{cap > 0 ? <span className="r-mut"> / {fmtBytes(cap)}</span> : null}</div>
                 </div>
                 <div className="r-cell r-num">{liveCount || '—'}</div>
                 <div className="r-cell"><span className={`status-word${statusTone}`}>{status}</span></div>
