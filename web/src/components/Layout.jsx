@@ -300,7 +300,7 @@ export function Layout({ children }) {
   ]
 
   return (
-    <div className="flex h-dvh max-h-dvh overflow-hidden">
+    <div className="app-shell flex h-dvh max-h-dvh overflow-hidden">
       <a href="#main" className="skip-link">跳到内容</a>
       {open && (
         <button type="button" className="fixed inset-0 modal-scrim z-30 lg:hidden" aria-label="关闭菜单" onClick={() => setOpen(false)} />

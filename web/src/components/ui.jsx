@@ -661,7 +661,7 @@ export function Modal({ open, title, onClose, children, footer, wide, size }) {
   if (!open) return null
   const max = size === 'xl' ? 'max-w-3xl' : (size === 'lg' || wide) ? 'max-w-2xl' : 'max-w-md'
   return createPortal(
-    <div ref={frameRef} className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-6">
+    <div ref={frameRef} className="modal-frame fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-6">
       <button type="button" className="absolute inset-0 modal-scrim" aria-label="关闭" onClick={onClose} />
       <div
         role="dialog"

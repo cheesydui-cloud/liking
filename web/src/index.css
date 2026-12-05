@@ -3492,6 +3492,34 @@ html.ux-admin .node-cluster .row-table {
   margin-bottom: 14px;
 }
 
+/* 大屏：整块管理页收到 1600×900 这种 16:9 笔记本宽度，靠左，右侧留白。用户页没有 ux-admin，不收。 */
+@media (min-width: 1680px) {
+  html.ux-admin,
+  html.ux-admin body {
+    background: #ececea;
+  }
+  html.dark.ux-admin,
+  html.dark.ux-admin body {
+    background: #121214;
+  }
+  html.ux-admin .app-shell {
+    width: min(1600px, calc(100dvh * 16 / 9));
+    margin-right: auto;
+    border-right: 1px solid var(--color-line);
+    box-shadow: 8px 0 28px rgba(16, 24, 40, 0.06);
+  }
+  html.dark.ux-admin .app-shell {
+    box-shadow: 8px 0 28px rgba(0, 0, 0, 0.35);
+  }
+  html.ux-admin .modal-frame {
+    right: auto;
+    width: min(1600px, calc(100dvh * 16 / 9));
+  }
+  html.ux-admin .toast-stack {
+    right: calc(100vw - min(1600px, 100dvh * 16 / 9) + 1rem);
+  }
+}
+
 /* 中转：一行一条。绿实线为通，红虚线为断，灰虚线为未测 */
 html.ux-admin .fwd-scroll {
   overflow-x: auto;
