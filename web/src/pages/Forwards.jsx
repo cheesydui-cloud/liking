@@ -9,6 +9,7 @@ import { useToast, useDialog } from '../components/Layout'
 import { formatPortRange } from '../lib/ports'
 import { hopStatus, isDirectNode, nodeStatus } from '../lib/status'
 import { parseShareURI } from '../lib/share'
+import { RelayDiagram } from '../components/RelayDiagram'
 import {
   LAND_PROFILES, MAX_HOPS, inboundSettings, forwardKind, kindLabel, protoShort,
   formatSocks, hopText, hopProto, pathHops, landingText, usedPortsText, hopFromSaved,
@@ -181,6 +182,12 @@ function pathLine(inb, byID) {
   if (forwardKind(inb) === 'port') return `${entryText(inb)} → ${landingText(inb, byID)}`
   const hops = pathHops(inb)
   return [entryText(inb), ...hops.map(h => hopText(h, byID))].join(' → ')
+}
+
+// 给 SVG 链路图用的节点名数组
+function inboundParts(inb, byID) {
+  if (forwardKind(inb) === 'port') return [entryText(inb), landingText(inb, byID)]
+  return [entryText(inb), ...pathHops(inb).map(h => hopText(h, byID))]
 }
 
 function PathHops({ inb, byID, serversByID, marks }) {
@@ -990,7 +997,7 @@ function ForwardsPanel() {
                   </div>
                 </div>
                 <div className="fwd-path">
-                  <TrafficPathLine fw={fw} marks={reach?.hops} />
+                  <RelayDiagram parts={trafficParts(fw)} marks={reach?.hops} label={`${fw.name || '流量中转'} 链路`} />
                   <div className="text-[11px] text-ink-mut mt-0.5">{protoShort(fw.landing_profile) || '落地'} · 流量在落地节点计费</div>
                 </div>
                 <div className="machine-metrics">
@@ -1058,7 +1065,7 @@ function ForwardsPanel() {
                   </div>
                 </div>
                 <div className="fwd-path">
-                  <PathHops inb={inb} byID={byID} serversByID={serversByID} marks={reach?.hops} />
+                  <RelayDiagram parts={inboundParts(inb, byID)} marks={reach?.hops} label={`${inb.name || '中转'} 链路`} />
                   <div className="text-[11px] text-ink-mut mt-0.5">{pathSub(inb, byID)}{n > 1 ? ` · ${n} 跳` : ''}</div>
                 </div>
                 <div className="machine-metrics">

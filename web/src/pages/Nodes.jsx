@@ -818,7 +818,7 @@ export default function Nodes() {
               </div>
               <SortableGrid
                   items={nodes}
-                  className="machine-grid"
+                  className="machine-grid is-rows"
                   onPreview={(next) => {
                     order.hold()
                     setList(prev => putList('inbounds', spliceById(prev, next), cacheGen()))
@@ -1245,3 +1245,4 @@ export default function Nodes() {
     </div>
   )
 }
+

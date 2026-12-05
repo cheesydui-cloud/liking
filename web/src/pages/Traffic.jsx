@@ -2,6 +2,39 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useToast } from '../components/Layout'
+
+function sortRows(rows, s) {
+  const val = (r) => (s.key === 'name'
+    ? String(r.name || '')
+    : s.key === 'up'
+      ? (r.up || 0)
+      : s.key === 'down'
+        ? (r.down || 0)
+        : (r.up || 0) + (r.down || 0))
+  return [...rows].sort((a, b) => {
+    const x = val(a)
+    const y = val(b)
+    if (typeof x === 'string' || typeof y === 'string') return String(x).localeCompare(String(y), 'zh-Hans-CN') * s.dir
+    return (x - y) * s.dir
+  })
+}
+
+function Th({ label, k, sort, onSort, right }) {
+  const on = sort.key === k
+  return (
+    <th className={right ? 'text-right' : undefined}>
+      <button type="button" className="th-sort" onClick={() => onSort(k)}>
+        {label}
+        <svg className={`sort-mark${on ? ' is-on' : ''}`} width="8" height="13" viewBox="0 0 8 13" aria-hidden="true">
+          <path d="M4 1.2 6.7 4.6H1.3z" fill="currentColor" opacity={on && sort.dir < 0 ? 1 : 0.32} />
+          <path d="M4 11.8 1.3 8.4h5.4z" fill="currentColor" opacity={on && sort.dir > 0 ? 1 : 0.32} />
+        </svg>
+      </button>
+    </th>
+  )
+}
+
+const pickSort = (set, key) => set(s => (s.key === key ? { key, dir: -s.dir } : { key, dir: 1 }))
 import { startPoll } from '../lib/poll'
 import { asArray, isAbort } from '../lib/safe'
 import { DayBars, Empty, FilterTabs, Icon, PageHead, SkeletonRows, fmtBps, fmtBytes } from '../components/ui'
@@ -14,6 +47,8 @@ export default function Traffic() {
   const [d, setD] = useState(null)
   const [err, setErr] = useState('')
   const [pollErr, setPollErr] = useState('')
+  const [sortU, setSortU] = useState({ key: 'total', dir: -1 })
+  const [sortN, setSortN] = useState({ key: 'total', dir: -1 })
   const seq = useRef(0)
 
   useEffect(() => {
@@ -50,6 +85,8 @@ export default function Traffic() {
   const days = asArray(d.days)
   const users = asArray(d.users)
   const inbounds = asArray(d.inbounds)
+  const uRows = sortRows(users, sortU)
+  const nRows = sortRows(inbounds, sortN)
   const rangeRaw = days.reduce((s, x) => s + (x.up || 0) + (x.down || 0), 0)
 
   return (
@@ -108,9 +145,14 @@ export default function Traffic() {
             <>
             <div className="hidden md:block table-wrap">
               <table className="data">
-                <thead><tr><th>用户</th><th>上行</th><th>下行</th><th>合计</th></tr></thead>
+                <thead><tr>
+                  <Th label="用户" k="name" sort={sortU} onSort={k => pickSort(setSortU, k)} />
+                  <Th label="上行" k="up" sort={sortU} onSort={k => pickSort(setSortU, k)} right />
+                  <Th label="下行" k="down" sort={sortU} onSort={k => pickSort(setSortU, k)} right />
+                  <Th label="合计" k="total" sort={sortU} onSort={k => pickSort(setSortU, k)} right />
+                </tr></thead>
                 <tbody>
-                  {users.map(u => (
+                  {uRows.map(u => (
                     <tr key={u.id}>
                       <td className="font-medium">{u.name}</td>
                       <td className="tabular-nums text-[12px] speed-up">{fmtBytes(u.up)}</td>
@@ -122,7 +164,7 @@ export default function Traffic() {
               </table>
             </div>
             <div className="md:hidden divide-y" style={{ borderColor: 'var(--color-line-soft)' }}>
-              {users.map(u => (
+              {uRows.map(u => (
                 <div key={u.id} className="px-3.5 py-3">
                   <div className="font-medium">{u.name}</div>
                   <div className="text-[12px] text-ink-mut mt-0.5 font-mono">
@@ -149,9 +191,14 @@ export default function Traffic() {
             <>
             <div className="hidden md:block table-wrap">
               <table className="data">
-                <thead><tr><th>节点</th><th>上行</th><th>下行</th><th>合计</th></tr></thead>
+                <thead><tr>
+                  <Th label="节点" k="name" sort={sortN} onSort={k => pickSort(setSortN, k)} />
+                  <Th label="上行" k="up" sort={sortN} onSort={k => pickSort(setSortN, k)} right />
+                  <Th label="下行" k="down" sort={sortN} onSort={k => pickSort(setSortN, k)} right />
+                  <Th label="合计" k="total" sort={sortN} onSort={k => pickSort(setSortN, k)} right />
+                </tr></thead>
                 <tbody>
-                  {inbounds.map(inb => (
+                  {nRows.map(inb => (
                     <tr key={inb.id}>
                       <td className="font-medium">{inb.name || `节点 ${inb.id}`}</td>
                       <td className="tabular-nums text-[12px] speed-up">{fmtBytes(inb.up)}</td>
@@ -163,7 +210,7 @@ export default function Traffic() {
               </table>
             </div>
             <div className="md:hidden divide-y" style={{ borderColor: 'var(--color-line-soft)' }}>
-              {inbounds.map(inb => (
+              {nRows.map(inb => (
                 <div key={inb.id} className="px-3.5 py-3">
                   <div className="font-medium">{inb.name || `节点 ${inb.id}`}</div>
                   <div className="text-[12px] text-ink-mut mt-0.5 font-mono">

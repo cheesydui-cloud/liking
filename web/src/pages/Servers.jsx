@@ -862,7 +862,7 @@ export default function Servers() {
       ) : (
         <SortableGrid
           items={visible}
-          className="machine-grid"
+          className="machine-grid is-rows"
           onPreview={(next) => {
             order.hold()
             setList(prev => putList('servers', spliceById(prev, next), cacheGen()))
@@ -1375,3 +1375,4 @@ function UpgradeReportList({ report }) {
     </div>
   )
 }
+

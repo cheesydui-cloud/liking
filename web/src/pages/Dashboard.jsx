@@ -59,7 +59,11 @@ export default function Dashboard() {
   if (!d && err) return <div className="alert-row is-fault">{err}</div>
   if (!d) return <div className="card"><SkeletonRows /></div>
 
+  // 严重的排前面：告警一多，先看到会掉线的那几个
   const alerts = alertItemsOf(d)
+    .map(a => ({ a, fault: !!alertCardParts(a).fault }))
+    .sort((x, y) => Number(y.fault) - Number(x.fault))
+    .map(x => x.a)
   const serverRows = (() => {
     const list = asArray(d.server_list)
     if (!sort.key) return list

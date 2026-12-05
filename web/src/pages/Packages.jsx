@@ -446,7 +446,7 @@ export default function Packages() {
       ) : (
         <SortableGrid
           items={list}
-          className="machine-grid"
+          className="machine-grid is-rows"
           onPreview={(next) => {
             order.hold()
             setList(prev => putList('packages', spliceById(prev, next), cacheGen()))
@@ -839,3 +839,4 @@ export default function Packages() {
     </div>
   )
 }
+
