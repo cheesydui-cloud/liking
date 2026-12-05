@@ -216,6 +216,14 @@ export function Layout({ children }) {
     if (meta) meta.setAttribute('content', dark ? '#141414' : '#F7F8FA')
   }, [dark])
 
+  // 管理端皮肤只挂在 html 上：/my* 用户订阅页与登录页完全不受影响。
+  // 挂在 documentElement 而不是 Layout 的 div，是因为 Modal 走 createPortal 到 body。
+  useEffect(() => {
+    const el = document.documentElement
+    el.classList.toggle('ux-admin', !!isAdmin && !userView)
+    return () => el.classList.remove('ux-admin')
+  }, [isAdmin, userView])
+
   useEffect(() => {
     if (!open) return
     const prev = document.body.style.overflow

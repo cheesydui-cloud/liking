@@ -13,9 +13,35 @@ function alertItemsOf(d) {
   return asArray(d.alerts).map(text => ({ text, to: '/servers', kind: 'warn' }))
 }
 
+const STATUS_RANK = { 在线: 0, 故障: 1, 离线: 2, 未安装: 3 }
+
+// 只做展示排序，不改动 listCache 里的原始顺序
+function sortValue(s, key) {
+  switch (key) {
+    case 'name': return String(s.name || '')
+    case 'host': return String(s.public_host || '')
+    case 'status': return STATUS_RANK[serverStatus(s)] ?? 9
+    case 'up': return Number(s.net_up_bps) || 0
+    case 'down': return Number(s.net_down_bps) || 0
+    case 'used': return (Number(s.used_up) || 0) + (Number(s.used_down) || 0)
+    case 'seen': return Number(s.last_seen) || 0
+    default: return 0
+  }
+}
+
+function SortMark({ active, dir }) {
+  return (
+    <svg className={`sort-mark${active ? ' is-on' : ''}`} width="8" height="13" viewBox="0 0 8 13" aria-hidden="true">
+      <path d="M4 1.2 6.7 4.6H1.3z" fill="currentColor" opacity={active && dir < 0 ? 1 : 0.32} />
+      <path d="M4 11.8 1.3 8.4h5.4z" fill="currentColor" opacity={active && dir > 0 ? 1 : 0.32} />
+    </svg>
+  )
+}
+
 export default function Dashboard() {
   const [d, setD] = useState(() => peekList('dashboard') ?? null)
   const [err, setErr] = useState('')
+  const [sort, setSort] = useState({ key: '', dir: 1 })
   useEffect(() => startPoll(async (signal) => {
     try {
       const data = await api.get('/dashboard', signal)
@@ -34,6 +60,20 @@ export default function Dashboard() {
   if (!d) return <div className="card"><SkeletonRows /></div>
 
   const alerts = alertItemsOf(d)
+  const serverRows = (() => {
+    const list = asArray(d.server_list)
+    if (!sort.key) return list
+    const dir = sort.dir
+    return [...list].sort((a, b) => {
+      const x = sortValue(a, sort.key)
+      const y = sortValue(b, sort.key)
+      if (typeof x === 'string' || typeof y === 'string') {
+        return String(x).localeCompare(String(y), 'zh-Hans-CN') * dir
+      }
+      return (x - y) * dir
+    })
+  })()
+  const pickSort = (key) => setSort(s => (s.key === key ? { key, dir: -s.dir } : { key, dir: 1 }))
   const steps = [
     { n: 1, t: '添加实例', to: '/servers', done: (d.servers || 0) > 0 },
     { n: 2, t: '安装 Agent', hint: '复制命令，在机器上以 root 执行', done: (d.online || 0) > 0 },
@@ -154,9 +194,17 @@ export default function Dashboard() {
           <>
           <div className="hidden md:block table-wrap">
             <table className="data">
-              <thead><tr><th>名称</th><th>地址</th><th>状态</th><th>上行</th><th>下行</th><th>已用</th><th>心跳</th></tr></thead>
+              <thead><tr>
+                <th><button type="button" className="th-sort" onClick={() => pickSort('name')}>名称<SortMark active={sort.key === 'name'} dir={sort.dir} /></button></th>
+                <th><button type="button" className="th-sort" onClick={() => pickSort('host')}>地址<SortMark active={sort.key === 'host'} dir={sort.dir} /></button></th>
+                <th><button type="button" className="th-sort" onClick={() => pickSort('status')}>状态<SortMark active={sort.key === 'status'} dir={sort.dir} /></button></th>
+                <th><button type="button" className="th-sort" onClick={() => pickSort('up')}>上行<SortMark active={sort.key === 'up'} dir={sort.dir} /></button></th>
+                <th><button type="button" className="th-sort" onClick={() => pickSort('down')}>下行<SortMark active={sort.key === 'down'} dir={sort.dir} /></button></th>
+                <th><button type="button" className="th-sort" onClick={() => pickSort('used')}>已用<SortMark active={sort.key === 'used'} dir={sort.dir} /></button></th>
+                <th><button type="button" className="th-sort" onClick={() => pickSort('seen')}>心跳<SortMark active={sort.key === 'seen'} dir={sort.dir} /></button></th>
+              </tr></thead>
               <tbody>
-                {asArray(d.server_list).map(s => (
+                {serverRows.map(s => (
                   <tr key={s.id} className={machineTone(s)}>
                     <td className="font-medium">{s.name}</td>
                     <td className="copy-text">{s.public_host || '—'}</td>
@@ -180,7 +228,7 @@ export default function Dashboard() {
             </table>
           </div>
           <div className="md:hidden divide-y" style={{ borderColor: 'var(--color-line-soft)' }}>
-            {asArray(d.server_list).map(s => (
+            {serverRows.map(s => (
               <div key={s.id} className={`stack-row px-3.5 py-3 ${machineTone(s)}`}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">

@@ -1177,7 +1177,7 @@ export default function Users() {
       ) : (
         <SortableGrid
           items={rows}
-          className="machine-grid"
+          className="machine-grid is-user-grid"
           onPreview={(next) => {
             order.hold()
             setList(prev => putList('users', spliceById(prev, next), cacheGen()))
@@ -1252,7 +1252,7 @@ export default function Users() {
                 <div className="machine-metrics">
                   <Metric label="套餐" value={u.package_name || '未绑定'} plain />
                   <Metric label="到期" value={expTs ? fmtDateShort(expTs) : '不限期'} danger={expired} />
-                  {Number(u.traffic_reset_day) > 0 ? <Metric label="清零" value={`每月 ${u.traffic_reset_day} 号`} plain /> : null}
+                  <Metric label="清零" value={Number(u.traffic_reset_day) > 0 ? `每月 ${u.traffic_reset_day} 号` : '—'} plain />
                   <Metric label="额度" value={cap > 0 ? fmtBytes(cap) : '不限'} />
                   <Metric label="计费" value={u.direction === 'twoway' ? '双向' : '单向'} plain />
                   <Metric label="已用" value={fmtBytes(used)} />
@@ -1264,6 +1264,16 @@ export default function Users() {
                   {cap > 0 ? <div className="text-[12px] text-ink-mut mt-1">剩余 {fmtBytes(Math.max(0, cap - used))}</div> : null}
                 </div>
                 <div className="machine-foot">
+                  {/* 行内开关：只做「启用/停用」这种可逆操作；停用仍走原来的二次确认 */}
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={!!u.enabled}
+                    aria-label={u.enabled ? `停用 ${u.username}` : `启用 ${u.username}`}
+                    title={u.enabled ? '已启用，点击停用' : '已停用，点击启用'}
+                    className={`ux-sw${u.enabled ? ' is-on' : ''}`}
+                    onClick={() => toggleEnabled(u)}
+                  />
                   <button type="button" className="machine-ports" onClick={() => setSubUser(u)}>订阅</button>
                   <button type="button" className="row-act" onClick={() => copyCard(u)}>复制名片</button>
                   {asArray(u.live_nodes).length ? (

@@ -2439,3 +2439,484 @@ html.dark.page-aliyun .dash-stat.is-live {
     height: calc(52px + env(safe-area-inset-top));
   }
 }
+
+/* ==========================================================================
+   管理端皮肤（蓝）· 只作用于 html.ux-admin
+   Layout.jsx 在「管理员 + 非 /my*」时才挂这个类；用户订阅页与登录页不带，
+   因此那几页的渲染结果和改动前逐像素一致。整块删掉即可回滚。
+   ========================================================================== */
+
+html.ux-admin {
+  --color-app: #fafafa;
+  --color-surface: #ffffff;
+  --color-raised: #ffffff;
+  --color-fill: #f4f4f5;
+  --color-hit: #ececef;
+  --color-line: #ececee;
+  --color-line-soft: #f2f2f4;
+  --color-ink: #17171a;
+  --color-ink-soft: #4a4a52;
+  --color-ink-mut: #8f8f98;
+  --color-accent: #2563eb;
+  --color-accent-hover: #1d4ed8;
+  --color-accent-soft: color-mix(in srgb, #2563eb 10%, #ffffff);
+  --color-on-accent: #ffffff;
+  --color-gold: #2563eb;
+  --color-ok: #15803d;
+  --color-ok-soft: color-mix(in srgb, #15803d 10%, #ffffff);
+  --color-warn: #b45309;
+  --color-warn-soft: color-mix(in srgb, #b45309 10%, #ffffff);
+  --color-danger: #dc2626;
+  --color-danger-soft: color-mix(in srgb, #dc2626 10%, #ffffff);
+  --color-down: #b45309;
+  --color-down-soft: color-mix(in srgb, #b45309 12%, #ffffff);
+  --radius: 12px;
+  --radius-ctl: 8px;
+  --radius-nav: 8px;
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --badge-ok-bg: #ecfdf3;
+  --badge-ok-fg: #0e7c46;
+  --badge-warn-bg: #fff7e6;
+  --badge-warn-fg: #b45309;
+  --badge-danger-bg: #fef2f2;
+  --badge-danger-fg: #dc2626;
+  --badge-info-bg: #eff4ff;
+  --badge-info-fg: #1d4ed8;
+  --badge-neutral-bg: #f4f4f5;
+  --badge-neutral-fg: #5a5a63;
+}
+
+html.dark.ux-admin {
+  --color-app: #121214;
+  --color-surface: #1a1a1c;
+  --color-raised: #1f1f22;
+  --color-fill: #232327;
+  --color-hit: #2c2c31;
+  --color-line: #2e2e32;
+  --color-line-soft: #26262a;
+  --color-ink: #f2f2f4;
+  --color-ink-soft: #c9c9ce;
+  --color-ink-mut: #8e8e96;
+  --color-accent: #2563eb;
+  --color-accent-hover: #3b82f6;
+  --color-accent-soft: rgba(37, 99, 235, 0.18);
+  --color-on-accent: #ffffff;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --badge-ok-bg: rgba(21, 128, 61, 0.18);
+  --badge-ok-fg: #4ade80;
+  --badge-warn-bg: rgba(180, 83, 9, 0.2);
+  --badge-warn-fg: #fbbf24;
+  --badge-danger-bg: rgba(220, 38, 38, 0.18);
+  --badge-danger-fg: #f87171;
+  --badge-info-bg: rgba(37, 99, 235, 0.18);
+  --badge-info-fg: #93c5fd;
+  --badge-neutral-bg: #26262a;
+  --badge-neutral-fg: #b4b4bc;
+}
+
+/* 表面：白卡从页底浮起来 */
+html.ux-admin .card,
+html.ux-admin .login-box,
+html.ux-admin .machine,
+html.ux-admin .pkg-group,
+html.ux-admin .more-menu-pop {
+  box-shadow: var(--shadow-card);
+}
+html.ux-admin .modal-panel {
+  border-radius: var(--radius);
+}
+
+/* 侧栏：深色改白色，选中从「橙色左脊」改成「浅填充胶囊」 */
+html.ux-admin .sidebar-pane {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border-right: 1px solid var(--color-line);
+}
+html.dark.ux-admin .sidebar-pane {
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-line);
+}
+html.ux-admin .sidebar-brand {
+  color: var(--color-ink);
+  font-size: 16px;
+  letter-spacing: 0.01em;
+}
+html.ux-admin .sidebar-group {
+  color: var(--color-ink-mut);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+html.ux-admin .sidebar-link {
+  gap: 9px;
+  padding: 7px 10px;
+  margin: 1px 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-ink-soft);
+  border-left: 0;
+  border-radius: var(--radius-ctl);
+}
+html.ux-admin .sidebar-link:hover {
+  color: var(--color-ink);
+  background: var(--color-fill);
+}
+html.ux-admin .sidebar-link.is-active {
+  border-left: 0;
+  background: var(--color-fill);
+  color: var(--color-ink);
+  font-weight: 600;
+  box-shadow: none;
+}
+html.ux-admin .sidebar-user {
+  color: var(--color-ink);
+  font-size: 14px;
+}
+html.ux-admin .sidebar-role,
+html.ux-admin .sidebar-ver {
+  color: var(--color-ink-mut);
+}
+html.ux-admin .sidebar-foot {
+  border-top: 1px solid var(--color-line);
+}
+html.ux-admin .sidebar-pane .user-mark {
+  background: var(--color-fill);
+  border-color: transparent;
+  color: var(--color-ink-soft);
+}
+html.ux-admin .sidebar-pane .btn-ghost {
+  background: var(--color-surface);
+  border-color: var(--color-line);
+  color: var(--color-ink);
+}
+html.ux-admin .sidebar-pane .btn-ghost:hover {
+  background: var(--color-fill);
+  border-color: var(--color-line);
+  color: var(--color-ink);
+}
+html.ux-admin .topbar {
+  height: 52px;
+}
+
+/* 分段控件：替换下划线 tab（DOM 不变，只是外观） */
+html.ux-admin .lk-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-bottom: 0;
+  border-radius: 10px;
+  background: var(--color-fill);
+}
+html.ux-admin .lk-tab {
+  height: 28px;
+  padding: 0 12px;
+  margin: 0;
+  border: 0;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--color-ink-soft);
+}
+html.ux-admin .lk-tab:hover {
+  color: var(--color-ink);
+}
+html.ux-admin .lk-tab.is-active {
+  border: 0;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 0 0 1px rgba(16, 24, 40, 0.04);
+}
+html.ux-admin .filter-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-bottom: 0;
+  border-radius: 10px;
+  background: var(--color-fill);
+}
+html.ux-admin .filter-tab {
+  height: 28px;
+  padding: 0 11px;
+  margin: 0;
+  border: 0;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--color-ink-soft);
+}
+html.ux-admin .filter-tab:hover {
+  color: var(--color-ink);
+}
+html.ux-admin .filter-tab.is-on {
+  border: 0;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 0 0 1px rgba(16, 24, 40, 0.04);
+}
+
+/* 表格：表头去灰底，字号 13，行高收到 ~40 */
+html.ux-admin table.data {
+  font-size: 13px;
+}
+html.ux-admin table.data th {
+  padding: 9px 12px;
+  background: transparent;
+  border-bottom: 1px solid var(--color-line);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+html.ux-admin table.data td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-line-soft);
+}
+html.ux-admin table.data tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* 徽标：描边改成色块 */
+html.ux-admin .badge {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--badge-neutral-bg);
+  color: var(--badge-neutral-fg);
+  font-size: 12px;
+  font-weight: 500;
+}
+html.ux-admin .badge-ok {
+  background: var(--badge-ok-bg);
+  color: var(--badge-ok-fg);
+  border-color: transparent;
+}
+html.ux-admin .badge-warn {
+  background: var(--badge-warn-bg);
+  color: var(--badge-warn-fg);
+  border-color: transparent;
+}
+html.ux-admin .badge-danger {
+  background: var(--badge-danger-bg);
+  color: var(--badge-danger-fg);
+  border-color: transparent;
+}
+html.ux-admin .badge-gold,
+html.ux-admin .badge-muted {
+  background: var(--badge-neutral-bg);
+  color: var(--badge-neutral-fg);
+  border-color: transparent;
+}
+
+/* 统计：5 张独立卡片合成一条带（参考图那种一格一指标 + 竖分隔） */
+html.ux-admin .dash-stats {
+  gap: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+html.ux-admin .dash-stat {
+  padding: 15px 18px 14px;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--color-line-soft);
+  border-radius: 0;
+  box-shadow: none;
+}
+html.ux-admin .dash-stat:last-child {
+  border-right: 0;
+}
+html.ux-admin .dash-stat:hover {
+  border-color: var(--color-line-soft);
+  box-shadow: none;
+}
+html.ux-admin .dash-stat.is-live {
+  background: transparent;
+}
+html.ux-admin .dash-stat-k {
+  margin-bottom: 6px;
+}
+html.ux-admin .dash-stat-v {
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+html.ux-admin .panel-head {
+  padding: 12px 14px;
+  font-size: 14px;
+  border-bottom-color: var(--color-line);
+}
+
+/* 常态文字按钮跟卡片同圆角 */
+html.ux-admin .btn-ghost,
+html.ux-admin .btn-primary,
+html.ux-admin .btn-danger {
+  border-radius: var(--radius-ctl);
+}
+
+/* ---------------- 第二批：排序表头 / 行内开关 / 用户页行式布局 / 链路连接线 ---------------- */
+
+/* 排序表头（只加交互，不动列） */
+html.ux-admin .th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+html.ux-admin .th-sort:hover {
+  color: var(--color-ink);
+}
+html.ux-admin .th-sort:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+html.ux-admin .sort-mark {
+  opacity: 0.55;
+  flex: none;
+}
+html.ux-admin .sort-mark.is-on {
+  opacity: 1;
+  color: var(--color-accent);
+}
+
+/* 行内开关：36×20，点击仍走原来的「停用」二次确认 */
+html.ux-admin .ux-sw {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #d4d4d8;
+  cursor: pointer;
+  margin-right: auto;
+  transition: background var(--duration-fast) ease;
+}
+html.dark.ux-admin .ux-sw {
+  background: #3f3f46;
+}
+html.ux-admin .ux-sw::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transition: transform var(--duration-fast) ease;
+}
+html.ux-admin .ux-sw.is-on {
+  background: var(--color-accent);
+}
+html.ux-admin .ux-sw.is-on::after {
+  transform: translateX(16px);
+}
+html.ux-admin .ux-sw:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* 用户页：三列卡片压成一行一条（DOM 不变，多选/拖拽/更多菜单全部保留） */
+html.ux-admin .machine-grid.is-user-grid {
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+html.ux-admin .is-user-grid .machine {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  height: auto;
+  padding: 0 14px;
+}
+html.ux-admin .is-user-grid .machine-head {
+  flex: 0 0 222px;
+  width: 222px;
+  min-width: 0;
+  overflow: hidden;
+  min-height: 62px;
+  align-items: center;
+  padding: 10px 0;
+}
+html.ux-admin .is-user-grid .machine-head .machine-toolbar {
+  flex: none;
+}
+html.ux-admin .is-user-grid .machine-metrics {
+  flex: 1 1 auto;
+  grid-template-columns: 0.96fr 1.16fr 0.92fr 0.74fr 0.48fr 0.7fr 0.9fr 0.9fr;
+  padding: 0 0 0 14px;
+  border-top: 0;
+  border-left: 1px solid var(--color-line-soft);
+}
+html.ux-admin .is-user-grid .metric {
+  padding: 6px 4px 6px 0;
+}
+html.ux-admin .is-user-grid .metric-v {
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+html.ux-admin .is-user-grid .machine-meter {
+  flex: 0 0 112px;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--color-line-soft);
+}
+html.ux-admin .is-user-grid .machine-foot {
+  flex: 0 0 216px;
+  margin-top: 0;
+  padding: 10px 0 10px 12px;
+  border-top: 0;
+  border-left: 1px solid var(--color-line-soft);
+  justify-content: flex-end;
+  gap: 6px;
+}
+html.ux-admin .is-user-grid .machine-foot > button {
+  flex: none;
+  white-space: nowrap;
+}
+html.ux-admin .is-user-grid .machine-foot .machine-ports {
+  padding: 0 2px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--color-ink-soft);
+}
+html.ux-admin .is-user-grid .machine-foot .machine-ports:hover {
+  color: var(--color-ink);
+}
+html.ux-admin .is-user-grid .machine-foot .machine-ports,
+html.ux-admin .is-user-grid .machine-foot .row-act {
+  white-space: nowrap;
+}
+
+/* 中转链路：把「→」换成连接线，读起来像一条路径 */
+html.ux-admin .path-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+html.ux-admin .path-arrow {
+  display: inline-block;
+  width: 30px;
+  height: 1px;
+  margin: 0 8px;
+  font-size: 0;
+  color: transparent;
+  overflow: hidden;
+  background: var(--color-line);
+  vertical-align: middle;
+}
+html.ux-admin .path-line .reach-mark {
+  margin: 0 6px 0 2px;
+}
