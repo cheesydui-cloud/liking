@@ -25,3 +25,5 @@ func init() {
 		panic("empty version marker")
 	}
 }
+
+// v0.4.1 visual fidelity release.
