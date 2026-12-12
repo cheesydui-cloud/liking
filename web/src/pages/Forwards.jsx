@@ -279,7 +279,7 @@ function Metric({ label, value, plain }) {
 }
 
 function latencyValue(row) {
-  if (!row) return '—'
+  if (!row) return '未检测'
   if (row.state === 'busy') return '…'
   if (row.state === 'ok') return `${row.ms} ms`
   return '失败'
@@ -316,7 +316,7 @@ function latCell(reach, probe) {
   if (probe?.state === 'ok') return { text: `${probe.ms} ms`, tone: 'is-ok' }
   const lats = hops.map(h => Number(h.latency_ms)).filter(n => n > 0)
   if (reach?.state === 'ok' && lats.length) return { text: `${lats[lats.length - 1]} ms`, tone: 'is-ok' }
-  return { text: '—', tone: '' }
+  return { text: '未检测', tone: '' }
 }
 
 function RelayTrack({ parts, marks, label }) {
@@ -554,7 +554,7 @@ function ForwardsPanel() {
         continue
       }
       const label = hopText(h, byID)
-      if (label && label !== '—' && label !== '落地已删除') parts.push(label)
+      if (label && label !== '未设置' && label !== '落地已删除') parts.push(label)
     }
     return parts.filter(Boolean).join(' → ')
   }
@@ -997,11 +997,11 @@ function ForwardsPanel() {
             value={kindFilter}
             onChange={setKindFilter}
             items={[
-              ['', `全部 ${forwards.length + traffic.length}`],
-              ['chain', `链式 ${forwards.filter(x => forwardKind(x) === 'chain').length}`],
-              ['port', `端口 ${forwards.filter(x => forwardKind(x) === 'port').length}`],
-              ['traffic', `流量 ${traffic.length}`],
-            ]}
+              ['', '全部', forwards.length + traffic.length],
+              ['chain', '链式', forwards.filter(x => forwardKind(x) === 'chain').length],
+              ['port', '端口', forwards.filter(x => forwardKind(x) === 'port').length],
+              ['traffic', '流量', traffic.length],
+            ].filter(([id, , n]) => id === '' || n > 0 || kindFilter === id)}
           />
         </div>
       ) : null}
@@ -1033,7 +1033,7 @@ function ForwardsPanel() {
               fw.enabled === false ? '已停用' : '',
               '流量中转',
               hopsN ? `${hopsN} 跳` : '直达落地',
-              `落地 ${protoShort(fw.landing_profile) || fw.landing_name || '—'}`,
+              `落地 ${protoShort(fw.landing_profile) || fw.landing_name || '未设置'}`,
             ].filter(Boolean).join(' · ')
             const lat = latCell(reach, null)
             const probed = reach?.state === 'ok' || reach?.state === 'err'
@@ -1071,7 +1071,7 @@ function ForwardsPanel() {
             const landProto = lastHop ? hopProto(lastHop, byID) : ''
             const normal = k === 'port'
               ? `端口中转 · ${pathSub(inb, byID)} · 不进订阅`
-              : [protoShort(inb.profile), `${n || 1} 跳`, landProto && landProto !== '—' ? `落地 ${landProto}` : ''].filter(Boolean).join(' · ')
+              : [protoShort(inb.profile), `${n || 1} 跳`, landProto && landProto !== '未设置' && landProto !== '落地已删除' ? `落地 ${landProto}` : ''].filter(Boolean).join(' · ')
             const sub = fail || [inb.enabled === false ? '已停用' : '', st !== '正常' && st !== '停用' ? st : '', normal].filter(Boolean).join(' · ')
             const lat = latCell(reach, row)
             const probed = reach?.state === 'ok' || reach?.state === 'err'

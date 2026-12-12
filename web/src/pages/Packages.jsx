@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { cacheGen, peekList, putList } from '../lib/listCache'
 import { spliceById } from '../lib/cardOrder'
@@ -12,7 +13,7 @@ import { SpeedField } from '../components/SpeedField'
 import { formatSpeedLimit, kbpsFromForm, speedFormFromKbps } from '../lib/speed'
 
 const emptyForm = {
-  name: '', remark: '', gb: '', direction: 'oneway', reset_mode: 'anniversary', inbound_ids: [], transit_ids: [], forward_ids: [], multipliers: {},
+  name: '', remark: '', price: '', gb: '', direction: 'oneway', reset_mode: 'anniversary', inbound_ids: [], transit_ids: [], forward_ids: [], multipliers: {},
   speed_value: '', speed_unit: 'mbps', sub_rule_preset: '', sub_rule_categories: [],
   site_filter_mode: '', site_deny_categories: [], site_deny_domains: '',
   leak_protect: false,
@@ -182,6 +183,10 @@ export default function Packages() {
   const [formOpen, setFormOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState('')
+  const [searchParams] = useSearchParams()
+  const [pkgQ, setPkgQ] = useState(() => searchParams.get('q') || '')
+  const [billFilter, setBillFilter] = useState('')
+  const [view, setView] = useState(() => localStorage.getItem('lk-pkg-view') || 'card')
   const [previewPkg, setPreviewPkg] = useState(null)
   const [previewData, setPreviewData] = useState(null)
   const [previewErr, setPreviewErr] = useState('')
@@ -285,6 +290,7 @@ export default function Packages() {
     setF({
       name: p.name || '',
       remark: p.remark || '',
+      price: p.price_cents ? String(p.price_cents / 100) : '',
       gb: p.traffic_bytes ? String(Math.round((p.traffic_bytes / 1024 / 1024 / 1024) * 1000) / 1000) : '',
       direction: p.direction || 'oneway',
       inbound_ids: selectedInboundIds(p, ins),
@@ -320,6 +326,9 @@ export default function Packages() {
     const gbRaw = String(f.gb).trim()
     const gb = gbRaw === '' ? 0 : Number(gbRaw)
     if (!Number.isFinite(gb) || gb < 0) { toast('流量无效', 'error'); return }
+    const priceRaw = String(f.price ?? '').trim()
+    const priceYuan = priceRaw === '' ? 0 : Number(priceRaw)
+    if (!Number.isFinite(priceYuan) || priceYuan < 0) { toast('价格无效', 'error'); return }
     const speed = kbpsFromForm(f.speed_value, f.speed_unit)
     if (!Number.isFinite(speed)) { toast('限速无效', 'error'); return }
     const mode = f.site_filter_mode || ''
@@ -333,6 +342,7 @@ export default function Packages() {
     const body = {
       name,
       remark: f.remark.trim(),
+      price_cents: Math.round(priceYuan * 100),
       traffic_bytes: Math.round(gb * 1024 * 1024 * 1024),
       cycle_days: 0,
       direction: f.direction,
@@ -444,6 +454,60 @@ export default function Packages() {
           } />
         </div>
       ) : (
+        <>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
+          <SearchInput value={pkgQ} onChange={e => setPkgQ(e.target.value)} placeholder="搜索套餐 / 备注" />
+          <FilterTabs value={billFilter} onChange={setBillFilter} items={[
+            ['', '全部计费', list.length],
+            ['oneway', '单向', list.filter(p => p.direction !== 'twoway').length],
+            ['twoway', '双向', list.filter(p => p.direction === 'twoway').length],
+          ]} />
+          <div className="seg sm:ml-auto" role="group" aria-label="视图">
+            <button type="button" className={`seg-item${view === 'card' ? ' is-on' : ''}`} onClick={() => { setView('card'); localStorage.setItem('lk-pkg-view', 'card') }}>卡片</button>
+            <button type="button" className={`seg-item${view === 'list' ? ' is-on' : ''}`} onClick={() => { setView('list'); localStorage.setItem('lk-pkg-view', 'list') }}>列表</button>
+          </div>
+        </div>
+        {(() => {
+          const needle = pkgQ.trim().toLowerCase()
+          const shown = list.filter(p => (!billFilter || (p.direction || 'oneway') === billFilter) && (!needle || `${p.name} ${p.remark || ''}`.toLowerCase().includes(needle)))
+          if (shown.length === 0) return <div className="card overflow-hidden"><Empty title="没有匹配的套餐" hint="换个关键词或计费筛选。" /></div>
+          if (view === 'card') return (
+            <div className="pkg-grid">
+              {shown.map(p => {
+                const meta = packageNodes(p, ins, servers)
+                const n = packageUserList(users, p.id).length
+                return (
+                  <div key={p.id} className="card pkg-card">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[15px] font-semibold truncate">{p.name}</div>
+                        <div className="text-[12px] text-ink-mut truncate">{p.remark || meta.servers.join(' · ') || '暂无备注'}</div>
+                      </div>
+                      <MoreMenu iconOnly items={[
+                        { label: '编辑', onSelect: () => startEdit(p) },
+                        { label: '预览', onSelect: () => openPreview(p) },
+                        { label: '删除', danger: true, onSelect: () => del(p.id) },
+                      ]} />
+                    </div>
+                    <div className="pkg-price">{p.price_cents ? <>¥{(p.price_cents / 100).toFixed(2)}<span className="text-[13px] text-ink-mut font-normal"> / {p.reset_mode === 'anniversary' ? '月' : '周期'}</span></> : <span className="text-[15px] text-ink-mut font-normal">未设置价格</span>}</div>
+                    <ul className="pkg-feat">
+                      <li>流量 {trafficLabel(p.traffic_bytes)} · {p.direction === 'twoway' ? '双向计费' : '单向计费'}</li>
+                      <li>{meta.all ? '还没选节点' : `${meta.count} 个节点`} · {n} 个用户</li>
+                      <li>{p.reset_mode === 'anniversary' ? '按开通日清零' : '不清零'} · {speedLine(p)}</li>
+                      <li>分流 {ruleLine(p.sub_rule_preset)} · 访问 {accessLine(p)}</li>
+                    </ul>
+                    <div className="flex gap-2 mt-auto pt-2">
+                      <button type="button" className="btn-ghost" onClick={() => openPreview(p)}>预览</button>
+                      <button type="button" className="btn-ghost" onClick={() => startEdit(p)}>编辑</button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )
+          return null
+        })()}
+        {view === 'list' && (
         <div className="row-wrap is-scroll">
         <div className="row-head row-pkg">
           <div>套餐</div><div className="r-num">流量</div><div>计费</div><div className="r-num">节点</div>
@@ -451,7 +515,7 @@ export default function Packages() {
           <div>访问</div><div>防泄漏</div><div></div>
         </div>
         <SortableGrid
-          items={list}
+          items={list.filter(p => (!billFilter || (p.direction || 'oneway') === billFilter) && (!pkgQ.trim() || `${p.name} ${p.remark || ''}`.toLowerCase().includes(pkgQ.trim().toLowerCase())))}
           className="machine-grid row-table row-pkg"
           onPreview={(next) => {
             order.hold()
@@ -471,7 +535,7 @@ export default function Packages() {
                   <div className="min-w-0 flex-1">
                     <div className="r-title"><span className="machine-name truncate">{p.name}</span></div>
                     <div className="r-sub">
-                      <span className="truncate" title={nodeTip}>{p.remark || meta.servers.join(' · ') || (meta.all ? '还没选节点' : '—')}</span>
+                      <span className="truncate" title={nodeTip}>{p.remark || meta.servers.join(' · ') || (meta.all ? '还没选节点' : '暂无备注')}</span>
                       {fwLines.length ? <span>流量中转 {fwLines.length}</span> : null}
                     </div>
                   </div>
@@ -500,6 +564,8 @@ export default function Packages() {
           }}
         />
         </div>
+        )}
+        </>
       )}
       <Modal open={formOpen} title={editId ? '编辑套餐' : '新建套餐'} onClose={closeForm} size="lg" footer={
         <>
@@ -524,9 +590,14 @@ export default function Packages() {
               <div className="text-[12px] text-ink-mut mt-1.5">{f.direction === 'twoway' ? '上行 + 下行计入额度' : '只计下行'}</div>
             </div>
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Field label="价格（元）" hint="留空 = 未设置价格。只作展示与记录，不参与计费。">
+            <input className="input-field font-mono" type="number" min="0" step="0.01" value={f.price} onChange={e => setF({ ...f, price: e.target.value })} placeholder="例如 29.90" />
+          </Field>
           <Field label="备注" hint="只在管理面板显示，用户看不到">
             <input className="input-field" maxLength={200} value={f.remark} onChange={e => setF({ ...f, remark: e.target.value })} placeholder="例如：月付家宽，不写进订阅" />
           </Field>
+          </div>
           <div>
             <div className="text-[12px] font-medium text-ink-soft mb-1.5">每月清零</div>
             <div className="seg" role="group" aria-label="每月清零">

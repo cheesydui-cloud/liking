@@ -394,7 +394,7 @@ export default function Nodes() {
   const [paramInb, setParamInb] = useState(null)
   const [shareText, setShareText] = useState('')
   const [showAdv, setShowAdv] = useState(false)
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState(() => params.get('q') || '')
   const [statusFilter, setStatusFilter] = useState('')
   const [pollErr, setPollErr] = useState('')
   const ops = useRef(createOpLock())
@@ -749,7 +749,7 @@ export default function Nodes() {
     <div>
       <PageHead
         title="节点"
-        desc="按实例分组。链式入口显示在入口那台实例下，端口中转在中转页。"
+        desc="按实例分组，可拖拽排序。链式入口显示在入口那台实例下，端口中转在中转页。"
         actions={
           servers.length > 0 ? (
             <button type="button" className="btn-primary" onClick={() => openCreateLine()}>
@@ -765,7 +765,10 @@ export default function Nodes() {
           <FilterTabs
             value={statusFilter}
             onChange={setStatusFilter}
-            items={[['','全部'],['正常','正常'],['停用','停用'],['离线','离线'],['故障','故障'],['流量已满','流量已满']]}
+            items={(() => {
+              const cnt = (pred) => panel.filter(x => { const sv = servers.find(y => Number(y.id) === Number(x.server_id)); return sv && pred(nodeStatus(x, sv, { byID })) }).length
+              return [['','全部',panel.length],['正常','正常',cnt(st=>st==='正常')],['停用','停用',cnt(st=>st==='停用')],['离线','离线',cnt(st=>st==='离线')],['故障','故障',cnt(st=>st==='故障'||st==='流量已满')],['流量已满','流量已满',cnt(st=>st==='流量已满')]]
+            })()}
           />
           {filteredServer ? (
             <button type="button" className="row-act sm:ml-auto" onClick={() => setParams({})}>
@@ -860,7 +863,7 @@ export default function Nodes() {
                               <div className="r-tiny speed-up">↑ {fmtBps(inb.net_up_bps)}</div>
                               <div className="r-tiny speed-down">↓ {fmtBps(inb.net_down_bps)}</div>
                             </>
-                          ) : <div className="r-tiny r-mut">—</div>}
+                          ) : <div className="r-tiny r-mut">超时</div>}
                         </div>
                         <div className="r-cell"><LineStatus status={st} /></div>
                         <div className="r-cell r-acts">

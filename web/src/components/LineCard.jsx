@@ -20,7 +20,7 @@ function Metric({ label, value, plain }) {
 
 export function NodeCard({ n, starBusy, onStar, onCopy, extra }) {
   const online = !!n.server_online
-  const addr = n.host ? `${n.host}:${n.port}` : '—'
+  const addr = n.host ? `${n.host}:${n.port}` : '暂无地址'
   return (
     <div className={`machine is-static ${online ? 'is-live' : 'is-off'}`}>
       <div className="machine-head">
@@ -51,7 +51,7 @@ export function NodeCard({ n, starBusy, onStar, onCopy, extra }) {
         ) : null}
       </div>
       <div className="machine-metrics">
-        <Metric label="协议" value={protoShort(n.profile) || '—'} plain />
+        <Metric label="协议" value={protoShort(n.profile) || '未知协议'} plain />
         <Metric label="近 14 日" value={fmtBytes(periodBytes(n))} />
         <Metric label="上行" value={fmtBytes(n.period_up || 0)} />
         <Metric label="下行" value={fmtBytes(n.period_down || 0)} />

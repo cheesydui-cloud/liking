@@ -83,7 +83,7 @@ export function hopURI(h) {
 }
 
 export function hopText(h, byID) {
-  if (!h) return '—'
+  if (!h) return '未设置'
   const uri = hopURI(h)
   if (h.kind === 'uri' || h.kind === 'socks' || uri) {
     const t = parseShareURI(uri)
@@ -99,11 +99,11 @@ export function hopText(h, byID) {
 }
 
 export function hopProto(h, byID) {
-  if (!h) return '—'
+  if (!h) return '未设置'
   const uri = hopURI(h)
   if (h.kind === 'uri' || h.kind === 'socks' || uri) return shareProto(uri)
   const land = byID.get(Number(h.inbound_id))
-  return land ? protoShort(land.profile) : '—'
+  return land ? protoShort(land.profile) : '落地已删除'
 }
 
 export function pathHops(inb) {

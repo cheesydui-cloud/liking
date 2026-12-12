@@ -34,8 +34,8 @@ export function NodePreviewList({ data, error, loading }) {
                     {n.line_kind === 'chain' ? <span className="line-tag">中转</span> : null}
                     {n.line_kind === 'traffic' ? <span className="line-tag">流量</span> : null}
                   </td>
-                  <td>{n.server_name || '—'}</td>
-                  <td className="copy-text">{n.host ? `${n.host}:${n.port}` : '—'}</td>
+                  <td>{n.server_name || '未知实例'}</td>
+                  <td className="copy-text">{n.host ? `${n.host}:${n.port}` : '暂无地址'}</td>
                   <td className="text-[12px] text-ink-mut">{n.profile}</td>
                 </tr>
               ))}

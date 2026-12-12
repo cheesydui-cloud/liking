@@ -99,7 +99,7 @@ export default function My() {
           <>
             <div>
               <div className="kicker">进订阅</div>
-              <span className="stat-val">{ready ? inSub.length : '—'}</span>
+              <span className="stat-val">{ready ? inSub.length : '加载中…'}</span>
               <div className="text-[12px] text-ink-mut mt-1">
                 {starring ? `星标 ${starred.length} 个，其余不进` : '未标星，全部可用节点都进'}
               </div>

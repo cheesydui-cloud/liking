@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
-import { cacheGen, clearLists, putList } from '../lib/listCache'
+import { cacheGen, clearLists, peekList, putList } from '../lib/listCache'
 import { asArray } from '../lib/safe'
-import { BrandMark, Icon, Modal } from './ui'
+import { BrandMark, Icon, Modal, Tip } from './ui'
 
 const UserCtx = createContext(null)
 const ToastCtx = createContext(() => {})
@@ -65,12 +65,15 @@ export function UserProvider({ children }) {
   }, [])
 
   const toastTimers = useRef([])
-  const toast = useCallback((msg, type) => {
+  const toast = useCallback((msg, type, opts) => {
     const id = Date.now() + Math.random()
-    setToasts(t => [...t.slice(-3), { id, msg, type: type || 'ok' }])
-    const h = setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), type === 'error' ? 6400 : 3200)
-    toastTimers.current.push(h)
+    setToasts(t => [...t.slice(-3), { id, msg, type: type || 'ok', onRetry: opts?.onRetry }])
+    if (type !== 'error') {
+      const h = setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3000)
+      toastTimers.current.push(h)
+    }
   }, [])
+  const dismissToast = useCallback((id) => setToasts(t => t.filter(x => x.id !== id)), [])
   useEffect(() => () => toastTimers.current.forEach(clearTimeout), [])
 
   const applySession = useCallback((data) => {
@@ -101,13 +104,19 @@ export function UserProvider({ children }) {
       <ToastCtx.Provider value={toast}>
         <DialogCtx.Provider value={{ confirm, prompt }}>
           {children}
-          <div className="toast-stack fixed right-4 bottom-4 z-[90] flex flex-col gap-2" aria-live="polite" aria-relevant="additions">
+          <div className="toast-stack fixed right-4 top-4 z-[90] flex flex-col gap-2" aria-live="polite" aria-relevant="additions">
             {toasts.map(t => (
-              <div key={t.id} className="card px-3.5 py-2.5 text-[13px] min-w-[220px]"
+              <div key={t.id} role={t.type === 'error' ? 'alert' : 'status'} className="card px-3.5 py-2.5 text-[13px] min-w-[220px] max-w-[360px] flex items-center gap-2"
                 style={{
-                  borderLeft: `3px solid ${t.type === 'error' ? 'var(--color-danger)' : 'var(--color-accent)'}`,
+                  borderLeft: `3px solid ${t.type === 'error' ? 'var(--color-danger)' : 'var(--color-ok)'}`,
                 }}>
-                <span style={{ color: t.type === 'error' ? 'var(--color-danger)' : 'var(--color-ink)' }}>{t.msg}</span>
+                <span className="flex-1" style={{ color: t.type === 'error' ? 'var(--color-danger)' : 'var(--color-ink)' }}>{t.msg}</span>
+                {t.onRetry ? (
+                  <button type="button" className="row-act shrink-0" onClick={() => { dismissToast(t.id); t.onRetry() }}>重试</button>
+                ) : null}
+                <button type="button" className="icon-btn shrink-0" aria-label="关闭提示" onClick={() => dismissToast(t.id)}>
+                  <Icon name="close" size={13} />
+                </button>
               </div>
             ))}
           </div>
@@ -162,6 +171,7 @@ const PAGE_TITLES = {
   '/forwards': '中转',
   '/traffic': '流量',
   '/subscribe': '分流',
+  '/split': '分流',
   '/settings': '设置',
   '/my': '订阅',
   '/my/nodes': '节点',
@@ -175,11 +185,115 @@ function pageTitleOf(path) {
   return hit ? PAGE_TITLES[hit] : ''
 }
 
+
+// Cmd+K 全局搜索：用户 / 节点 / 实例 / 套餐，分组、键盘选择、最近 5 条
+function GlobalSearch({ open, onClose }) {
+  const navigate = useNavigate()
+  const [q, setQ] = useState('')
+  const [idx, setIdx] = useState(0)
+  const [data, setData] = useState({ users: [], nodes: [], servers: [], packages: [] })
+  const [recent, setRecent] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('lk-recent-search') || '[]') } catch { return [] }
+  })
+  useEffect(() => {
+    if (!open) return
+    setQ(''); setIdx(0)
+    let live = true
+    const cached = {
+      users: asArray(peekList('users')), nodes: asArray(peekList('inbounds')),
+      servers: asArray(peekList('servers')), packages: asArray(peekList('packages')),
+    }
+    setData(cached)
+    Promise.allSettled([api.get('/users'), api.get('/inbounds'), api.get('/servers'), api.get('/packages')])
+      .then(([u, n, sv, pk]) => {
+        if (!live) return
+        setData({
+          users: u.status === 'fulfilled' ? asArray(u.value.users) : cached.users,
+          nodes: n.status === 'fulfilled' ? asArray(n.value.inbounds) : cached.nodes,
+          servers: sv.status === 'fulfilled' ? asArray(sv.value.servers) : cached.servers,
+          packages: pk.status === 'fulfilled' ? asArray(pk.value.packages) : cached.packages,
+        })
+      })
+    return () => { live = false }
+  }, [open])
+  if (!open) return null
+  const needle = q.trim().toLowerCase()
+  const hit = (...vals) => !needle || vals.some(v => String(v || '').toLowerCase().includes(needle))
+  const groups = [
+    { label: '用户', items: data.users.filter(u => u.role !== 'admin' && hit(u.username, u.remark, u.package_name)).slice(0, 8)
+      .map(u => ({ key: `u${u.id}`, name: u.username, hint: u.package_name || '未绑定套餐', to: `/users?q=${encodeURIComponent(u.username)}` })) },
+    { label: '节点', items: data.nodes.filter(n => hit(n.name, n.server_name, n.host)).slice(0, 8)
+      .map(n => ({ key: `n${n.id}`, name: n.name || `节点 ${n.id}`, hint: n.server_name || '', to: `/nodes?q=${encodeURIComponent(n.name || '')}` })) },
+    { label: '实例', items: data.servers.filter(sv => hit(sv.name, sv.public_host)).slice(0, 8)
+      .map(sv => ({ key: `s${sv.id}`, name: sv.name, hint: sv.public_host || '', to: `/servers?q=${encodeURIComponent(sv.name || '')}` })) },
+    { label: '套餐', items: data.packages.filter(pk => hit(pk.name)).slice(0, 8)
+      .map(pk => ({ key: `p${pk.id}`, name: pk.name, hint: '', to: `/packages?q=${encodeURIComponent(pk.name || '')}` })) },
+  ].filter(g => g.items.length)
+  const flat = groups.flatMap(g => g.items)
+  const go = (item) => {
+    if (!item) return
+    const next = [item.name, ...recent.filter(r => r !== item.name)].slice(0, 5)
+    setRecent(next)
+    try { localStorage.setItem('lk-recent-search', JSON.stringify(next)) } catch {}
+    onClose()
+    navigate(item.to)
+  }
+  const onKey = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setIdx(i => Math.min(flat.length - 1, i + 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx(i => Math.max(0, i - 1)) }
+    else if (e.key === 'Enter') { e.preventDefault(); go(flat[idx]) }
+    else if (e.key === 'Escape') onClose()
+  }
+  let cursor = -1
+  return (
+    <div className="fixed inset-0 z-[85] px-4">
+      <button type="button" className="absolute inset-0 modal-scrim" aria-label="关闭搜索" onClick={onClose} />
+      <div className="cmdk-panel relative" role="dialog" aria-modal="true" aria-label="全局搜索">
+        <input className="cmdk-input" autoFocus placeholder="搜索用户、节点、实例、套餐…" value={q}
+          onChange={e => { setQ(e.target.value); setIdx(0) }} onKeyDown={onKey} aria-label="全局搜索" />
+        <div className="cmdk-list">
+          {!needle && recent.length ? (
+            <>
+              <div className="cmdk-group">最近搜索</div>
+              {recent.map(r => (
+                <button key={r} type="button" className="cmdk-item" onClick={() => setQ(r)}>
+                  <Icon name="clock" size={15} />{r}
+                </button>
+              ))}
+            </>
+          ) : null}
+          {groups.map(g => (
+            <div key={g.label}>
+              <div className="cmdk-group">{g.label}</div>
+              {g.items.map(item => {
+                cursor += 1
+                const my = cursor
+                return (
+                  <button key={item.key} type="button" className={`cmdk-item${my === idx ? ' is-on' : ''}`}
+                    onMouseEnter={() => setIdx(my)} onClick={() => go(item)}>
+                    <span className="truncate">{item.name}</span>
+                    {item.hint ? <span className="cmdk-hint truncate">{item.hint}</span> : null}
+                  </button>
+                )
+              })}
+            </div>
+          ))}
+          {needle && !flat.length ? <div className="px-2 py-6 text-center text-[13px] text-ink-mut">没有找到「{q}」</div> : null}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function Layout({ children }) {
   const { user, panelName, version, announce, setUser, refreshUser } = useUser()
   const navigate = useNavigate()
   const loc = useLocation()
   const [open, setOpen] = useState(false)
+  const [cmdk, setCmdk] = useState(false)
+  const [alertCount, setAlertCount] = useState(0)
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('lk-sidebar') === 'collapsed' } catch { return false } })
+  const [compact, setCompact] = useState(() => { try { return localStorage.getItem('lk-density') === 'compact' } catch { return false } })
   const isAdmin = user?.role === 'admin'
   const userView = loc.pathname === '/my' || loc.pathname.startsWith('/my/')
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
@@ -224,6 +338,34 @@ export function Layout({ children }) {
     return () => el.classList.remove('ux-admin')
   }, [isAdmin, userView])
 
+  useEffect(() => {
+    document.documentElement.classList.toggle('sidebar-collapsed', collapsed)
+    try { localStorage.setItem('lk-sidebar', collapsed ? 'collapsed' : 'open') } catch {}
+  }, [collapsed])
+  useEffect(() => {
+    document.documentElement.classList.toggle('density-compact', compact)
+    try { localStorage.setItem('lk-density', compact ? 'compact' : 'comfortable') } catch {}
+  }, [compact])
+  useEffect(() => {
+    if (!isAdmin) return
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setCmdk(v => !v) }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [isAdmin])
+  useEffect(() => {
+    if (!isAdmin) return
+    let live = true
+    const loadAlerts = () => api.get('/dashboard').then(d => {
+      if (!live) return
+      const n = Array.isArray(d.alert_items) ? d.alert_items.length : asArray(d.alerts).length
+      setAlertCount(n)
+    }).catch(() => {})
+    loadAlerts()
+    const t = setInterval(loadAlerts, 60000)
+    return () => { live = false; clearInterval(t) }
+  }, [isAdmin, loc.pathname])
   useEffect(() => {
     if (!open) return
     const prev = document.body.style.overflow
@@ -282,7 +424,7 @@ export function Layout({ children }) {
     {
       label: '系统',
       items: [
-        { to: '/subscribe', icon: 'link', label: '分流' },
+        { to: '/split', icon: 'link', label: '分流' },
         { to: '/settings', icon: 'gear', label: '设置' },
       ],
     },
@@ -306,15 +448,20 @@ export function Layout({ children }) {
         <button type="button" className="fixed inset-0 modal-scrim z-30 lg:hidden" aria-label="关闭菜单" onClick={() => setOpen(false)} />
       )}
       <aside
-        className={`sidebar-pane fixed lg:static z-40 h-full w-[216px] flex flex-col ${open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+        className={`sidebar-pane fixed lg:static z-40 h-full flex flex-col shrink-0 ${open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
         style={{ transition: 'transform var(--duration-med) ease', overscrollBehavior: 'contain' }}
         aria-label="主导航"
       >
-        <div className="px-4 pt-4 pb-3 flex items-end gap-2.5">
+        <div className="px-4 pt-4 pb-3 flex items-center gap-2.5">
           <BrandMark size={28} />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="sidebar-brand truncate">{panelName || 'liking'}</div>
           </div>
+          <Tip text={collapsed ? '展开侧边栏' : '收起侧边栏'}>
+            <button type="button" className="icon-btn hidden lg:inline-flex" aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'} onClick={() => setCollapsed(v => !v)}>
+              <Icon name={collapsed ? 'chev-r' : 'chev-l'} size={15} />
+            </button>
+          </Tip>
         </div>
         <nav className="flex-1 px-2.5 overflow-y-auto">
           {groups.map((g, i) => (
@@ -339,7 +486,7 @@ export function Layout({ children }) {
             </div>
           </div>
           <button type="button" onClick={logout} className="btn-ghost w-full h-9 mt-2.5 text-[14px]" aria-label="退出">
-            <Icon name="logout" size={16} /> 退出
+            <Icon name="logout" size={16} /> <span>退出</span>
           </button>
           {isAdmin && version ? <div className="sidebar-ver mt-2 px-1">v{version}</div> : null}
         </div>
@@ -350,17 +497,41 @@ export function Layout({ children }) {
             <Icon name="menu" size={16} />
           </button>
           {pageTitle ? <div className="lg:hidden text-[14px] font-medium truncate">{pageTitle}</div> : null}
+          {isAdmin && !userView ? (
+            <button type="button" className="topbar-search hidden md:flex" onClick={() => setCmdk(true)} aria-label="全局搜索">
+              <Icon name="search" size={15} />
+              <span className="flex-1 text-left">搜索用户、节点、实例、套餐</span>
+              <span className="kbd">⌘K</span>
+            </button>
+          ) : null}
           {announceText ? (
             <div className="hidden sm:block flex-1 min-w-0 text-[13px] text-ink-soft truncate" title={announceText}>{announceText}</div>
           ) : <div className="flex-1" />}
+          {isAdmin && !userView ? (
+            <>
+              <Tip text={compact ? '切换舒适密度' : '切换紧凑密度'}>
+                <button type="button" className="btn-ghost h-9 w-9 px-0" aria-label={compact ? '切换舒适密度' : '切换紧凑密度'} onClick={() => setCompact(v => !v)}>
+                  <Icon name="bars" size={15} />
+                </button>
+              </Tip>
+              <Tip text={alertCount ? `${alertCount} 条待处理告警` : '暂无待处理告警'}>
+                <Link to="/" className="btn-ghost h-9 w-9 px-0 relative" aria-label={alertCount ? `${alertCount} 条待处理告警` : '告警'}>
+                  <Icon name="bell" size={16} />
+                  {alertCount ? <span className="bell-badge">{alertCount > 99 ? '99+' : alertCount}</span> : null}
+                </Link>
+              </Tip>
+            </>
+          ) : null}
           {isAdmin ? (
             <Link to={userView ? '/' : '/my'} className="btn-ghost h-9 shrink-0 px-2.5 text-[13px]">
               {userView ? '管理' : '用户页'}
             </Link>
           ) : null}
-          <button type="button" className="btn-ghost h-9 w-9 px-0" onClick={toggleTheme} aria-label={dark ? '切换浅色' : '切换深色'}>
-            <Icon name={dark ? 'sun' : 'moon'} size={15} />
-          </button>
+          <Tip text={dark ? '切换浅色模式' : '切换深色模式'}>
+            <button type="button" className="btn-ghost h-9 w-9 px-0" onClick={toggleTheme} aria-label={dark ? '切换浅色' : '切换深色'}>
+              <Icon name={dark ? 'sun' : 'moon'} size={15} />
+            </button>
+          </Tip>
         </div>
         <div ref={scrollRef} className="scroll-pane flex-1 overflow-y-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
           <div className="w-full min-w-0">
@@ -371,6 +542,7 @@ export function Layout({ children }) {
           </div>
         </div>
       </main>
+      {isAdmin ? <GlobalSearch open={cmdk} onClose={() => setCmdk(false)} /> : null}
     </div>
   )
 }

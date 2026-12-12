@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { cacheGen, peekList, putList } from '../lib/listCache'
 import { spliceById } from '../lib/cardOrder'
@@ -141,7 +141,8 @@ export default function Servers() {
   const [cfErr, setCfErr] = useState('')
   const [cfPick, setCfPick] = useState('')
   const [cfFilter, setCfFilter] = useState('')
-  const [q, setQ] = useState('')
+  const [searchParams] = useSearchParams()
+  const [q, setQ] = useState(() => searchParams.get('q') || '')
   const [statusFilter, setStatusFilter] = useState('')
   const [newPortMin, setNewPortMin] = useState(String(DEFAULT_PORT_MIN))
   const [newPortMax, setNewPortMax] = useState(String(DEFAULT_PORT_MAX))
@@ -834,7 +835,7 @@ export default function Servers() {
           <FilterTabs
             value={statusFilter}
             onChange={setStatusFilter}
-            items={[['','全部'],['online','在线'],['offline','离线'],['fresh','未安装'],['upgrade','可升级']]}
+            items={[['','全部',list.length],['online','在线',online],['offline','离线',list.length-online],['fresh','未安装',list.filter(x=>serverStatus(x)==='未安装').length],['upgrade','可升级',list.filter(x=>x.online&&x.needs_upgrade).length]]}
           />
           <div className="text-[12px] text-ink-mut font-mono sm:ml-auto whitespace-nowrap">
             {online} 在线 / {list.length - online} 离线
@@ -884,7 +885,7 @@ export default function Servers() {
           renderItem={(s, drag) => {
             const n = nodesOf(s.id).length
             const used = (s.used_up || 0) + (s.used_down || 0)
-            const loadAvg = s.online && s.load_milli ? (Number(s.load_milli) / 1000).toFixed(2) : '—'
+            const loadAvg = s.online && s.load_milli ? (Number(s.load_milli) / 1000).toFixed(2) : (s.online ? '暂无数据' : '离线')
             const st = serverStatus(s)
             const fresh = st === '未安装'
             const expired = isExpired(s.expires_at)
@@ -937,8 +938,8 @@ export default function Servers() {
                   </div>
                 </div>
                 <div className="r-cell"><LineStatus status={st} /></div>
-                <div className="r-cell r-num">{s.online ? fmtBps(s.net_up_bps) : '—'}</div>
-                <div className="r-cell r-num">{s.online ? fmtBps(s.net_down_bps) : '—'}</div>
+                <div className="r-cell r-num">{s.online ? fmtBps(s.net_up_bps) : '超时'}</div>
+                <div className="r-cell r-num">{s.online ? fmtBps(s.net_down_bps) : '超时'}</div>
                 <div className="r-cell r-num">{loadAvg}</div>
                 <div className="r-cell">
                   <Meter value={used} max={Number(s.traffic_limit) || 0} />
@@ -947,7 +948,7 @@ export default function Servers() {
                   </div>
                 </div>
                 <div className="r-cell">
-                  <div className="r-tiny">{s.agent_ver || '—'}</div>
+                  <div className="r-tiny">{s.agent_ver || '未安装'}</div>
                   <div className="r-tiny r-mut">{fmtAgo(s.last_seen)}</div>
                 </div>
                 <div className="r-cell">

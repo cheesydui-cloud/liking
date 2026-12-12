@@ -149,6 +149,7 @@ func (s *Server) handleCreatePackage(w http.ResponseWriter, r *http.Request) {
 		ServerIDs    []int64   `json:"server_ids"`
 		ForwardIDs   []int64   `json:"forward_ids"`
 		Remark       string    `json:"remark"`
+		PriceCents   int64     `json:"price_cents"`
 		packagePolicyReq
 	}
 	if err := decodeJSON(r, &req); err != nil {
@@ -189,12 +190,16 @@ func (s *Server) handleCreatePackage(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if req.PriceCents < 0 || req.PriceCents > 100000000 {
+		jsonErr(w, http.StatusBadRequest, "价格无效")
+		return
+	}
 	pol := &db.Package{}
 	if err := applyPackagePolicyReq(pol, req.packagePolicyReq); err != nil {
 		jsonErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	p := &db.Package{Name: strings.TrimSpace(req.Name), TrafficBytes: req.TrafficBytes, CycleDays: req.CycleDays, ResetDay: req.ResetDay, ResetMode: resetMode, Direction: req.Direction, Remark: remark}
+	p := &db.Package{Name: strings.TrimSpace(req.Name), TrafficBytes: req.TrafficBytes, CycleDays: req.CycleDays, ResetDay: req.ResetDay, ResetMode: resetMode, Direction: req.Direction, Remark: remark, PriceCents: req.PriceCents}
 	p.SpeedLimit = pol.SpeedLimit
 	p.SubRulePreset = pol.SubRulePreset
 	p.SubRuleCategories = pol.SubRuleCategories
@@ -262,6 +267,7 @@ func (s *Server) handleUpdatePackage(w http.ResponseWriter, r *http.Request) {
 		ServerIDs    []int64   `json:"server_ids"`
 		ForwardIDs   []int64   `json:"forward_ids"`
 		Remark       *string   `json:"remark"`
+		PriceCents   *int64    `json:"price_cents"`
 		packagePolicyReq
 	}
 	if err := decodeJSON(r, &req); err != nil {
@@ -314,6 +320,13 @@ func (s *Server) handleUpdatePackage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.Remark = remark
+	}
+	if req.PriceCents != nil {
+		if *req.PriceCents < 0 || *req.PriceCents > 100000000 {
+			jsonErr(w, http.StatusBadRequest, "价格无效")
+			return
+		}
+		p.PriceCents = *req.PriceCents
 	}
 	if err := applyPackagePolicyReq(p, req.packagePolicyReq); err != nil {
 		jsonErr(w, http.StatusBadRequest, err.Error())

@@ -126,6 +126,7 @@ type Package struct {
 	SiteFilterMode     string    `json:"site_filter_mode"`
 	LeakProtect        bool      `json:"leak_protect"`
 	Remark             string    `json:"remark"`
+	PriceCents         int64     `json:"price_cents"` // 套餐售价（分）；0 = 未设置价格
 }
 
 type Inbound struct {

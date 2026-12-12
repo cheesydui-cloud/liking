@@ -47,8 +47,8 @@ function connectAddr(row) {
 function landingText(row) {
   if (row.kind === 'port') {
     const net = row.network === 'tcp,udp' ? 'TCP+UDP' : 'TCP'
-    const host = row.dest_host || '—'
-    const port = row.dest_port || '—'
+    const host = row.dest_host || '未设置'
+    const port = row.dest_port || '未设置'
     return `${net}  ${host}:${port}`
   }
   return landingSummary(row.exit_uri) || '落地无法识别'

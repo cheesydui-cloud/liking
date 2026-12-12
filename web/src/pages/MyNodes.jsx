@@ -281,7 +281,7 @@ export default function MyNodes() {
                         <span className="status-word is-mute">{h.reason}</span>
                       </div>
                       <div className="machine-host">
-                        <span className="machine-host-addr">{h.server_name || '—'}</span>
+                        <span className="machine-host-addr">{h.server_name || '未知实例'}</span>
                       </div>
                     </div>
                   </div>

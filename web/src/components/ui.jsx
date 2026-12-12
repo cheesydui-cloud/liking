@@ -43,6 +43,13 @@ export function Icon({ name, size = 18, className = '' }) {
     pencil: <><path d="M4 20h4L19.2 8.8l-4-4L4 16v4z" /><path d="M13.2 6.8l4 4" /></>,
     forward: <><path d="M4 7h11" /><path d="M12 4l3 3-3 3" /><path d="M20 17H9" /><path d="M12 14l-3 3 3 3" /></>,
     star: <><path d="M12 3.8 14.2 9l5.8.6-4.4 3.9 1.3 5.7L12 16.6 6.9 19.2 8.2 13.5 3.8 9.6 9.6 9z" /></>,
+    bell: <><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15L6 16z" /><path d="M10 21a2.2 2.2 0 0 0 4 0" /></>,
+    refresh: <><path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 3v4h-4" /></>,
+    clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
+    shield: <><path d="M12 3.5 5 6v5c0 4.5 3 7.7 7 9.5 4-1.8 7-5 7-9.5V6l-7-2.5z" /><path d="m9 11.5 2 2 4-4.5" /></>,
+    'chev-l': <path d="m14.5 5.5-6 6.5 6 6.5" />,
+    'chev-r': <path d="m9.5 5.5 6 6.5-6 6.5" />,
+    'arrow-r': <><path d="M4 12h15" /><path d="m14 6 6 6-6 6" /></>,
     'star-on': <><path d="M12 3.8 14.2 9l5.8.6-4.4 3.9 1.3 5.7L12 16.6 6.9 19.2 8.2 13.5 3.8 9.6 9.6 9z" fill="currentColor" /></>,
   }
   return <svg {...common}>{p[name] || p.spark}</svg>
@@ -92,6 +99,7 @@ export function FilterTabs({ value, onChange, items }) {
       {items.map(it => {
         const id = Array.isArray(it) ? it[0] : it.id
         const lab = Array.isArray(it) ? it[1] : it.label
+        const count = Array.isArray(it) ? it[2] : it.count
         const on = value === id
         return (
           <button
@@ -102,7 +110,7 @@ export function FilterTabs({ value, onChange, items }) {
             className={`filter-tab${on ? ' is-on' : ''}`}
             onClick={() => onChange(id)}
           >
-            {lab}
+            {lab}{count != null ? <span className="filter-count">{count}</span> : null}
           </button>
         )
       })}
@@ -113,15 +121,16 @@ export function FilterTabs({ value, onChange, items }) {
 export function fmtBytes(n) {
   const x = Number(n)
   if (!Number.isFinite(x) || x <= 0) return '0 B'
-  const u = ['B', 'kb', 'M', 'G', 'T', 'P']
+  const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
   let i = 0, v = x
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++ }
-  return (i ? v.toFixed(1) : String(Math.round(v))) + ' ' + u[i]
+  const num = i === 0 ? String(Math.round(v)) : i >= 3 ? v.toFixed(2) : v.toFixed(1)
+  return num + ' ' + u[i]
 }
 
 export function fmtBps(n) {
   const x = Math.max(0, Number(n) || 0)
-  const u = ['B/s', 'kb/s', 'M/s', 'G/s']
+  const u = ['B/s', 'KB/s', 'MB/s', 'GB/s']
   let i = 0, v = x
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++ }
   const num = i === 0 ? String(Math.round(v)) : (v >= 10 ? v.toFixed(1) : v.toFixed(2))
@@ -129,13 +138,13 @@ export function fmtBps(n) {
 }
 
 export function fmtDate(ts) {
-  if (!ts) return '—'
-  try { return new Date(ts * 1000).toLocaleString() } catch { return '—' }
+  if (!ts) return '暂无数据'
+  try { return new Date(ts * 1000).toLocaleString() } catch { return '暂无数据' }
 }
 
 export function fmtDateShort(ts) {
-  if (!ts) return '—'
-  try { return new Date(ts * 1000).toLocaleDateString() } catch { return '—' }
+  if (!ts) return '暂无数据'
+  try { return new Date(ts * 1000).toLocaleDateString() } catch { return '暂无数据' }
 }
 
 export function fmtAgo(ts) {
@@ -510,12 +519,12 @@ export function DayBars({ days = [], className = '', legend = true, label = '' }
   )
 }
 
-export function Meter({ value = 0, max = 0, className = '', mark = 80, action = null }) {
+export function Meter({ value = 0, max = 0, className = '', mark = 90, action = null }) {
   const used = Number(value) || 0
   const cap = Number(max) || 0
   const unlimited = !cap
   const pct = unlimited ? 0 : Math.min(100, Math.round((used / cap) * 100))
-  const tone = unlimited ? 'ok' : pct >= 100 ? 'danger' : pct >= mark ? 'warn' : 'ok'
+  const tone = unlimited ? 'ok' : pct > 90 ? 'danger' : pct >= 70 ? 'warn' : 'ok'
   const color = { ok: 'var(--color-ok)', warn: 'var(--color-warn)', danger: 'var(--color-danger)' }[tone]
   return (
     <div className={className}>
@@ -593,9 +602,83 @@ export function Field({ label, hint, children, as }) {
   )
 }
 
-export function Badge({ tone = 'muted', children, className = '' }) {
+export function Badge({ tone = 'muted', children, className = '', dot = false }) {
   return (
-    <span className={`badge badge-${tone} ${className}`}>{children}</span>
+    <span className={`badge badge-${tone} ${className}`}>{dot ? <i className="badge-dot" aria-hidden="true" /> : null}{children}</span>
+  )
+}
+
+// 悬停 400ms 出现的文字提示（规范：图标按钮/截断文本必须有 tooltip）
+export function Tip({ text, children, className = '' }) {
+  if (!text) return children
+  return <span className={`lk-tip ${className}`} data-tip={text}>{children}</span>
+}
+
+// 截断文本：悬停看全文，点击复制
+export function CopyText({ text, display, onCopied, className = '' }) {
+  const full = String(text || '')
+  if (!full) return <span className="text-ink-mut">暂无数据</span>
+  const copy = async (e) => {
+    e.stopPropagation()
+    try { await navigator.clipboard.writeText(full); onCopied?.('已复制') }
+    catch { onCopied?.('复制失败', 'error') }
+  }
+  return (
+    <Tip text={`${full}（点击复制）`}>
+      <button type="button" className={`copy-text-btn ${className}`} onClick={copy} aria-label={`复制 ${full}`}>
+        <span className="truncate">{display || full}</span>
+        <Icon name="copy" size={13} />
+      </button>
+    </Tip>
+  )
+}
+
+// 右侧详情抽屉：宽 480px，Esc 关闭，危险区由调用方放在底部
+export function Drawer({ open, title, subtitle, onClose, children, footer }) {
+  const titleId = useId()
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); onClose?.() } }
+    document.addEventListener('keydown', onKey)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev }
+  }, [open, onClose])
+  if (!open) return null
+  return createPortal(
+    <div className="drawer-frame fixed inset-0 z-[80]">
+      <button type="button" className="absolute inset-0 modal-scrim" aria-label="关闭详情" onClick={onClose} />
+      <aside role="dialog" aria-modal="true" aria-labelledby={titleId} className="drawer-panel">
+        <div className="drawer-head">
+          <div className="min-w-0">
+            <h2 id={titleId} className="modal-title">{title}</h2>
+            {subtitle ? <div className="text-[12px] text-ink-mut mt-0.5 truncate">{subtitle}</div> : null}
+          </div>
+          <Tip text="关闭（Esc）"><button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><Icon name="close" size={15} /></button></Tip>
+        </div>
+        <div className="drawer-body">{children}</div>
+        {footer ? <div className="drawer-foot">{footer}</div> : null}
+      </aside>
+    </div>,
+    document.body,
+  )
+}
+
+export function DrawerSection({ title, children }) {
+  return (
+    <section className="drawer-section">
+      <h3 className="drawer-section-title">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+export function Kv({ k, children, title }) {
+  return (
+    <div className="kv-row">
+      <span className="kv-k">{k}</span>
+      <span className="kv-v" title={title}>{children}</span>
+    </div>
   )
 }
 
@@ -753,7 +836,7 @@ export function MoreMenu({ label = '更多', items = [], disabled, iconOnly, col
         aria-expanded={open}
         onClick={() => setOpen(v => !v)}
       >
-        {colorDots ? <ColorDots /> : iconOnly ? <Icon name="more" size={16} /> : <>{label}<Icon name="more" size={14} /></>}
+        {colorDots ? <ColorDots /> : iconOnly ? <Tip text={label}><Icon name="more" size={16} /></Tip> : <>{label}<Icon name="more" size={14} /></>}
       </button>
       {open ? createPortal(
         <div

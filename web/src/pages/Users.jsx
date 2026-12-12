@@ -8,7 +8,8 @@ import { createOpLock } from '../lib/opLock'
 import { asArray, isAbort } from '../lib/safe'
 import { copyText } from '../lib/copy'
 import { useToast, useDialog, useUser } from '../components/Layout'
-import { Badge, DayBars, Empty, Field, FilterTabs, Icon, Meter, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, billedBytes, fmtBps, fmtBytes, fmtDateShort } from '../components/ui'
+import { Badge, CopyText, DayBars, Drawer, DrawerSection, Empty, Field, FilterTabs, Icon, Kv, Meter, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, Tip, billedBytes, fmtBps, fmtBytes, fmtDate, fmtDateShort } from '../components/ui'
+import { useSearchParams } from 'react-router-dom'
 import { SubPanel, panelBase } from '../components/SubPanel'
 import { NodePreviewList } from '../components/NodePreview'
 import { catsForPreset, presetLabel, SubRulePicker, userRulePresets } from '../components/SubRules'
@@ -325,7 +326,7 @@ function parseDenyLines(text) {
 function cardDate(ts) {
   if (!ts) return '不限期'
   const d = new Date(Number(ts) * 1000)
-  if (Number.isNaN(d.getTime())) return '—'
+  if (Number.isNaN(d.getTime())) return '暂无日期'
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Shanghai',
     year: 'numeric',
@@ -614,6 +615,27 @@ function UserAllowIPModal({ user, onClose, onSaved }) {
   )
 }
 
+function expiryInfo(u) {
+  const exp = userExpiryTs(u)
+  if (!exp) return { text: '不限期', cls: '', title: '不限期' }
+  const days = Math.ceil((exp * 1000 - Date.now()) / 86400000)
+  const abs = fmtDate(exp)
+  if (days < 0) return { text: `已到期 ${-days} 天`, cls: 'r-bad', title: abs }
+  if (days === 0) return { text: '今天到期', cls: 'r-bad', title: abs }
+  return { text: `${days} 天后到期`, cls: days <= 7 ? 'r-bad' : days <= 30 ? 'r-warn' : '', title: abs }
+}
+function userBucket(u) {
+  const exp = userExpiryTs(u)
+  const days = exp ? (exp * 1000 - Date.now()) / 86400000 : Infinity
+  return {
+    online: !!u.enabled && asArray(u.live_nodes).length > 0,
+    expiring: days >= 0 && days <= 30,
+    warn: u.quota_ratio >= 80 && u.quota_ratio < 100,
+    exhausted: u.quota_ratio >= 100 || days < 0,
+    disabled: u.enabled === false,
+  }
+}
+
 export default function Users() {
   const toast = useToast()
   const dialog = useDialog()
@@ -637,7 +659,13 @@ export default function Users() {
   const [trafficDetail, setTrafficDetail] = useState(null)
   const [usedEdit, setUsedEdit] = useState(null)
   const [usedBusy, setUsedBusy] = useState(false)
-  const [q, setQ] = useState('')
+  const [searchParams] = useSearchParams()
+  const [q, setQ] = useState(() => searchParams.get('q') || '')
+  const [detailId, setDetailId] = useState(null)
+  const [page, setPage] = useState(1)
+  const [sortExpiry, setSortExpiry] = useState(false)
+  const [batchPkg, setBatchPkg] = useState('')
+  const [auditRows, setAuditRows] = useState(null)
   const [pkgFilter, setPkgFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [bulkOpen, setBulkOpen] = useState(false)
@@ -1085,12 +1113,13 @@ export default function Users() {
       if (u.role === 'admin') return false
       if (pkgFilter === 'none' && u.package_id) return false
       if (pkgFilter && pkgFilter !== 'none' && String(u.package_id) !== pkgFilter) return false
-      if (statusFilter === 'warn') {
-        if (!(u.quota_ratio >= 80 && u.quota_ratio < 100)) return false
-      }
-      if (statusFilter === 'expired') {
-        const exp = userExpiryTs(u)
-        if (!(exp && exp * 1000 < now)) return false
+      if (statusFilter) {
+        const b = userBucket(u)
+        if (statusFilter === 'online' && !b.online) return false
+        if (statusFilter === 'expiring' && !b.expiring) return false
+        if (statusFilter === 'warn' && !b.warn) return false
+        if (statusFilter === 'exhausted' && !b.exhausted) return false
+        if (statusFilter === 'disabled' && !b.disabled) return false
       }
       if (!needle) return true
       const hay = [u.username, u.remark, u.package_name]
@@ -1098,6 +1127,42 @@ export default function Users() {
     })
   }, [list, q, pkgFilter, statusFilter])
 
+  const customers = useMemo(() => list.filter(u => u.role !== 'admin'), [list])
+  const counts = useMemo(() => {
+    const c = { all: customers.length, online: 0, expiring: 0, warn: 0, exhausted: 0, disabled: 0 }
+    for (const u of customers) { const b = userBucket(u); for (const k of Object.keys(c)) if (k !== 'all' && b[k]) c[k] += 1 }
+    return c
+  }, [customers])
+  const sortedRows = useMemo(() => {
+    if (!sortExpiry) return rows
+    return [...rows].sort((a, b) => (userExpiryTs(a) || Infinity) - (userExpiryTs(b) || Infinity))
+  }, [rows, sortExpiry])
+  const PAGE_SIZE = 50
+  const pageCount = Math.max(1, Math.ceil(sortedRows.length / PAGE_SIZE))
+  const safePage = Math.min(page, pageCount)
+  const pageRows = sortedRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+  const detailUser = detailId != null ? list.find(u => u.id === detailId) : null
+  const openDetail = (u) => {
+    setDetailId(u.id)
+    if (auditRows === null) {
+      api.get('/audit').then(d => setAuditRows(asArray(d.audit))).catch(() => setAuditRows([]))
+    }
+  }
+  const batchPackage = async () => {
+    const ids = [...selected]
+    if (!ids.length || !batchPkg) return
+    const pkg = pkgs.find(x => String(x.id) === String(batchPkg))
+    if (!(await dialog.confirm({ title: '批量换套餐', message: `把已选 ${ids.length} 个用户换到套餐「${pkg?.name || batchPkg}」。节点与额度随套餐变化。` }))) return
+    setBatchBusy(true)
+    let ok = 0
+    for (const id of ids) {
+      try { await api.put(`/users/${id}`, { package_id: Number(batchPkg) }); ok += 1 } catch {}
+    }
+    setBatchBusy(false)
+    toast(ok === ids.length ? `已换套餐 ${ok}/${ids.length}` : `换套餐完成 ${ok}/${ids.length}，失败的请逐个检查`, ok === ids.length ? 'ok' : 'error')
+    setSelected(new Set())
+    load()
+  }
   const hasCustomers = list.some(u => u.role !== 'admin')
   const editing = !!editUser
   const selectedPkg = pkgs.find(p => Number(p.id) === Number(f.package_id))
@@ -1127,9 +1192,12 @@ export default function Users() {
         </select>
         <FilterTabs
           value={statusFilter}
-          onChange={setStatusFilter}
-          items={[['','全部'],['warn','将满 80%'],['expired','已到期']]}
+          onChange={(v) => { setStatusFilter(v); setPage(1) }}
+          items={[['','全部',counts.all],['online','在线',counts.online],['expiring','即将到期',counts.expiring],['warn','将满',counts.warn],['exhausted','耗尽/到期',counts.exhausted],['disabled','停用',counts.disabled]]}
         />
+        <button type="button" className="row-act shrink-0" aria-pressed={sortExpiry} onClick={() => setSortExpiry(v => !v)}>
+          {sortExpiry ? '恢复手动排序' : '按到期排序'}
+        </button>
       </div>
       {rows.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -1143,16 +1211,7 @@ export default function Users() {
           >
             {allVisibleSelected ? '取消全选' : '全选当前'}
           </button>
-          {selectedN > 0 ? (
-            <>
-              <span className="text-[12px] text-ink-mut">已选 {selectedN} 个</span>
-              <button type="button" className="row-act" disabled={batchBusy} onClick={() => batchAct('extend', { days: 30 })}>续期 30 天</button>
-              <button type="button" className="row-act" disabled={batchBusy} onClick={() => batchAct('reset_traffic')}>清零流量</button>
-              <button type="button" className="row-act" disabled={batchBusy} onClick={() => batchAct('enable')}>启用</button>
-              <button type="button" className="row-act" disabled={batchBusy} onClick={() => batchAct('disable')}>停用</button>
-              <button type="button" className="row-act" disabled={batchBusy} onClick={() => setSelected(new Set())}>取消</button>
-            </>
-          ) : null}
+          <span className="text-[12px] text-ink-mut">共 {rows.length} 个用户{selectedN ? `，已选 ${selectedN} 个` : ''}</span>
         </div>
       ) : null}
 
@@ -1177,11 +1236,11 @@ export default function Users() {
       ) : (
         <div className="row-wrap is-scroll">
           <div className="row-head row-user">
-            <div></div><div>用户</div><div>套餐</div><div className="r-num">到期</div>
-            <div>计费流量</div><div className="r-num">在线</div><div>状态</div><div>启用</div><div></div>
+            <div></div><div>用户</div><div>套餐</div><div>用量</div>
+            <div className="r-num">节点数</div><div className="r-num">到期</div><div>状态</div><div></div>
           </div>
         <SortableGrid
-          items={rows}
+          items={pageRows}
           className="machine-grid row-table row-user"
           onPreview={(next) => {
             order.hold()
@@ -1216,41 +1275,27 @@ export default function Users() {
                   <DragHandle drag={drag} />
                   <div className="min-w-0 flex-1">
                     <div className="r-title">
-                      <span className="machine-name truncate">{u.username}</span>
+                      <button type="button" className="machine-name truncate text-left" title={`${u.username}（查看详情）`} onClick={() => openDetail(u)}>{u.username}</button>
                       {u.tg_bound ? <TGMark /> : null}
                       <UserFlags u={u} />
                     </div>
-                    <div className="r-sub">
-                      {u.remark ? <span className="truncate" title={u.remark}>{u.remark}</span> : null}
-                      {liveCount ? <span className="truncate">在线 {asArray(u.live_nodes).map(n => n.inbound_name || n.server_name).filter(Boolean).join(' · ') || '连接中'}</span> : null}
-                      {hint ? <span className="truncate" title={hint}>{hint}</span> : null}
-                    </div>
+                    {hint ? <div className="r-sub"><span className="truncate" title={hint}>{hint}</span></div> : null}
                   </div>
                 </div>
                 <div className="r-cell"><span className="badge">{u.package_name || '未绑定'}</span></div>
-                <div className={`r-cell r-num${expired ? ' r-bad' : ''}`}>{expTs ? fmtDateShort(expTs) : '不限期'}</div>
                 <div className="r-cell">
                   <Meter value={used} max={cap} />
                 </div>
-                <div className="r-cell r-num">{liveCount || '—'}</div>
-                <div className="r-cell"><span className={`status-word${statusTone}`}>{status}</span></div>
-                <div className="r-cell">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={!!u.enabled}
-                    aria-label={u.enabled ? `停用 ${u.username}` : `启用 ${u.username}`}
-                    title={u.enabled ? '已启用，点击停用' : '已停用，点击启用'}
-                    className={`ux-sw${u.enabled ? ' is-on' : ''}`}
-                    onClick={() => toggleEnabled(u)}
-                  />
-                </div>
+                <div className="r-cell r-num">{(() => { const pkg = pkgs.find(x => Number(x.id) === Number(u.package_id)); const n = pkg ? asArray(pkg.inbound_ids).length : 0; return pkg ? n : '暂无' })()}</div>
+                <div className={`r-cell r-num ${expiryInfo(u).cls}`} title={expiryInfo(u).title}>{expiryInfo(u).text}</div>
+                <div className="r-cell"><Badge tone={!u.enabled ? 'muted' : liveCount ? 'ok' : 'muted'} dot>{status}</Badge></div>
                 <div className="r-cell r-acts">
+                  <button type="button" className="row-act" onClick={() => openDetail(u)}>详情</button>
                   <button type="button" className="row-act" onClick={() => setSubUser(u)}>订阅</button>
-                  <button type="button" className="row-act" onClick={() => copyCard(u)}>名片</button>
-                  {liveCount ? <button type="button" className="row-act" onClick={() => kickUser(u)}>踢下线</button> : null}
-                  <MoreMenu iconOnly items={[
+                  <MoreMenu iconOnly label="更多操作" items={[
                     { label: '编辑', onSelect: () => openEdit(u) },
+                    { label: '复制名片', onSelect: () => copyCard(u) },
+                    ...(liveCount ? [{ label: '踢下线', onSelect: () => kickUser(u) }] : []),
                     { label: '分流规则', onSelect: () => setRuleUser(u) },
                     { label: '访问限制', onSelect: () => setDenyUser(u) },
                     { label: 'IP 白名单', onSelect: () => setIpUser(u) },
@@ -1258,7 +1303,6 @@ export default function Users() {
                     { label: '重置密码', onSelect: () => resetPassword(u) },
                     { sep: true },
                     { label: '流量', onSelect: () => openTraffic(u) },
-                    { label: u.enabled ? '停用' : '启用', onSelect: () => toggleEnabled(u) },
                     { sep: true },
                     { label: '删除', danger: true, onSelect: () => remove(u) },
                   ]} />
@@ -1269,6 +1313,99 @@ export default function Users() {
         />
         </div>
       )}
+      {selectedN > 0 ? (
+        <div className="batch-bar" role="region" aria-label="批量操作">
+          <span className="text-[13px] font-medium">已选 {selectedN} 个</span>
+          <button type="button" className="row-act" disabled={batchBusy} onClick={() => batchAct('extend', { days: 30 })}>批量续费 30 天</button>
+          <button type="button" className="row-act" disabled={batchBusy} onClick={() => batchAct('reset_traffic')}>清零流量</button>
+          <button type="button" className="row-act" disabled={batchBusy} onClick={() => batchAct('enable')}>启用</button>
+          <button type="button" className="row-act" disabled={batchBusy} onClick={() => batchAct('disable')}>停用</button>
+          <select className="input-field" style={{ width: 160 }} value={batchPkg} onChange={e => setBatchPkg(e.target.value)} aria-label="批量换套餐">
+            <option value="">换套餐…</option>
+            {pkgs.map(pk => <option key={pk.id} value={pk.id}>{pk.name}</option>)}
+          </select>
+          <button type="button" className="row-act" disabled={batchBusy || !batchPkg} onClick={batchPackage}>换套餐</button>
+          <button type="button" className="row-act" disabled={batchBusy} onClick={() => setSelected(new Set())}>取消选择</button>
+        </div>
+      ) : null}
+      {pageCount > 1 ? (
+        <div className="pager">
+          <span>第 {safePage} / {pageCount} 页 · 共 {sortedRows.length} 个</span>
+          <button type="button" className="row-act" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>上一页</button>
+          <button type="button" className="row-act" disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)}>下一页</button>
+        </div>
+      ) : null}
+      <Drawer
+        open={!!detailUser}
+        title={detailUser ? detailUser.username : '用户详情'}
+        subtitle={detailUser ? `${detailUser.package_name || '未绑定套餐'} · ${detailUser.enabled === false ? '停用' : asArray(detailUser.live_nodes).length ? '在线' : '离线'}` : ''}
+        onClose={() => setDetailId(null)}
+        footer={detailUser ? (
+          <>
+            <button type="button" className="btn-ghost" onClick={() => { setDetailId(null); openEdit(detailUser) }}>编辑</button>
+            <button type="button" className="btn-primary" onClick={() => setSubUser(detailUser)}>订阅</button>
+          </>
+        ) : null}
+      >
+        {detailUser ? (
+          <>
+            <DrawerSection title="基本信息">
+              <Kv k="用户名"><CopyText text={detailUser.username} onCopied={(m, k) => toast(m, k)} /></Kv>
+              <Kv k="备注">{detailUser.remark || '暂无备注'}</Kv>
+              <Kv k="套餐">{detailUser.package_name || '未绑定'}</Kv>
+              <Kv k="到期" title={expiryInfo(detailUser).title}>{expiryInfo(detailUser).text}{userExpiryTs(detailUser) ? `（${fmtDateShort(userExpiryTs(detailUser))}）` : ''}</Kv>
+              <Kv k="状态">{detailUser.enabled === false ? '停用' : asArray(detailUser.live_nodes).length ? `在线（${asArray(detailUser.live_nodes).map(n => n.inbound_name || n.server_name).filter(Boolean).join(' · ') || '连接中'}）` : '离线'}</Kv>
+              <Kv k="实时速率">↑ {fmtBps(detailUser.net_up_bps || 0)} · ↓ {fmtBps(detailUser.net_down_bps || 0)}</Kv>
+              <Kv k="限速">{detailUser.speed_limit ? formatSpeedLimit(detailUser.speed_limit) : '不限'}</Kv>
+              <Kv k="流量重置日">{detailUser.traffic_reset_day ? `每月 ${detailUser.traffic_reset_day} 日` : '不按日清零'}</Kv>
+              <Kv k="Telegram">{detailUser.tg_bound ? '已绑定' : '未绑定'}</Kv>
+              <Kv k="IP 白名单">{asArray(detailUser.allow_ips).length ? asArray(detailUser.allow_ips).join('、') : '未设置'}</Kv>
+              <Kv k="访问限制">{denyBadgeText(detailUser) || '未设置'}</Kv>
+              <Kv k="分流规则">{presetLabel(detailUser.sub_rule_preset) || '跟随全局'}</Kv>
+            </DrawerSection>
+            <DrawerSection title="订阅信息">
+              <Kv k="订阅令牌">{detailUser.sub_token ? <CopyText text={detailUser.sub_token} display={`${String(detailUser.sub_token).slice(0, 8)}…`} onCopied={(m, k) => toast(m, k)} /> : '暂无数据'}</Kv>
+              <div className="flex flex-wrap gap-2 mt-2">
+                <button type="button" className="row-act" onClick={() => setSubUser(detailUser)}>打开订阅</button>
+                <button type="button" className="row-act" onClick={() => copyCard(detailUser)}>复制名片</button>
+                <button type="button" className="row-act" onClick={() => openPreview(detailUser)}>预览节点</button>
+                <button type="button" className="row-act" onClick={() => setRuleUser(detailUser)}>分流规则</button>
+                <button type="button" className="row-act" onClick={() => setDenyUser(detailUser)}>访问限制</button>
+                <button type="button" className="row-act" onClick={() => setIpUser(detailUser)}>IP 白名单</button>
+              </div>
+            </DrawerSection>
+            <DrawerSection title="流量">
+              <Meter value={billedBytes(detailUser)} max={detailUser.traffic_cap || trafficCap(detailUser, pkgs)} />
+              <div className="flex flex-wrap gap-2 mt-2">
+                <button type="button" className="row-act" onClick={() => openTraffic(detailUser)}>流量历史（14 天）</button>
+                {asArray(detailUser.live_nodes).length ? <button type="button" className="row-act" onClick={() => kickUser(detailUser)}>踢下线</button> : null}
+              </div>
+            </DrawerSection>
+            <DrawerSection title="操作记录">
+              {auditRows === null ? <div className="text-[13px] text-ink-mut">加载中…</div> : (() => {
+                const mine = auditRows.filter(a => String(a.detail || '').includes(detailUser.username)).slice(0, 10)
+                if (!mine.length) return <div className="text-[13px] text-ink-mut">暂无与该用户相关的记录</div>
+                return mine.map(a => (
+                  <div key={a.id} className="kv-row"><span className="kv-k">{fmtDateShort(a.at)}</span><span className="kv-v">{a.action} {a.detail}</span></div>
+                ))
+              })()}
+            </DrawerSection>
+            <div className="danger-zone">
+              <h3 className="drawer-section-title">危险区</h3>
+              <p className="text-[13px] text-ink-mut mb-3">停用后该用户立即断网，订阅节点会从客户端消失。</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="btn-danger" onClick={() => toggleEnabled(detailUser)}>{detailUser.enabled === false ? '启用用户' : '停用用户'}</button>
+                <button type="button" className="btn-danger" onClick={async () => {
+                  if (!(await dialog.confirm({ title: '清零流量', message: `将清空 ${detailUser.username} 已用流量。`, danger: true, okText: '清零' }))) return
+                  await act(`rst-${detailUser.id}`, () => api.post(`/users/${detailUser.id}/reset-traffic`))
+                }}>重置流量</button>
+                <button type="button" className="btn-danger" onClick={() => resetPassword(detailUser)}>重置密码</button>
+                <button type="button" className="btn-danger" onClick={() => { setDetailId(null); remove(detailUser) }}>删除用户</button>
+              </div>
+            </div>
+          </>
+        ) : null}
+      </Drawer>
       <Modal open={formOpen} title={editing ? `编辑 ${editUser.username}` : '新建用户'} onClose={closeForm} size="lg" footer={
         <>
           <button type="button" className="btn-ghost" onClick={closeForm}>取消</button>

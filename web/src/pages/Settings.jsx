@@ -3,7 +3,7 @@ import { Navigate, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { api } from '../lib/api'
 import { useToast, useDialog, useUser } from '../components/Layout'
-import { Badge, Empty, Field, Icon, Modal, MoreMenu, PageHead, Tabs, fmtBytes, fmtDate, fmtDateShort } from '../components/ui'
+import { Badge, Empty, Field, Icon, Modal, MoreMenu, PageHead, SearchInput, fmtBytes, fmtDate, fmtDateShort } from '../components/ui'
 
 const emptyIssue = { channel: 'acme-cf', name: '', domains: '', cert_pem: '', key_pem: '' }
 
@@ -29,10 +29,11 @@ function expiryTone(ts) {
 }
 
 function expiryText(ts) {
-  if (!ts) return '—'
+  if (!ts) return '暂无到期时间'
   const left = Number(ts) * 1000 - Date.now()
   if (left < 0) return '已过期'
-  return fmtDateShort(ts)
+  const days = Math.floor(left / 86400000)
+  return `${fmtDateShort(ts)}（剩 ${days} 天）`
 }
 
 function TotpBox() {
@@ -419,7 +420,7 @@ function TelegramCard() {
   ]
 
   return (
-    <form onSubmit={save} className="card p-5 max-w-3xl space-y-4">
+    <form onSubmit={save} className="card p-5 settings-form space-y-4">
       <div>
         <div className="text-[15px] font-medium">Telegram</div>
         <p className="text-[12.5px] text-ink-mut mt-1 leading-relaxed">
@@ -500,16 +501,18 @@ function AuditPanel() {
   const toast = useToast()
   const [rows, setRows] = useState(null)
   const [sessions, setSessions] = useState([])
+  const [auditQ, setAuditQ] = useState('')
   useEffect(() => {
     api.get('/audit').then(d => setRows(d.audit || [])).catch(e => toast(e.message, 'error'))
     api.get('/sessions').then(d => setSessions(d.sessions || [])).catch(() => {})
   }, [])
   return (
-    <div className="max-w-3xl space-y-5">
+    <div className="settings-form space-y-5">
       <div className="card overflow-hidden">
         <div className="px-5 py-4">
           <div className="text-[15px] font-medium">操作记录</div>
-          <p className="text-[12.5px] text-ink-mut mt-1">最近 200 条。只读。</p>
+          <p className="text-[12.5px] text-ink-mut mt-1">最近 200 条。只读，可按动作或详情搜索。</p>
+          <div className="mt-3"><SearchInput value={auditQ} onChange={e => setAuditQ(e.target.value)} placeholder="搜索动作 / 详情" /></div>
         </div>
         {!rows ? (
           <div className="px-5 pb-5 text-[13px] text-ink-mut">加载中…</div>
@@ -520,7 +523,7 @@ function AuditPanel() {
             <table className="data">
               <thead><tr><th>时间</th><th>动作</th><th>详情</th></tr></thead>
               <tbody>
-                {rows.map(a => (
+                {rows.filter(a => !auditQ.trim() || `${a.action} ${a.detail}`.toLowerCase().includes(auditQ.trim().toLowerCase())).map(a => (
                   <tr key={a.id}>
                     <td className="text-[12px] whitespace-nowrap">{fmtDate(a.at)}</td>
                     <td className="font-mono text-[12px]">{a.action}</td>
@@ -565,7 +568,7 @@ function backupLine(s) {
 function BackupStat({ n, label }) {
   return (
     <div className="px-3 py-2.5" style={{ background: 'var(--color-fill)', borderRadius: 2 }}>
-      <div className="text-[16px] font-semibold tabular-nums leading-none">{n ?? '—'}</div>
+      <div className="text-[16px] font-semibold tabular-nums leading-none">{n == null ? <span className="text-[13px] text-ink-mut">统计中…</span> : n}</div>
       <div className="text-[11.5px] text-ink-mut mt-1.5">{label}</div>
     </div>
   )
@@ -699,7 +702,7 @@ function BackupPanel() {
   ]
 
   return (
-    <div className="max-w-3xl space-y-5">
+    <div className="settings-form space-y-5">
       <div className="card p-5 space-y-4">
         <div>
           <div className="text-[15px] font-medium">下载备份</div>
@@ -847,7 +850,10 @@ function BackupPanel() {
 
 function PanelUpgradeCard() {
   const toast = useToast()
+  const { version: ctxVersion } = useUser() || {}
   const [info, setInfo] = useState(null)
+  const [checkedAt, setCheckedAt] = useState(null)
+  const [loadErr, setLoadErr] = useState('')
   const [pw, setPw] = useState('')
   const [busy, setBusy] = useState(false)
   const [waiting, setWaiting] = useState(false)
@@ -855,7 +861,11 @@ function PanelUpgradeCard() {
 
   useEffect(() => () => window.clearTimeout(waitRef.current), [])
 
-  const load = () => api.get('/panel/upgrade').then(setInfo).catch(e => toast(e.message, 'error'))
+  const load = () => {
+    setLoadErr('')
+    return api.get('/panel/upgrade').then(d => { setInfo(d); setCheckedAt(new Date()) })
+      .catch(e => { setLoadErr(e.message || '检查失败'); toast(e.message, 'error', { onRetry: load }) })
+  }
 
   useEffect(() => { load() }, [])
 
@@ -914,10 +924,11 @@ function PanelUpgradeCard() {
 
   const latest = info?.latest
   const can = info?.script && !waiting
-  let status = '正在检查…'
-  if (info?.latest_error) status = info.latest_error
+  let status = loadErr ? `检查失败：${loadErr}` : '正在检查最新版本…'
+  if (info?.latest_error) status = `检查失败：${info.latest_error}`
   else if (latest && info?.update) status = `可升到 ${latest}`
   else if (latest) status = `已是最新 ${latest}`
+  else if (info && !latest) status = '未取得最新版本信息，请重新检查'
 
   return (
     <form onSubmit={run} className="card p-5 max-w-3xl space-y-4 mb-5">
@@ -931,7 +942,7 @@ function PanelUpgradeCard() {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="当前版本">
-          <input className="input-field font-mono" value={info?.version || '—'} readOnly />
+          <input className="input-field font-mono" value={info?.version || ctxVersion || '读取中…'} readOnly />
         </Field>
         <Field label="最新版本">
           <input className="input-field font-mono" value={status} readOnly />
@@ -950,6 +961,7 @@ function PanelUpgradeCard() {
       <div className="flex flex-wrap gap-2">
         <button className="btn-primary" disabled={busy || !can}>{busy || waiting ? '升级中…' : (info?.update ? `升级到 ${latest}` : (latest ? '重新安装当前版本' : '升级到最新'))}</button>
         <button type="button" className="btn-ghost" disabled={busy || waiting} onClick={load}>重新检查</button>
+        {checkedAt ? <span className="text-[12px] text-ink-mut self-center">上次检查 {checkedAt.toLocaleTimeString()}</span> : null}
       </div>
     </form>
   )
@@ -971,7 +983,9 @@ const TZ_OPTIONS = ['Asia/Shanghai', 'Asia/Hong_Kong', 'Asia/Tokyo', 'Asia/Singa
 export default function Settings({ accountOnly = false }) {
   const toast = useToast()
   const dialog = useDialog()
-  const { refreshUser } = useUser()
+  const { refreshUser, version } = useUser()
+  const [statusInfo, setStatusInfo] = useState(null)
+  const [panelSaved, setPanelSaved] = useState(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const requested = searchParams.get('tab')
   const tab = accountOnly ? 'account' : (settingTabs.some(t => t.id === requested) ? requested : 'panel')
@@ -1001,6 +1015,8 @@ export default function Settings({ accountOnly = false }) {
     })
     setTokenSet(!!d.cf_api_token_set)
     setTlsActive(!!d.tls_active)
+    setStatusInfo(prev => ({ ...prev, telegram: !!d.tg_enabled, backupHour: d.backup_hour, backupKeep: d.backup_keep }))
+    setPanelSaved({ panel_name: d.panel_name || '', panel_url: d.panel_url || '', announce: d.announce || '', timezone: d.timezone || 'Asia/Shanghai', panel_tls_cert_id: d.panel_tls_cert_id || '' })
   }).catch(e => toast(e.message, 'error'))
 
   const loadCerts = () => api.get('/certs').then(d => setCerts(d.certs || [])).catch(e => toast(e.message, 'error'))
@@ -1011,7 +1027,18 @@ export default function Settings({ accountOnly = false }) {
     loadCerts()
   }, [accountOnly])
 
-  const goTab = (id) => setSearchParams(id === 'panel' ? {} : { tab: id }, { replace: true })
+  const panelDirty = panelSaved ? ['panel_name','panel_url','announce','timezone','panel_tls_cert_id'].some(k => String(f[k] || '') !== String(panelSaved[k] || '')) : false
+  const goTab = async (id) => {
+    if (tab === 'panel' && panelDirty && id !== 'panel') {
+      if (!(await dialog.confirm({ title: '未保存的修改', message: '面板设置有未保存的修改，离开将丢失。确定离开？', okText: '离开' }))) return
+    }
+    setSearchParams(id === 'panel' ? {} : { tab: id }, { replace: true })
+  }
+  useEffect(() => {
+    if (accountOnly) return
+    api.get('/backup/summary').then(d => setStatusInfo(prev => ({ ...prev, backup: d }))).catch(() => {})
+  }, [accountOnly])
+  const certDays = certs.length ? Math.floor((Math.min(...certs.map(c => Number(c.expires_at || 0)).filter(Boolean)) * 1000 - Date.now()) / 86400000) : null
 
   const savePanel = async (e) => {
     e.preventDefault()
@@ -1110,12 +1137,28 @@ export default function Settings({ accountOnly = false }) {
   return (
     <div>
       <PageHead title="设置" />
-      {!accountOnly && <Tabs value={tab} onChange={goTab} items={settingTabs} />}
+      {!accountOnly && (
+        <div className="settings-status">
+          <div className="card status-card"><div className="status-card-k">当前版本</div><div className="status-card-v font-mono">{version ? `v${version}` : '读取中…'}</div></div>
+          <button type="button" className="card status-card text-left" onClick={() => goTab('certs')}><div className="status-card-k">证书到期</div><div className="status-card-v">{certs.length === 0 ? '暂无证书' : certDays == null ? '暂无到期时间' : <Badge tone={certDays <= 7 ? 'danger' : certDays <= 30 ? 'warn' : 'ok'} dot>剩余 {certDays} 天</Badge>}</div></button>
+          <button type="button" className="card status-card text-left" onClick={() => goTab('backup')}><div className="status-card-k">定时备份</div><div className="status-card-v">{statusInfo == null ? '读取中…' : statusInfo.backupHour === 'off' ? '未开启' : `每天 ${statusInfo.backupHour || '3'} 点 · 保留 ${statusInfo.backupKeep || 7} 份`}</div></button>
+          <button type="button" className="card status-card text-left" onClick={() => goTab('telegram')}><div className="status-card-k">Telegram 通知</div><div className="status-card-v"><span className={`health-dot ${statusInfo?.telegram ? 'is-ok' : 'is-mute'}`} />{statusInfo == null ? '读取中…' : statusInfo.telegram ? '已启用' : '未启用'}</div></button>
+        </div>
+      )}
+      <div className={accountOnly ? '' : 'settings-layout'}>
+      {!accountOnly && (
+        <nav className="settings-nav" aria-label="设置分类">
+          {settingTabs.map(t => (
+            <button key={t.id} type="button" className={tab === t.id ? 'is-on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => goTab(t.id)}>{t.label}</button>
+          ))}
+        </nav>
+      )}
+      <div className="min-w-0">
 
       {tab === 'upgrade' && <PanelUpgradeCard />}
 
       {tab === 'panel' && (
-      <form onSubmit={savePanel} className="card p-5 max-w-3xl space-y-4">
+      <form onSubmit={savePanel} className="card p-5 settings-form space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="面板名称">
             <input className="input-field" value={f.panel_name} onChange={e => setF({ ...f, panel_name: e.target.value })} />
@@ -1141,13 +1184,16 @@ export default function Settings({ accountOnly = false }) {
         <Field label="公告" hint="登录后所有账号可见。手机在内容区显示。留空则不显示。">
           <textarea className="input-field min-h-[88px]" value={f.announce} onChange={e => setF({ ...f, announce: e.target.value })} placeholder="维护通知、套餐说明…" />
         </Field>
-        <button className="btn-primary" disabled={busy}>{busy ? '保存中…' : '保存'}</button>
+        <div className="flex items-center gap-3">
+          <button className="btn-primary" disabled={busy || !panelDirty}>{busy ? '保存中…' : '保存'}</button>
+          {panelDirty ? <span className="text-[12px] text-ink-mut">有未保存的修改</span> : null}
+        </div>
       </form>
       )}
 
       {tab === 'certs' && (
       <>
-      <form onSubmit={saveCF} className="card p-5 max-w-3xl space-y-4">
+      <form onSubmit={saveCF} className="card p-5 settings-form space-y-4">
         <div className="text-[15px] font-medium">Cloudflare / Let&apos;s Encrypt</div>
         <p className="text-[12.5px] text-ink-mut leading-relaxed">
           Token 权限：Zone · Zone · Read，Zone · DNS · Edit。同一 Token 也用来在实例页拉取已托管域名。域名不必指向本面板，也不用开放 80 端口。
@@ -1163,7 +1209,7 @@ export default function Settings({ accountOnly = false }) {
         <button className="btn-primary" disabled={busy}>{busy ? '保存中…' : '保存'}</button>
       </form>
 
-      <div className="card overflow-hidden max-w-3xl mt-5">
+      <div className="card overflow-hidden settings-form mt-5">
         <div className="px-5 py-4 flex items-start justify-between gap-3">
           <div>
             <div className="text-[15px] font-medium">证书</div>
@@ -1189,7 +1235,7 @@ export default function Settings({ accountOnly = false }) {
                       {c.last_error ? <div className="text-[11.5px] text-[var(--color-danger)] mt-0.5 leading-snug">{c.last_error}</div> : null}
                     </td>
                     <td><Badge tone={c.source === 'acme-cf' ? 'ok' : 'muted'}>{sourceLabel(c.source)}</Badge></td>
-                    <td className="copy-text max-w-[16rem]">{c.domains || '—'}</td>
+                    <td className="copy-text max-w-[16rem]">{c.domains || '暂无域名'}</td>
                     <td><Badge tone={expiryTone(c.expires_at)}>{expiryText(c.expires_at)}</Badge></td>
                     <td className="whitespace-nowrap">
                       <div className="icon-row">
@@ -1222,7 +1268,7 @@ export default function Settings({ accountOnly = false }) {
       {tab === 'telegram' && <TelegramCard />}
 
       {tab === 'security' && (
-      <form onSubmit={saveSecurity} className="card p-5 max-w-3xl space-y-4">
+      <form onSubmit={saveSecurity} className="card p-5 settings-form space-y-4">
         <div>
           <div className="text-[15px] font-medium">管理员 IP 白名单</div>
           <p className="text-[12.5px] text-ink-mut mt-1 leading-relaxed">
@@ -1239,6 +1285,8 @@ export default function Settings({ accountOnly = false }) {
       {tab === 'account' && <AccountForm />}
 
       {tab === 'audit' && <AuditPanel />}
+      </div>
+      </div>
 
       <Modal open={formOpen} title="签发证书" onClose={() => !issueBusy && setFormOpen(false)} size="lg" footer={
         <>

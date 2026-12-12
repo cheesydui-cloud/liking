@@ -37,7 +37,7 @@ function Th({ label, k, sort, onSort, right }) {
 const pickSort = (set, key) => set(s => (s.key === key ? { key, dir: -s.dir } : { key, dir: 1 }))
 import { startPoll } from '../lib/poll'
 import { asArray, isAbort } from '../lib/safe'
-import { DayBars, Empty, FilterTabs, Icon, PageHead, SkeletonRows, fmtBps, fmtBytes } from '../components/ui'
+import { DayBars, Empty, FilterTabs, Icon, Meter, PageHead, SkeletonRows, fmtBps, fmtBytes } from '../components/ui'
 
 const RANGES = [7, 14, 30]
 
@@ -88,6 +88,12 @@ export default function Traffic() {
   const uRows = sortRows(users, sortU)
   const nRows = sortRows(inbounds, sortN)
   const rangeRaw = days.reduce((s, x) => s + (x.up || 0) + (x.down || 0), 0)
+  const half = Math.floor(days.length / 2)
+  const prevTotal = days.slice(0, half).reduce((s, x) => s + (x.up || 0) + (x.down || 0), 0)
+  const curTotal = days.slice(half).reduce((s, x) => s + (x.up || 0) + (x.down || 0), 0)
+  const periodDelta = prevTotal > 0 ? Math.round(((curTotal - prevTotal) / prevTotal) * 100) : null
+  const maxUser = Math.max(1, ...users.map(u => (u.up || 0) + (u.down || 0)))
+  const maxNode = Math.max(1, ...inbounds.map(u => (u.up || 0) + (u.down || 0)))
 
   return (
     <div>
@@ -121,6 +127,11 @@ export default function Traffic() {
           <span className="stat-val">{fmtBytes(d.month_bytes || 0)}</span>
         </div>
         <div>
+          <div className="kicker">周期对比</div>
+          <span className="stat-val">{periodDelta == null ? '暂无对比' : `${periodDelta >= 0 ? '↑' : '↓'} ${Math.abs(periodDelta)}%`}</span>
+          <div className="text-[12px] text-ink-mut">后半区间 vs 前半区间</div>
+        </div>
+        <div>
           <div className="kicker">实时网卡</div>
           <span className="stat-val">{fmtBps((d.nic_up_bps || 0) + (d.nic_down_bps || 0))}</span>
         </div>
@@ -152,9 +163,9 @@ export default function Traffic() {
                   <Th label="合计" k="total" sort={sortU} onSort={k => pickSort(setSortU, k)} right />
                 </tr></thead>
                 <tbody>
-                  {uRows.map(u => (
+                  {uRows.map((u, i) => (
                     <tr key={u.id}>
-                      <td className="font-medium">{u.name}</td>
+                      <td className="font-medium"><span className="text-ink-mut tabular-nums mr-2">{i + 1}</span>{u.name}<Meter value={(u.up || 0) + (u.down || 0)} max={maxUser} /></td>
                       <td className="tabular-nums text-[12px] speed-up">{fmtBytes(u.up)}</td>
                       <td className="tabular-nums text-[12px] speed-down">{fmtBytes(u.down)}</td>
                       <td className="tabular-nums text-[12px]">{fmtBytes((u.up || 0) + (u.down || 0))}</td>
@@ -198,9 +209,9 @@ export default function Traffic() {
                   <Th label="合计" k="total" sort={sortN} onSort={k => pickSort(setSortN, k)} right />
                 </tr></thead>
                 <tbody>
-                  {nRows.map(inb => (
+                  {nRows.map((inb, i) => (
                     <tr key={inb.id}>
-                      <td className="font-medium">{inb.name || `节点 ${inb.id}`}</td>
+                      <td className="font-medium"><span className="text-ink-mut tabular-nums mr-2">{i + 1}</span>{inb.name || `节点 ${inb.id}`}{inb.server_name ? <span className="text-ink-mut text-[12px]"> · {inb.server_name}</span> : null}<Meter value={(inb.up || 0) + (inb.down || 0)} max={maxNode} /></td>
                       <td className="tabular-nums text-[12px] speed-up">{fmtBytes(inb.up)}</td>
                       <td className="tabular-nums text-[12px] speed-down">{fmtBytes(inb.down)}</td>
                       <td className="tabular-nums text-[12px]">{fmtBytes((inb.up || 0) + (inb.down || 0))}</td>
@@ -228,7 +239,7 @@ export default function Traffic() {
         </div>
       </div>
       <div className="mt-4 text-[12px] text-ink-mut">
-        1 G = 1024³ 字节。链式只计入站，不重复计落地。计费：单向只计下行，双向计上下行；节点倍率在入账时乘。原始是内核累计。
+        1 GB = 1024³ 字节。链式只计入站，不重复计落地。计费：单向只计下行，双向计上下行；节点倍率在入账时乘。原始是内核累计。
       </div>
     </div>
   )
