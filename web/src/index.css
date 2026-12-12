@@ -4119,3 +4119,8 @@ html.ux-admin .row-node,html.ux-admin .row-srv{gap:24px}
 html.ux-admin .row-srv{--cols:minmax(205px,1.2fr) 72px 76px 76px 56px 200px 84px 96px 44px 104px}
 .r-sub{overflow:visible}
 .core-tag{overflow:visible}
+html.ux-admin .row-srv{gap:16px;--cols:minmax(245px,1.3fr) 68px 72px 72px 52px 196px 82px 94px 42px 100px}
+.row-srv .r-name{min-width:0}
+.row-srv .r-sub{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow:visible}
+.row-srv .core-tag{flex:none;white-space:nowrap}
+.row-srv .r-name{overflow:hidden}
