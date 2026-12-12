@@ -404,12 +404,12 @@ export function Layout({ children }) {
   }
 
   const groups = isAdmin && !userView ? [
-    { items: [{ to: '/', end: true, icon: 'layout', label: '总览' }] },
+    { items: [{ to: '/', end: true, icon: 'home', label: '总览' }] },
     {
       label: '服务器',
       items: [
         { to: '/servers', icon: 'servers', label: '实例' },
-        { to: '/nodes', icon: 'plugs', label: '节点' },
+        { to: '/nodes', icon: 'nodes', label: '节点' },
       ],
     },
     {
@@ -424,7 +424,7 @@ export function Layout({ children }) {
     {
       label: '系统',
       items: [
-        { to: '/split', icon: 'link', label: '分流' },
+        { to: '/split', icon: 'funnel', label: '分流' },
         { to: '/settings', icon: 'gear', label: '设置' },
       ],
     },
@@ -432,7 +432,7 @@ export function Layout({ children }) {
     { items: [
       { to: '/my', end: true, icon: 'spark', label: isAdmin ? '订阅' : '我的订阅' },
       ...(isAdmin ? [
-        { to: '/my/nodes', icon: 'plugs', label: '节点' },
+        { to: '/my/nodes', icon: 'nodes', label: '节点' },
         { to: '/my/forwards', icon: 'forward', label: '中转' },
       ] : (user?.transit ? [
         { to: '/my/forwards', icon: 'forward', label: '中转' },
@@ -442,65 +442,23 @@ export function Layout({ children }) {
   ]
 
   return (
-    <div className="app-shell flex h-dvh max-h-dvh overflow-hidden">
-      <a href="#main" className="skip-link">跳到内容</a>
-      {open && (
-        <button type="button" className="fixed inset-0 modal-scrim z-30 lg:hidden" aria-label="关闭菜单" onClick={() => setOpen(false)} />
-      )}
-      <aside
-        className={`sidebar-pane fixed lg:static z-40 h-full flex flex-col shrink-0 ${open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
-        style={{ transition: 'transform var(--duration-med) ease', overscrollBehavior: 'contain' }}
-        aria-label="主导航"
-      >
-        <div className="px-4 pt-4 pb-3 flex items-center gap-2.5">
+    <div className="app-shell flex flex-col h-dvh max-h-dvh overflow-hidden">
+        <div className="topbar brandbar">
+          <button type="button" className="lg:hidden btn-ghost h-11 w-11 px-0" onClick={() => setOpen(true)} aria-label="打开菜单">
+            <Icon name="menu" size={16} />
+          </button>
+        <div className="sidebar-head">
           <BrandMark size={42} />
           <div className="min-w-0 flex-1">
             <div className="sidebar-brand truncate">{!panelName || panelName === 'liking' ? '极狐漫客' : panelName}</div>
             {version ? <div className="sidebar-ver">v{version}</div> : null}
           </div>
           <Tip text={collapsed ? '展开侧边栏' : '收起侧边栏'}>
-            <button type="button" className="icon-btn hidden lg:inline-flex" aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'} onClick={() => setCollapsed(v => !v)}>
+            <button type="button" className="icon-btn sidebar-collapse hidden lg:inline-flex" aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'} onClick={() => setCollapsed(v => !v)}>
               <Icon name={collapsed ? 'chev-r' : 'chev-l'} size={15} />
             </button>
           </Tip>
         </div>
-        <nav className="flex-1 px-2.5 overflow-y-auto">
-          {groups.map((g, i) => (
-            <div key={i} className={i ? 'mt-3.5' : ''}>
-              {g.label && <div className="sidebar-group px-2.5 mb-1">{g.label}</div>}
-              <div className="space-y-0.5">
-                {g.items.map(n => (
-                  <SideLink key={n.to} to={n.to} end={n.end} icon={n.icon}>{n.label}</SideLink>
-                ))}
-              </div>
-            </div>
-          ))}
-        </nav>
-        <div className="sidebar-help">
-          <div className="sidebar-help-t">需要帮助？</div>
-          <div className="sidebar-help-s">文档 · 反馈 · 公告</div>
-        </div>
-        <div className="sidebar-foot">
-          <div className="flex items-center gap-2 px-1">
-            <span className="user-mark">
-              {(user?.username || '?').slice(0, 1).toUpperCase()}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="sidebar-user truncate">{user?.username}</div>
-              <div className="sidebar-role">{isAdmin ? '管理员' : '用户'}</div>
-            </div>
-          </div>
-          <button type="button" onClick={logout} className="btn-ghost w-full h-9 mt-2.5 text-[14px]" aria-label="退出">
-            <Icon name="logout" size={16} /> <span>退出</span>
-          </button>
-          {isAdmin && version ? <div className="sidebar-ver mt-2 px-1">v{version}</div> : null}
-        </div>
-      </aside>
-      <main id="main" ref={mainRef} tabIndex={-1} className="flex-1 min-w-0 flex flex-col bg-app outline-none">
-        <div className="topbar h-12 px-3 sm:px-5 flex items-center gap-2 shrink-0">
-          <button type="button" className="lg:hidden btn-ghost h-11 w-11 px-0" onClick={() => setOpen(true)} aria-label="打开菜单">
-            <Icon name="menu" size={16} />
-          </button>
           {pageTitle ? <div className="lg:hidden text-[14px] font-medium truncate">{pageTitle}</div> : null}
           {isAdmin && !userView ? (
             <button type="button" className="topbar-search hidden md:flex" onClick={() => setCmdk(true)} aria-label="全局搜索">
@@ -540,6 +498,44 @@ export function Layout({ children }) {
             </button>
           </Tip>
         </div>
+      <div className="app-body">
+      <a href="#main" className="skip-link">跳到内容</a>
+      {open && (
+        <button type="button" className="fixed inset-0 modal-scrim z-30 lg:hidden" aria-label="关闭菜单" onClick={() => setOpen(false)} />
+      )}
+      <aside
+        className={`sidebar-pane fixed lg:static z-40 h-full flex flex-col shrink-0 ${open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+        style={{ transition: 'transform var(--duration-med) ease', overscrollBehavior: 'contain' }}
+        aria-label="主导航"
+      >
+        <nav className="sidebar-nav">
+          {groups.map((g, i) => (
+            <div key={i} className={i ? 'mt-3.5' : ''}>
+              {g.label && <div className="sidebar-group px-2.5 mb-1">{g.label}</div>}
+              <div className="space-y-0.5">
+                {g.items.map(n => (
+                  <SideLink key={n.to} to={n.to} end={n.end} icon={n.icon}>{n.label}</SideLink>
+                ))}
+              </div>
+            </div>
+          ))}
+        </nav>
+        <div className="sidebar-foot">
+          <div className="flex items-center gap-2 px-1">
+            <span className="user-mark">
+              {(user?.username || '?').slice(0, 1).toUpperCase()}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="sidebar-user truncate">{user?.username}</div>
+              <div className="sidebar-role">{isAdmin ? '管理员' : '用户'}</div>
+            </div>
+          </div>
+          <button type="button" onClick={logout} className="btn-ghost sidebar-logout" aria-label="退出">
+            <Icon name="logout" size={16} /> <span>退出</span>
+          </button>
+        </div>
+      </aside>
+      <main id="main" ref={mainRef} tabIndex={-1} className="flex-1 min-w-0 flex flex-col bg-app outline-none">
         <div ref={scrollRef} className="scroll-pane flex-1 overflow-y-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
           <div className="w-full min-w-0">
             {announceText ? (
@@ -549,6 +545,7 @@ export function Layout({ children }) {
           </div>
         </div>
       </main>
+      </div>
       {isAdmin ? <GlobalSearch open={cmdk} onClose={() => setCmdk(false)} /> : null}
     </div>
   )

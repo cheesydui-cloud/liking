@@ -314,6 +314,23 @@ function protoShort(profile) {
   }
 }
 
+const PROTO_TONES = [
+  [/vless/, 'proto-vless'], [/trojan/, 'proto-trojan'], [/ss2022|shadowsocks/, 'proto-ss'],
+  [/hysteria/, 'proto-hy2'], [/anytls/, 'proto-anytls'], [/mieru/, 'proto-mieru'],
+  [/wireguard/, 'proto-wg'], [/socks/, 'proto-socks'],
+]
+function protoTone(profile) {
+  const hit = PROTO_TONES.find(([re]) => re.test(String(profile || '')))
+  return hit ? hit[1] : 'proto-socks'
+}
+function statusDot(st) {
+  if (st === '正常') return ['is-ok', '在线']
+  if (st === '离线') return ['is-bad', '离线']
+  if (st === '故障') return ['is-bad', '故障']
+  if (st === '流量已满') return ['is-warn', '流量已满']
+  return ['is-mute', st]
+}
+
 function coreId(core) {
   return String(core || 'xray').toLowerCase().replace(/sing-box/g, 'singbox')
 }
@@ -397,6 +414,8 @@ export default function Nodes() {
   const [q, setQ] = useState(() => params.get('q') || '')
   const [statusFilter, setStatusFilter] = useState('')
   const [pollErr, setPollErr] = useState('')
+  const [latency, setLatency] = useState({})
+  const [closedGroups, setClosedGroups] = useState({})
   const ops = useRef(createOpLock())
   const loadRef = useRef(() => {})
   const order = useCardOrder('inbounds', () => loadRef.current())
@@ -716,6 +735,7 @@ export default function Nodes() {
     await ops.current.run(`listen-${inb.id}`, async () => {
       try {
         const d = await api.post(`/inbounds/${inb.id}/listen-probe`)
+        setLatency(m => ({ ...m, [inb.id]: d.ok ? Number(d.latency_ms) : -1 }))
         if (d.ok) toast(`端口通，${d.latency_ms} ms`)
         else toast(d.error || '端口不通', 'error')
       } catch (e) { toast(e.message, 'error') }
@@ -753,12 +773,30 @@ export default function Nodes() {
         actions={
           servers.length > 0 ? (
             <button type="button" className="btn-primary" onClick={() => openCreateLine()}>
-              <Icon name="plus" size={15} /> 增加节点
+              <Icon name="plus" size={15} /> 新增节点
             </button>
           ) : null
         }
       />
       {pollErr ? <div className="alert-row is-warn mb-4">{pollErr}</div> : null}
+      {servers.length > 0 && (() => {
+        const srvById = new Map(servers.map(x => [Number(x.id), x]))
+        let online = 0, offline = 0, disabled = 0
+        for (const x of panel) {
+          const st = nodeStatus(x, srvById.get(Number(x.server_id)), { byID })
+          if (st === '正常') online += 1
+          else if (st === '停用') disabled += 1
+          else offline += 1
+        }
+        return (
+          <div className="node-stats">
+            <div className="node-stat"><div className="node-stat-k">节点总数</div><div className="node-stat-v">{panel.length}</div>{disabled ? <div className="node-stat-s">含停用 {disabled} 个</div> : null}</div>
+            <div className="node-stat"><div className="node-stat-k">在线</div><div className="node-stat-v is-ok">{online}</div></div>
+            <div className="node-stat"><div className="node-stat-k">离线</div><div className="node-stat-v is-bad">{offline}</div></div>
+          </div>
+        )
+      })()}
+
       {servers.length > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="搜索节点 / 协议 / 端口" />
@@ -808,24 +846,34 @@ export default function Nodes() {
           />
         </div>
       ) : (
-        <div className="row-wrap is-scroll">
-          <div className="row-head row-node">
-            <div>节点</div><div>协议</div><div className="r-num">端口</div><div className="r-num">全站</div>
-            <div>实时</div><div>状态</div><div></div>
-          </div>
+        <div className="node-groups">
           {groups.map(({ server: s, nodes }) => {
             const userForwards = list.filter(x => Number(x.owner_user_id) && Number(x.server_id) === Number(s.id)).length
+            const all = panel.filter(x => Number(x.server_id) === Number(s.id))
+            const onCount = all.filter(x => nodeStatus(x, s, { byID }) === '正常').length
+            const rate = all.length ? Math.round(onCount / all.length * 100) : 0
+            const closed = !!closedGroups[s.id]
             return (
-            <section key={s.id} className="node-cluster">
-              <div className="node-cluster-head">
-                <span className="machine-name truncate">{s.name}</span>
-                <StatusWord online={s.online} fault={!!s.last_error} />
-                <span className="node-cluster-count">{nodes.length} 个</span>
-                {userForwards ? <span className="node-cluster-count">用户中转 {userForwards}</span> : null}
+            <section key={s.id} className="node-group-card">
+              <div className="node-group-head">
+                <span className="node-group-ico"><Icon name="servers" size={20} /></span>
+                <span className="node-group-name truncate">{s.name}</span>
+                <span className="node-pill is-gray">节点 {all.length}</span>
+                <span className={`node-pill ${rate >= 80 ? 'is-green' : rate >= 50 ? 'is-amber' : 'is-red'}`}>在线率 {rate}%</span>
+                {userForwards ? <span className="node-pill is-gray">用户中转 {userForwards}</span> : null}
+                <button type="button" className="node-group-toggle" aria-label={closed ? '展开分组' : '收起分组'}
+                  onClick={() => setClosedGroups(m => ({ ...m, [s.id]: !m[s.id] }))}>
+                  <Icon name={closed ? 'chev-r' : 'chev-l'} size={16} className={closed ? '' : 'node-chev-down'} />
+                </button>
+              </div>
+              {!closed && (
+              <>
+              <div className="node-table-head">
+                <div>节点名称</div><div>状态</div><div className="r-num">上行</div><div className="r-num">下行</div><div className="r-num">延迟</div><div></div>
               </div>
               <SortableGrid
                   items={nodes}
-                  className="machine-grid row-table row-node"
+                  className="node-table"
                   onPreview={(next) => {
                     order.hold()
                     setList(prev => putList('inbounds', spliceById(prev, next), cacheGen()))
@@ -833,39 +881,39 @@ export default function Nodes() {
                   onCommit={(next) => order.commit(next)}
                   renderItem={(inb, drag) => {
                     const st = nodeStatus(inb, s, { byID })
+                    const [dotCls, dotText] = statusDot(st)
                     const chain = inb.line_kind === 'chain' || !!inb.exit_uri
                     const used = (inb.used_up || 0) + (inb.used_down || 0)
                     const exitSrv = inb.profile === 'wireguard' ? servers.find(x => Number(x.id) === wgExitServerID(inb)) : null
-                    const subs = []
+                    const subs = [`端口 ${inb.port}`, `全站 ${fmtBytes(used)}`]
                     if (inb.reject_cn) subs.push('拒绝中国 IP')
                     if (inb.profile === 'wireguard') subs.push(exitSrv ? `家宽 ${exitSrv.name}` : '还没选家宽')
                     if (chain) subs.push(`转到 ${landingText(inb, byID)}`)
+                    const lat = latency[inb.id]
                     return (
-                      <div key={inb.id} className={`row-item ${nodeTone(st)}${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
+                      <div key={inb.id} className={`node-row${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
                         <div className="r-name">
                           <DragHandle drag={drag} />
                           <div className="min-w-0 flex-1">
                             <div className="r-title">
                               <span className="machine-name truncate">{inb.name}</span>
+                              <span className={`proto-pill ${protoTone(inb.profile)}`}>{protoShort(inb.profile)}</span>
                               {chain ? <span className="line-tag">中转</span> : null}
                             </div>
                             <div className="r-sub">
-                              <span className="truncate" title={subs.join(' · ')}>{subs.join(' · ') || `${inb.listen || '0.0.0.0'}:${inb.port}`}</span>
+                              <span className="truncate" title={subs.join(' · ')}>{subs.join(' · ')}</span>
                             </div>
                           </div>
                         </div>
-                        <div className="r-cell font-mono">{protoShort(inb.profile)}</div>
-                        <div className="r-cell r-num">{inb.port}</div>
-                        <div className="r-cell r-num">{fmtBytes(used)}</div>
-                        <div className="r-cell">
-                          {s.online ? (
-                            <>
-                              <div className="r-tiny speed-up">↑ {fmtBps(inb.net_up_bps)}</div>
-                              <div className="r-tiny speed-down">↓ {fmtBps(inb.net_down_bps)}</div>
-                            </>
-                          ) : <div className="r-tiny r-mut">超时</div>}
+                        <div className="r-cell"><span className={`status-dot ${dotCls}`} /><span className="status-text">{dotText}</span></div>
+                        <div className="r-cell r-num speed-up">{s.online ? `↑ ${fmtBps(inb.net_up_bps)}` : '—'}</div>
+                        <div className="r-cell r-num speed-down">{s.online ? `↓ ${fmtBps(inb.net_down_bps)}` : '—'}</div>
+                        <div className="r-cell r-num">
+                          {lat === undefined ? (
+                            <button type="button" className="lat-probe" onClick={() => probeListen(inb)}>测延迟</button>
+                          ) : lat < 0 ? <span className="lat is-bad">超时</span>
+                          : <span className={`lat ${lat < 100 ? 'is-ok' : lat < 250 ? 'is-warn' : 'is-bad'}`}>{lat} ms</span>}
                         </div>
-                        <div className="r-cell"><LineStatus status={st} /></div>
                         <div className="r-cell r-acts">
                           <button type="button" className="row-act" onClick={() => copyShare(inb)}>复制</button>
                           <MoreMenu iconOnly items={[
@@ -880,15 +928,12 @@ export default function Nodes() {
                             { label: '删除', danger: true, onSelect: () => delLine(inb.id) },
                           ]} />
                         </div>
-                        {st === '离线' || st === '流量已满' ? (
-                          <div className={`row-band ${st === '流量已满' ? 'is-fault' : 'is-warn'}`}>
-                            <span className="row-band-msg">{st === '流量已满' ? '实例流量已满，节点已停用' : '实例离线，累计是上次上线时的数字'}</span>
-                          </div>
-                        ) : null}
                       </div>
                     )
                   }}
                 />
+              </>
+              )}
             </section>
             )
           })}
