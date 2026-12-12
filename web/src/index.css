@@ -4413,3 +4413,53 @@ html.page-aliyun:not(.dark) .sidebar-foot{border-top:1px solid rgba(255,255,255,
 html.page-aliyun:not(.dark) .sidebar-pane .btn-ghost{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.18);color:#E5E7EB}
 html.page-aliyun:not(.dark) .sidebar-pane .btn-ghost:hover{background:rgba(255,255,255,.12);color:#fff}
 html .sidebar-pane .sidebar-logout svg{color:#E5E7EB;flex:none}
+
+/* ===== v0.4.4 字体与字号对齐效果图：打包 Noto Sans SC 子集（GB2312 一级字+源码用字，400/500/700 共约1.7MB，缺字回退系统字体） ===== */
+:root{--font-sans:"Noto Sans SC","Source Han Sans SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
+html,body{font-family:var(--font-sans);font-synthesis:none;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body{font-size:15px;font-weight:400;line-height:1.55}
+button,input,select,textarea{font-family:inherit}
+html.ux-admin.page-aliyun .page-title,html.ux-admin .page-title,.page-title{font-size:36px!important;font-weight:800!important;letter-spacing:-.01em;line-height:1.2}
+.page-desc{font-size:15px;font-weight:400;line-height:1.55}
+html .sidebar-pane .sidebar-link{font-size:17px;font-weight:500;min-height:50px}
+html .sidebar-pane .sidebar-link.is-active{font-weight:700}
+html .sidebar-pane .sidebar-group{font-size:13px;font-weight:500;letter-spacing:.08em}
+.sidebar-brand{font-size:26px;font-weight:800;letter-spacing:-.01em}
+.sidebar-user{font-size:16px;font-weight:700}
+.sidebar-role{font-size:13px}
+.card-title,.panel-head,.dash-panel-title{font-size:18px;font-weight:700;letter-spacing:-.005em}
+table.data{font-size:15px}
+table.data th{font-size:13px;font-weight:600;letter-spacing:.02em}
+table.data td{font-weight:400}
+html.ux-admin .row-head{font-size:13px;font-weight:600}
+html.ux-admin .row-item .r-cell,html.ux-admin .row-item .r-num{font-size:15px}
+html.ux-admin .row-item .machine-name{font-size:17px;font-weight:700}
+html.ux-admin .row-item .r-sub{font-size:13px}
+.kpi-k{font-size:16px;font-weight:600}
+.kpi-v{font-size:44px;font-weight:800;letter-spacing:-.015em}
+.kpi-sub{font-size:14px;font-weight:500}
+.node-stat-k{font-size:15px;font-weight:600}
+.node-stat-v{font-size:44px;font-weight:800;letter-spacing:-.015em}
+.node-stat-s{font-size:13px}
+.pkg-name{font-size:22px;font-weight:700}
+.pkg-price{font-size:52px!important;font-weight:800;letter-spacing:-.02em}
+.pkg-feat2{font-size:16px;font-weight:500}
+.btn-primary,.btn-ghost,.btn-danger{font-size:15px;font-weight:600}
+.filter-tab{font-size:15px;font-weight:600}
+.seg-item{font-size:15px;font-weight:500}
+.badge,.pill{font-size:13px;font-weight:600}
+.input-field,.search-input,.topbar-search{font-size:15px;font-weight:400}
+.health-row,.todo-text,.recent-title{font-size:16px}
+.health-name,.todo-text{font-weight:500}
+.recent-title{font-weight:600}
+.recent-meta,.dash-panel-note{font-size:13px}
+.login-title{font-size:34px;font-weight:800;letter-spacing:-.01em}
+.login-subtitle,.login-remember,.login-forgot{font-size:15px}
+.login-input{font-size:16px}
+.settings-nav button{font-size:16px;font-weight:500}
+.settings-nav button.is-on{font-weight:700}
+.drawer-section-title{font-size:17px;font-weight:700}
+.kv-row{font-size:15px}
+.status-card-v{font-size:28px;font-weight:800}
+.status-card-k{font-size:15px;font-weight:600}
+@media(max-width:1023px){html.ux-admin.page-aliyun .page-title,html.ux-admin .page-title,.page-title{font-size:28px!important}.kpi-v,.node-stat-v{font-size:36px}.pkg-price{font-size:44px!important}}
