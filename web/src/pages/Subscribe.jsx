@@ -127,7 +127,7 @@ export function SubscribeRulesPanel() {
 export default function Subscribe() {
   return (
     <div>
-      <PageHead title="分流" />
+      <PageHead title="分流规则" desc="配置流量分流策略，不同模式会生成不同的路由规则集合" />
       <SubscribeRulesPanel />
     </div>
   )

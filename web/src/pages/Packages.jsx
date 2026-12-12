@@ -480,8 +480,8 @@ export default function Packages() {
                   <div key={p.id} className="card pkg-card">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-[15px] font-semibold truncate">{p.name}</div>
-                        <div className="text-[12px] text-ink-mut truncate">{p.remark || meta.servers.join(' · ') || '暂无备注'}</div>
+                        <div className="pkg-name truncate">{p.name}</div>
+                        <div className="pkg-remark truncate">{p.remark || meta.servers.join(' · ') || '暂无备注'}</div>
                       </div>
                       <MoreMenu iconOnly items={[
                         { label: '编辑', onSelect: () => startEdit(p) },
@@ -489,16 +489,18 @@ export default function Packages() {
                         { label: '删除', danger: true, onSelect: () => del(p.id) },
                       ]} />
                     </div>
-                    <div className="pkg-price">{p.price_cents ? <>¥{(p.price_cents / 100).toFixed(2)}<span className="text-[13px] text-ink-mut font-normal"> / {p.reset_mode === 'anniversary' ? '月' : '周期'}</span></> : <span className="text-[15px] text-ink-mut font-normal">未设置价格</span>}</div>
-                    <ul className="pkg-feat">
-                      <li>流量 {trafficLabel(p.traffic_bytes)} · {p.direction === 'twoway' ? '双向计费' : '单向计费'}</li>
-                      <li>{meta.all ? '还没选节点' : `${meta.count} 个节点`} · {n} 个用户</li>
-                      <li>{p.reset_mode === 'anniversary' ? '按开通日清零' : '不清零'} · {speedLine(p)}</li>
-                      <li>分流 {ruleLine(p.sub_rule_preset)} · 访问 {accessLine(p)}</li>
+                    <div className="pkg-price">{p.price_cents ? <>¥{Number.isInteger(p.price_cents / 100) ? p.price_cents / 100 : (p.price_cents / 100).toFixed(2)}<span className="pkg-price-per">/{p.reset_mode === 'anniversary' ? '月' : '周期'}</span></> : <span className="pkg-price-none">未设置价格</span>}</div>
+                    <ul className="pkg-feat2">
+                      <li><Icon name="wifi" size={17} /> 流量 {trafficLabel(p.traffic_bytes)} · {p.direction === 'twoway' ? '双向计费' : '单向计费'}</li>
+                      <li><Icon name="clock" size={17} /> {p.reset_mode === 'anniversary' ? '按开通日清零' : '不清零'} · {speedLine(p)}</li>
+                      <li><Icon name="servers" size={17} /> 可用节点 {meta.all ? '还没选节点' : meta.count}</li>
+                      <li><Icon name="users" size={17} /> 在用用户 {n} 人<span className="pill pill-ok pkg-on">● 已上架</span></li>
+                      <li><Icon name="forward" size={17} /> 分流 {ruleLine(p.sub_rule_preset)} · 访问 {accessLine(p)}</li>
                     </ul>
-                    <div className="flex gap-2 mt-auto pt-2">
-                      <button type="button" className="btn-ghost" onClick={() => openPreview(p)}>预览</button>
-                      <button type="button" className="btn-ghost" onClick={() => startEdit(p)}>编辑</button>
+                    <div className="pkg-card-foot">
+                      <button type="button" className="pkg-foot-btn" onClick={() => openPreview(p)}><Icon name="eye" size={16} /> 预览</button>
+                      <span className="pkg-foot-sep" />
+                      <button type="button" className="pkg-foot-btn" onClick={() => startEdit(p)}><Icon name="pencil" size={15} /> 编辑</button>
                     </div>
                   </div>
                 )

@@ -476,6 +476,10 @@ export function Layout({ children }) {
             </div>
           ))}
         </nav>
+        <div className="sidebar-help">
+          <div className="sidebar-help-t">需要帮助？</div>
+          <div className="sidebar-help-s">文档 · 反馈 · 公告</div>
+        </div>
         <div className="sidebar-foot">
           <div className="flex items-center gap-2 px-1">
             <span className="user-mark">
@@ -524,8 +528,10 @@ export function Layout({ children }) {
             </>
           ) : null}
           {isAdmin ? (
-            <Link to={userView ? '/' : '/my'} className="btn-ghost h-9 shrink-0 px-2.5 text-[13px]">
-              {userView ? '管理' : '用户页'}
+            <Link to={userView ? '/' : '/my'} className="admin-capsule" title={userView ? '回到管理页' : '查看用户页'}>
+              <span className="admin-ava">{(user?.username || '管').slice(0, 1).toUpperCase()}</span>
+              <span className="admin-name">{isAdmin ? '管理员' : user?.username}</span>
+              <span className="admin-chev">⌄</span>
             </Link>
           ) : null}
           <Tip text={dark ? '切换浅色模式' : '切换深色模式'}>

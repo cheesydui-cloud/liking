@@ -12,6 +12,19 @@ function alertItemsOf(d) {
   return asArray(d.alerts).map(text => ({ text, to: '/servers', kind: 'warn' }))
 }
 
+function Spark({ values, tone = 'up' }) {
+  const vals = values.filter(v => Number.isFinite(v))
+  if (vals.length < 2) return <svg className="kpi-spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"><path d="M0 24 L120 24" /></svg>
+  const max = Math.max(...vals, 1)
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * 120},${26 - (v / max) * 22}`).join(' ')
+  return (
+    <svg className={`kpi-spark is-${tone}`} viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true">
+      <polygon points={`0,28 ${pts} 120,28`} />
+      <polyline points={pts} />
+    </svg>
+  )
+}
+
 export default function Dashboard() {
   const [d, setD] = useState(() => peekList('dashboard') ?? null)
   const [err, setErr] = useState('')
@@ -78,123 +91,116 @@ export default function Dashboard() {
     return Math.floor((Math.min(...exps) * 1000 - Date.now()) / 86400000)
   })()
   const visibleAlerts = showAllAlerts ? alerts : alerts.slice(0, 5)
+  const sparkVals = dayRows.slice(-14).map(x => (Number(x.up) || 0) + (Number(x.down) || 0))
+  const now = new Date()
+  const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+  const instPct = (d.servers || 0) > 0 ? Math.round(((d.online || 0) / d.servers) * 100) : null
+  const todoGroups = (() => {
+    const m = new Map()
+    for (const a of alerts) { const c = alertCardParts(a); const k = c.reason || c.tone; if (!m.has(k)) m.set(k, { label: k, count: 0, fault: c.fault, to: c.to }); m.get(k).count++ }
+    return [...m.values()].sort((a, b) => Number(b.fault) - Number(a.fault)).slice(0, 4)
+  })()
 
   return (
-    <div>
-      <PageHead title="总览" />
+    <div className="dash-v2">
+      <PageHead title="总览" desc={`数据概览 · 更新于 ${hhmm}`}
+        actions={<Link to="/servers" className="btn-primary"><Icon name="plus" size={17} /> 新建实例</Link>} />
       {err ? <div className="alert-row is-fault mb-4">{err}</div> : null}
-      <div className="dash-stats">
-        <Link to="/traffic" className="dash-stat">
-          <div className="dash-stat-k">计费</div>
-          <div className="dash-stat-v">{fmtBytes(d.used_bytes || 0)}</div>
-          <div className="dash-stat-h">用户已用</div>
+      <div className="kpi-grid">
+        <Link to="/traffic" className="kpi-card">
+          <div className="kpi-k"><Icon name="bars" size={17} /> 计费流量</div>
+          <div className="kpi-v">{fmtBytes(d.used_bytes || 0)}</div>
+          <div className="kpi-sub">用户已用 · 实时 ↑ {fmtBps(d.nic_up_bps || 0)} ↓ {fmtBps(d.nic_down_bps || 0)}</div>
+          <Spark values={sparkVals} tone="up" />
         </Link>
-        <Link to="/traffic" className="dash-stat">
-          <div className="dash-stat-k">今日</div>
-          <div className="dash-stat-v">{fmtBytes(d.today_bytes || 0)}</div>
-          <div className="dash-stat-h">当天合计{deltaPct != null ? <span className="kpi-delta"> · 较昨日 {deltaPct >= 0 ? '↑' : '↓'} {Math.abs(deltaPct)}%</span> : null}</div>
+        <Link to="/traffic" className="kpi-card">
+          <div className="kpi-k"><Icon name="link" size={17} /> 今日流量</div>
+          <div className="kpi-v">{fmtBytes(d.today_bytes || 0)}</div>
+          <div className={`kpi-sub ${deltaPct != null ? (deltaPct >= 0 ? 'is-up' : 'is-down') : ''}`}>{deltaPct != null ? `${deltaPct >= 0 ? '+' : ''}${deltaPct}% 较昨日` : '当天合计'}</div>
+          <Spark values={sparkVals} tone={deltaPct != null && deltaPct < 0 ? 'down' : 'up'} />
         </Link>
-        <Link to="/traffic" className="dash-stat">
-          <div className="dash-stat-k">本月</div>
-          <div className="dash-stat-v">{fmtBytes(d.month_bytes || 0)}</div>
-          <div className="dash-stat-h">1 日起算</div>
+        <Link to="/traffic" className="kpi-card">
+          <div className="kpi-k"><Icon name="calendar" size={17} /> 本月流量</div>
+          <div className="kpi-v">{fmtBytes(d.month_bytes || 0)}</div>
+          <div className="kpi-sub">1 日起算</div>
+          <Spark values={sparkVals} tone="up" />
         </Link>
-        <Link to="/users" className="dash-stat">
-          <div className="dash-stat-k">用户</div>
-          <div className="dash-stat-v">{d.members ?? d.users ?? 0}</div>
-          <div className="dash-stat-h">不含管理员</div>
-        </Link>
-        <div className="dash-stat is-live">
-          <div className="dash-stat-k">实时</div>
-          <div className="dash-stat-live">
-            <span className="speed-up">↑ {fmtBps(d.nic_up_bps || 0)}</span>
-            <span className="speed-down">↓ {fmtBps(d.nic_down_bps || 0)}</span>
-          </div>
-          <div className="dash-stat-h">全部用户节点</div>
-        </div>
-      </div>
-      {alerts.length > 0 && (
-        <div className="alert-board">
-          <div className="text-[14px] font-semibold">待处理事项（{alerts.length}）</div>
-          <div className="alert-grid">
-            {visibleAlerts.map((a, i) => {
-              const card = alertCardParts(a)
-              return (
-                <Link
-                  key={`${card.to}-${card.text}-${i}`}
-                  to={card.to}
-                  className={`alert-card ${card.fault ? 'is-fault' : 'is-warn'}`}
-                  title={card.text}
-                >
-                  <div className="alert-card-k">
-                    <span>{card.scope}</span>
-                    <span className={`alert-card-tone ${card.fault ? 'is-fault' : 'is-warn'}`}>{card.tone}</span>
-                  </div>
-                  <div className="alert-card-name">{card.name}</div>
-                  {card.reason ? <div className="alert-card-reason">{card.reason}</div> : null}
-                </Link>
-              )
-            })}
-          </div>
-          {alerts.length > 5 ? (
-            <button type="button" className="row-act self-start" onClick={() => setShowAllAlerts(v => !v)}>
-              {showAllAlerts ? '收起' : `还有 ${alerts.length - 5} 条`}
-            </button>
-          ) : null}
-        </div>
-      )}
-      {alerts.length === 0 && !showSetup ? (
-        <div className="alert-board"><div className="text-[14px] font-semibold">待处理事项</div>
-          <div className="text-[13px] text-ink-mut">暂无待处理事项，系统正常。</div>
-        </div>
-      ) : null}
-      <div className="health-grid mt-5" aria-label="系统健康">
-        <Link to="/nodes" className="card health-cell">
-          <div className="status-card-k">节点</div>
-          <div className="status-card-v"><span className={`health-dot ${(d.inbounds || 0) > 0 ? 'is-ok' : 'is-mute'}`} />{d.inbounds ?? 0} 个</div>
-        </Link>
-        <Link to="/servers" className="card health-cell">
-          <div className="status-card-k">实例在线</div>
-          <div className="status-card-v"><span className={`health-dot ${(d.servers || 0) === 0 ? 'is-mute' : (d.online || 0) >= (d.servers || 0) ? 'is-ok' : (d.online || 0) > 0 ? 'is-warn' : 'is-fault'}`} />{d.online ?? 0} / {d.servers ?? 0}</div>
-        </Link>
-        <Link to="/settings?tab=certs" className="card health-cell">
-          <div className="status-card-k">证书</div>
-          <div className="status-card-v"><span className={`health-dot ${certDays == null ? 'is-mute' : certDays <= 7 ? 'is-fault' : certDays <= 30 ? 'is-warn' : 'is-ok'}`} />{health === null ? '加载中…' : certDays == null ? '暂无证书' : `剩余 ${certDays} 天`}</div>
-        </Link>
-        <Link to="/settings?tab=backup" className="card health-cell">
-          <div className="status-card-k">备份</div>
-          <div className="status-card-v"><span className={`health-dot ${health?.backup ? 'is-ok' : 'is-mute'}`} />{health === null ? '加载中…' : health.backup ? `${health.backup.servers ?? 0} 台实例已纳入` : '未检测'}</div>
-        </Link>
-        <Link to="/settings?tab=telegram" className="card health-cell">
-          <div className="status-card-k">Telegram 通知</div>
-          <div className="status-card-v"><span className={`health-dot ${health?.telegram ? 'is-ok' : 'is-mute'}`} />{health === null ? '加载中…' : health.telegram ? '已启用' : '未启用'}</div>
+        <Link to="/users" className="kpi-card">
+          <div className="kpi-k"><Icon name="users" size={17} /> 用户</div>
+          <div className="kpi-v">{d.members ?? d.users ?? 0}</div>
+          <div className="kpi-sub is-warn">不含管理员 · 节点 {d.inbounds ?? 0} 个</div>
+          <Spark values={sparkVals} tone="warn" />
         </Link>
       </div>
-      {(hasHours || hasDayBars) && (
-        <div className="card overflow-hidden mt-5">
-          <div className="panel-head">
-            <div>流量趋势</div>
-            <FilterTabs value={range} onChange={setRange} items={[['24h','24 小时'],['7d','7 天'],['30d','30 天']]} />
+
+      <div className="dash-cols">
+        <div className="card dash-panel">
+          <div className="dash-panel-head">
+            <div className="dash-panel-title">流量趋势</div>
+            <FilterTabs value={range} onChange={setRange} items={[['24h','24小时'],['7d','7天'],['30d','30天']]} />
           </div>
-          <div className="px-4 pt-3 pb-4">
+          <div className="dash-panel-body">
             {range === '24h' ? (hasHours ? <HourArea hours={hours} /> : <Empty title="近 24 小时暂无流量" />)
               : hasDayBars ? <DayBars days={dayRows.slice(range === '7d' ? -7 : -30)} /> : <Empty title="暂无每日流量数据" />}
           </div>
         </div>
-      )}
+        <div className="card dash-panel">
+          <div className="dash-panel-head"><div className="dash-panel-title">系统健康</div><Icon name="refresh" size={18} className="text-ink-mut" /></div>
+          <div className="health-rows">
+            <Link to="/nodes" className="health-row"><span className="health-dot is-ok" /><span className="health-name">节点总数</span><span className="health-num">{d.inbounds ?? 0}</span><span className="pill pill-ok">{d.inbounds ?? 0} 个</span></Link>
+            <Link to="/servers" className="health-row"><span className={`health-dot ${instPct === 100 ? 'is-ok' : instPct ? 'is-warn' : 'is-fault'}`} /><span className="health-name">实例在线</span><span className="health-num">{d.online ?? 0}/{d.servers ?? 0}</span><span className={`pill ${instPct === 100 ? 'pill-ok' : 'pill-warn'}`}>{instPct == null ? '暂无' : `${instPct}%`}</span></Link>
+            <Link to="/settings?tab=certs" className="health-row"><span className={`health-dot ${certDays == null ? 'is-mute' : certDays <= 30 ? 'is-warn' : 'is-ok'}`} /><span className="health-name">{certDays == null ? '证书' : `证书 ${certDays} 天后到期`}</span><span className="health-num" /><span className={`pill ${certDays == null ? 'pill-mute' : certDays <= 30 ? 'pill-warn' : 'pill-ok'}`}>{health === null ? '加载中' : certDays == null ? '暂无证书' : certDays <= 30 ? '即将到期' : '正常'}</span></Link>
+            <Link to="/settings?tab=backup" className="health-row"><span className={`health-dot ${health?.backup ? 'is-ok' : 'is-mute'}`} /><span className="health-name">最近备份</span><span className="health-num">{health?.backup ? `${health.backup.servers ?? 0} 台` : ''}</span><span className={`pill ${health?.backup ? 'pill-ok' : 'pill-mute'}`}>{health === null ? '加载中' : health.backup ? '成功' : '未检测'}</span></Link>
+            <Link to="/settings?tab=telegram" className="health-row"><span className={`health-dot ${health?.telegram ? 'is-ok' : 'is-mute'}`} /><span className="health-name">Telegram 通知</span><span className="health-num" /><span className={`pill ${health?.telegram ? 'pill-ok' : 'pill-mute'}`}>{health === null ? '加载中' : health.telegram ? '已启用' : '未启用'}</span></Link>
+          </div>
+        </div>
+      </div>
+
+      <div className="dash-cols">
+        <div className="card dash-panel">
+          <div className="dash-panel-head"><div className="dash-panel-title">待处理事项</div><span className="dash-panel-note">{alerts.length ? '需立即关注' : '一切正常'}</span></div>
+          <div className="todo-rows">
+            {todoGroups.length ? todoGroups.map((g, i) => (
+              <Link key={i} to={g.to} className="todo-row">
+                <span className={`pill ${g.fault ? 'pill-danger' : 'pill-warn'}`}>{g.label}</span>
+                <span className="todo-text">{g.label} {g.count} 条</span>
+                <span className="todo-chev">›</span>
+                <span className={`pill ${g.fault ? 'pill-danger-soft' : 'pill-warn-soft'}`}>{g.fault ? '紧急' : '提醒'}</span>
+              </Link>
+            )) : <div className="dash-empty">暂无待处理事项，系统正常。</div>}
+          </div>
+        </div>
+        <div className="card dash-panel">
+          <div className="dash-panel-head"><div className="dash-panel-title">最近告警</div>{alerts.length > 5 ? <button type="button" className="dash-panel-link" onClick={() => setShowAllAlerts(v => !v)}>{showAllAlerts ? '收起' : '查看全部'}</button> : null}</div>
+          <div className="recent-rows">
+            {visibleAlerts.length ? visibleAlerts.map((a, i) => {
+              const card = alertCardParts(a)
+              return (
+                <Link key={`${card.to}-${card.text}-${i}`} to={card.to} className={`recent-row ${card.fault ? 'is-fault' : 'is-warn'}`} title={card.text}>
+                  <div className="recent-main">
+                    <div className="recent-title">{card.name}{card.reason ? ` ${card.reason}` : ''}</div>
+                    <div className="recent-meta">{card.scope}</div>
+                  </div>
+                  <span className={`pill ${card.fault ? 'pill-danger' : 'pill-warn'}`}>{card.tone}</span>
+                </Link>
+              )
+            }) : <div className="dash-empty">暂无告警。</div>}
+          </div>
+        </div>
+      </div>
       {showSetup ? (
-        <div className="setup-list">
-          <div className="text-[14px] font-semibold mb-1">开始使用</div>
-          <p className="text-[13px] text-ink-mut mb-2">按顺序做完就能给用户发订阅。</p>
+        <div className="setup-list card dash-panel mt-5">
+          <div className="dash-panel-title mb-1">开始使用</div>
+          <p className="text-[14px] text-ink-mut mb-2">按顺序做完就能给用户发订阅。</p>
           {steps.map(s => (
             <div key={s.n} className={`setup-step ${s.done ? 'is-done' : (next && next.n === s.n ? 'is-now' : '')}`}>
               <div className="setup-n" aria-hidden="true">{s.done ? <Icon name="check" size={12} /> : s.n}</div>
               <div className="min-w-0 flex-1">
-                <div className="text-[14px] font-medium">{s.t}</div>
-                {s.hint ? <div className="text-[12px] text-ink-mut mt-0.5">{s.hint}</div> : null}
+                <div className="text-[15px] font-medium">{s.t}</div>
+                {s.hint ? <div className="text-[13px] text-ink-mut mt-0.5">{s.hint}</div> : null}
               </div>
               {!s.done && s.to && next && next.n === s.n ? (
-                <Link to={s.to} className="btn-primary h-8 shrink-0">去做</Link>
+                <Link to={s.to} className="btn-primary shrink-0">去做</Link>
               ) : null}
             </div>
           ))}

@@ -97,7 +97,7 @@ export default function Traffic() {
 
   return (
     <div>
-      <PageHead title="流量" />
+      <PageHead title="流量" desc="按周期查看上行与下行流量分布" />
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 mb-4">
         <FilterTabs
           value={daysN}

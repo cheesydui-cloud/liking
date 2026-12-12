@@ -1136,7 +1136,7 @@ export default function Settings({ accountOnly = false }) {
 
   return (
     <div>
-      <PageHead title="设置" />
+      <PageHead title="设置" desc="管理面板的全局配置与安全设置" />
       {!accountOnly && (
         <div className="settings-status">
           <div className="card status-card"><div className="status-card-k">当前版本</div><div className="status-card-v font-mono">{version ? `v${version}` : '读取中…'}</div></div>
