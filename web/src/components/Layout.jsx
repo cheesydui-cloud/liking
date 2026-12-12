@@ -453,9 +453,10 @@ export function Layout({ children }) {
         aria-label="主导航"
       >
         <div className="px-4 pt-4 pb-3 flex items-center gap-2.5">
-          <BrandMark size={28} />
+          <BrandMark size={42} />
           <div className="min-w-0 flex-1">
-            <div className="sidebar-brand truncate">{panelName || 'liking'}</div>
+            <div className="sidebar-brand truncate">{!panelName || panelName === 'liking' ? '极狐漫客' : panelName}</div>
+            {version ? <div className="sidebar-ver">v{version}</div> : null}
           </div>
           <Tip text={collapsed ? '展开侧边栏' : '收起侧边栏'}>
             <button type="button" className="icon-btn hidden lg:inline-flex" aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'} onClick={() => setCollapsed(v => !v)}>

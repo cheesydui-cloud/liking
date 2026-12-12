@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useUser } from '../components/Layout'
-import { BrandMark, Icon } from '../components/ui'
+import { FoxMark, Icon } from '../components/ui'
 
 export default function Login() {
   const [username, setUsername] = useState('')
@@ -19,6 +19,7 @@ export default function Login() {
   const [showForgot, setShowForgot] = useState(false)
   const [loading, setLoading] = useState(false)
   const [panelName, setPanelName] = useState('liking')
+  const [version, setVersion] = useState('')
   const navigate = useNavigate()
   const { user, applySession, refreshUser } = useUser()
 
@@ -30,8 +31,9 @@ export default function Login() {
     api.get('/branding').then(d => {
       if (d?.panel_name) {
         setPanelName(d.panel_name)
-        document.title = d.panel_name
+        document.title = d.panel_name === 'liking' ? '极狐漫客' : d.panel_name
       }
+      if (d?.version) setVersion(d.version)
     }).catch(() => {})
   }, [])
 
@@ -61,70 +63,88 @@ export default function Login() {
     }
   }
 
+  const brandName = panelName === 'liking' ? '极狐漫客' : panelName
   return (
-    <div className="login-page bg-app flex items-start sm:items-center justify-center">
-      <div className="w-full max-w-[880px] grid md:grid-cols-2 gap-8 items-center">
-        <div className="hidden md:block px-4">
-          <BrandMark size={44} className="mb-4" />
-          <div className="text-[28px] font-semibold leading-tight">{panelName}</div>
-          <p className="text-[14px] text-ink-mut mt-2 leading-relaxed">简单、稳定的代理面板：主控 + 节点 Agent，一条线路一个入站一个出口。</p>
-          <ul className="mt-6 space-y-2 text-[14px] text-ink-soft">
-            <li className="flex items-center gap-2"><Icon name="check" size={15} />用户、套餐、节点一处管理</li>
-            <li className="flex items-center gap-2"><Icon name="check" size={15} />流量与到期自动提醒</li>
-            <li className="flex items-center gap-2"><Icon name="check" size={15} />订阅一键导入客户端</li>
+    <div className="login-page">
+      <aside className="login-brand" aria-hidden>
+        <svg className="login-brand-net" viewBox="0 0 520 900" preserveAspectRatio="xMidYMax slice">
+          <g stroke="rgba(255,255,255,.35)" strokeWidth="1">
+            <path d="M-20 620 L90 540 L180 640 L300 560 L430 660 L540 580" fill="none" />
+            <path d="M-20 760 L120 680 L240 780 L380 700 L540 800" fill="none" />
+            <path d="M90 540 L120 680 M180 640 L240 780 M300 560 L380 700 M430 660 L380 700 M180 640 L120 680 M300 560 L240 780" fill="none" />
+            <path d="M40 860 L200 800 L360 880 L540 820" fill="none" />
+          </g>
+          <g fill="rgba(255,255,255,.55)">
+            <circle cx="90" cy="540" r="5" /><circle cx="180" cy="640" r="4" /><circle cx="300" cy="560" r="6" />
+            <circle cx="430" cy="660" r="4" /><circle cx="120" cy="680" r="4" /><circle cx="240" cy="780" r="5" />
+            <circle cx="380" cy="700" r="4" /><circle cx="200" cy="800" r="4" /><circle cx="360" cy="880" r="5" />
+          </g>
+        </svg>
+        <div className="login-brand-inner">
+          <FoxMark size={92} plain className="login-brand-fox" />
+          <div className="login-brand-name">{brandName}</div>
+          <div className="login-brand-sub">让节点管理更简单</div>
+          <ul className="login-brand-feats">
+            <li><span className="login-feat-check"><Icon name="check" size={15} /></span>实时流量监控</li>
+            <li><span className="login-feat-check"><Icon name="check" size={15} /></span>多节点统一管理</li>
+            <li><span className="login-feat-check"><Icon name="check" size={15} /></span>告警实时推送</li>
           </ul>
         </div>
-      <div className="login-box w-full max-w-[400px] mx-auto">
-        <div className="flex items-center gap-3 mb-8 md:hidden">
-          <BrandMark size={28} />
-          <div className="text-[18px] font-semibold leading-none">{panelName}</div>
-        </div>
-        <h1 className="text-[20px] font-semibold mb-4 hidden md:block">登录</h1>
-        {error && (
-          <div role="alert" className="alert-row is-fault mb-4">{error}</div>
-        )}
-        <form onSubmit={submit} className="flex flex-col gap-3.5">
-          <label className="block">
-            <span className="block text-[12px] font-medium text-ink-soft mb-1.5">用户名</span>
-            <input className="input-field h-10" name="username" value={username} onChange={e => setUsername(e.target.value)} required autoFocus autoComplete="username" spellCheck={false} />
-          </label>
-          <label className="block">
-            <span className="block text-[12px] font-medium text-ink-soft mb-1.5">密码</span>
-            <div className="relative">
-              <input className="input-field h-10 pr-11" name="password" type={show ? 'text' : 'password'} value={password}
-                onChange={e => setPassword(e.target.value)}
-                onKeyDown={e => setCaps(!!e.getModifierState?.('CapsLock'))}
-                onKeyUp={e => setCaps(!!e.getModifierState?.('CapsLock'))}
-                required autoComplete="current-password" />
-              <button type="button" className="absolute right-1.5 top-1/2 -translate-y-1/2 btn-ghost h-8 w-8 px-0" onClick={() => setShow(v => !v)} aria-label={show ? '隐藏密码' : '显示密码'}>
-                <Icon name={show ? 'eye-off' : 'eye'} size={16} />
-              </button>
+      </aside>
+      <main className="login-main">
+        <div className="login-card-wrap">
+          <div className="login-box">
+            <div className="login-mobile-brand">
+              <FoxMark size={40} />
+              <span>{brandName}</span>
             </div>
-          </label>
-          {caps ? <div className="text-[12px]" style={{ color: 'var(--color-warn)' }}>大写锁定已开启，请注意密码大小写。</div> : null}
-          {fails >= 2 ? <div className="text-[12px] text-ink-mut">已连续失败 {fails} 次，请确认用户名与密码；继续失败可能被临时限制。</div> : null}
-          {needTotp && (
-            <label className="block">
-              <span className="block text-[12px] font-medium text-ink-soft mb-1.5">两步验证码</span>
-              <input className="input-field h-10 font-mono tracking-widest" name="one-time-code" value={totp} onChange={e => setTotp(e.target.value)} required autoFocus inputMode="numeric" autoComplete="one-time-code" spellCheck={false} placeholder="123456" />
-            </label>
-          )}
-          <div className="flex items-center justify-between gap-4">
-            <label className="flex items-center gap-2 text-[13px] text-ink select-none">
-              <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
-              记住我
-            </label>
-            <button type="button" className="linkish text-[13px]" onClick={() => setShowForgot(v => !v)}>忘记密码？</button>
+            <h1 className="login-title">登录管理后台</h1>
+            <p className="login-subtitle">欢迎回来，请使用管理员账号登录</p>
+            {error && (
+              <div role="alert" className="alert-row is-fault mb-4">{error}</div>
+            )}
+            <form onSubmit={submit} className="login-form">
+              <label className="login-field">
+                <Icon name="user" size={19} className="login-field-icon" />
+                <input className="login-input" name="username" value={username} onChange={e => setUsername(e.target.value)} required autoFocus autoComplete="username" spellCheck={false} placeholder="用户名" aria-label="用户名" />
+              </label>
+              <label className="login-field">
+                <Icon name="lock" size={19} className="login-field-icon" />
+                <input className="login-input has-eye" name="password" type={show ? 'text' : 'password'} value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  onKeyDown={e => setCaps(!!e.getModifierState?.('CapsLock'))}
+                  onKeyUp={e => setCaps(!!e.getModifierState?.('CapsLock'))}
+                  required autoComplete="current-password" placeholder="密码" aria-label="密码" />
+                <button type="button" className="login-eye" onClick={() => setShow(v => !v)} aria-label={show ? '隐藏密码' : '显示密码'}>
+                  <Icon name={show ? 'eye-off' : 'eye'} size={19} />
+                </button>
+              </label>
+              {caps ? <div className="login-caps"><Icon name="warning" size={15} />大写锁定已开启</div> : null}
+              {fails >= 2 ? <div className="login-fails">已连续失败 {fails} 次，请确认用户名与密码；继续失败可能被临时限制。</div> : null}
+              {needTotp && (
+                <label className="login-field">
+                  <Icon name="shield" size={19} className="login-field-icon" />
+                  <input className="login-input font-mono tracking-widest" name="one-time-code" value={totp} onChange={e => setTotp(e.target.value)} required autoFocus inputMode="numeric" autoComplete="one-time-code" spellCheck={false} placeholder="两步验证码" aria-label="两步验证码" />
+                </label>
+              )}
+              <div className="login-row">
+                <label className="login-remember">
+                  <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
+                  记住我
+                </label>
+                <button type="button" className="login-forgot" onClick={() => setShowForgot(v => !v)}>忘记密码？</button>
+              </div>
+              {showForgot ? (
+                <div className="notice text-[13px] leading-relaxed">
+                  普通用户请联系管理员重置。管理员可在面板服务器上执行 <span className="font-mono">liking-upgrade reset-password</span> 重置管理员密码。
+                </div>
+              ) : null}
+              <button className="login-submit" disabled={loading}>{loading ? '登录中…' : '登录'}</button>
+            </form>
           </div>
-          {showForgot ? (
-            <div className="notice text-[13px] leading-relaxed">
-              普通用户请联系管理员重置。管理员可在面板服务器上执行 <span className="font-mono">liking-upgrade reset-password</span> 重置管理员密码。
-            </div>
-          ) : null}
-          <button className="btn-primary w-full h-10" disabled={loading}>{loading ? '登录中…' : '登录'}</button>
-        </form>
-      </div>
-      </div>
+          <div className="login-version">{version ? `v${version} · ` : ''}{brandName}</div>
+        </div>
+      </main>
     </div>
   )
 }

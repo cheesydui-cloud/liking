@@ -136,8 +136,8 @@ export default function Traffic() {
           <span className="stat-val">{fmtBps((d.nic_up_bps || 0) + (d.nic_down_bps || 0))}</span>
         </div>
       </div>
-      <div className="mb-5">
-        <div className="text-[14px] font-semibold mb-3">每日流量</div>
+      <div className="card traffic-chart-card">
+        <div className="card-title">每日流量</div>
         {rangeRaw === 0 ? (
           <Empty title="还没有统计" hint="Agent 每 5 秒上报一次。Xray、AnyTLS、Mieru 都会计入。" />
         ) : (
@@ -165,7 +165,7 @@ export default function Traffic() {
                 <tbody>
                   {uRows.map((u, i) => (
                     <tr key={u.id}>
-                      <td className="font-medium"><span className="text-ink-mut tabular-nums mr-2">{i + 1}</span>{u.name}<Meter value={(u.up || 0) + (u.down || 0)} max={maxUser} /></td>
+                      <td className="font-medium"><span className="text-ink-mut tabular-nums mr-2">{i + 1}</span>{u.name}<Meter tone="accent" mark={0} value={(u.up || 0) + (u.down || 0)} max={maxUser} /></td>
                       <td className="tabular-nums text-[12px] speed-up">{fmtBytes(u.up)}</td>
                       <td className="tabular-nums text-[12px] speed-down">{fmtBytes(u.down)}</td>
                       <td className="tabular-nums text-[12px]">{fmtBytes((u.up || 0) + (u.down || 0))}</td>
@@ -211,7 +211,7 @@ export default function Traffic() {
                 <tbody>
                   {nRows.map((inb, i) => (
                     <tr key={inb.id}>
-                      <td className="font-medium"><span className="text-ink-mut tabular-nums mr-2">{i + 1}</span>{inb.name || `节点 ${inb.id}`}{inb.server_name ? <span className="text-ink-mut text-[12px]"> · {inb.server_name}</span> : null}<Meter value={(inb.up || 0) + (inb.down || 0)} max={maxNode} /></td>
+                      <td className="font-medium"><span className="text-ink-mut tabular-nums mr-2">{i + 1}</span>{inb.name || `节点 ${inb.id}`}{inb.server_name ? <span className="text-ink-mut text-[12px]"> · {inb.server_name}</span> : null}<Meter tone="accent" mark={0} value={(inb.up || 0) + (inb.down || 0)} max={maxNode} /></td>
                       <td className="tabular-nums text-[12px] speed-up">{fmtBytes(inb.up)}</td>
                       <td className="tabular-nums text-[12px] speed-down">{fmtBytes(inb.down)}</td>
                       <td className="tabular-nums text-[12px]">{fmtBytes((inb.up || 0) + (inb.down || 0))}</td>

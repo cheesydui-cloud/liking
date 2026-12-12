@@ -326,12 +326,15 @@ function RelayTrack({ parts, marks, label }) {
   return (
     <div className="fwd-track" role="img" aria-label={label || nodes.join(' 到 ')}>
       {nodes.map((name, i) => {
-        const next = i < nodes.length - 1 ? list[i] : null
-        const seg = next ? ` has-seg is-${trackTone(next.status)}` : ''
+        const tone = nodeTone(i, list)
+        const seg = i < nodes.length - 1 ? trackTone(list[i] && list[i].status) : null
         return (
-          <span key={`${i}-${name}`} className={`fwd-cell${seg}`}>
-            <span className={`fwd-dot is-${nodeTone(i, list)}`} />
-            <span className="fwd-hop-name" title={name}>{name}</span>
+          <span key={`${i}-${name}`} className="fwd-node-wrap">
+            <span className={`fwd-node${i === 0 ? ' is-entry' : ''}${i === nodes.length - 1 ? ' is-landing' : ''}`}>
+              <span className={`fwd-dot is-${tone}`} />
+              <span className="fwd-hop-name" title={name}>{name}</span>
+            </span>
+            {seg ? <span className={`fwd-link is-${seg}`} aria-hidden="true"><span className="fwd-link-line" /><span className="fwd-link-arrow">›</span></span> : null}
           </span>
         )
       })}

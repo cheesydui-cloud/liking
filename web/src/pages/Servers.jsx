@@ -941,11 +941,8 @@ export default function Servers() {
                 <div className="r-cell r-num">{s.online ? fmtBps(s.net_up_bps) : '超时'}</div>
                 <div className="r-cell r-num">{s.online ? fmtBps(s.net_down_bps) : '超时'}</div>
                 <div className="r-cell r-num">{loadAvg}</div>
-                <div className="r-cell">
+                <div className="r-cell r-used">
                   <Meter value={used} max={Number(s.traffic_limit) || 0} />
-                  <div className="r-num r-tiny r-mt">
-                    {fmtBytes(used)}{s.traffic_limit ? <span className="r-mut"> / {fmtBytes(Number(s.traffic_limit))}</span> : null}
-                  </div>
                 </div>
                 <div className="r-cell">
                   <div className="r-tiny">{s.agent_ver || '未安装'}</div>

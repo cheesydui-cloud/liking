@@ -43,6 +43,8 @@ export function Icon({ name, size = 18, className = '' }) {
     pencil: <><path d="M4 20h4L19.2 8.8l-4-4L4 16v4z" /><path d="M13.2 6.8l4 4" /></>,
     forward: <><path d="M4 7h11" /><path d="M12 4l3 3-3 3" /><path d="M20 17H9" /><path d="M12 14l-3 3 3 3" /></>,
     star: <><path d="M12 3.8 14.2 9l5.8.6-4.4 3.9 1.3 5.7L12 16.6 6.9 19.2 8.2 13.5 3.8 9.6 9.6 9z" /></>,
+    user: <><circle cx="12" cy="8" r="3.6" /><path d="M4.5 20a7.5 7.5 0 0 1 15 0" /></>,
+    lock: <><rect x="5" y="10.5" width="14" height="9.5" rx="2" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /><circle cx="12" cy="15.2" r="1.3" fill="currentColor" stroke="none" /></>,
     bell: <><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15L6 16z" /><path d="M10 21a2.2 2.2 0 0 0 4 0" /></>,
     refresh: <><path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 3v4h-4" /></>,
     clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
@@ -55,14 +57,34 @@ export function Icon({ name, size = 18, className = '' }) {
   return <svg {...common}>{p[name] || p.spark}</svg>
 }
 
-export function BrandMark({ size = 28, className = '' }) {
-  const w = Math.max(2, Math.round(size * 0.11))
-  return (
-    <span className={`brand-mark ${className}`} style={{ width: size, height: size }} aria-hidden>
-      <span style={{ width: w, height: '58%' }} />
-      <span style={{ width: w, height: '100%' }} />
-    </span>
+export function FoxMark({ size = 28, className = '', plain = false }) {
+  const fox = (
+    <>
+      <path d="M13 5 L25 17 L32 13 L39 17 L51 5 L49.5 27 C48 41 40.5 52 32 59 C23.5 52 16 41 14.5 27 Z" fill="#fff" />
+      <path d="M17.5 11 L24 18.5 L19 25 Z" fill="#EA580C" opacity=".55" />
+      <path d="M46.5 11 L40 18.5 L45 25 Z" fill="#EA580C" opacity=".55" />
+      <path d="M20 33 Q25 30 29 33 Q24.5 36.5 20 33Z" fill="#EA580C" />
+      <path d="M44 33 Q39 30 35 33 Q39.5 36.5 44 33Z" fill="#EA580C" />
+      <path d="M28.5 49 Q32 47 35.5 49 Q34 53 32 53 Q30 53 28.5 49Z" fill="#EA580C" />
+    </>
   )
+  if (plain) {
+    return (
+      <svg className={className} width={size} height={size} viewBox="0 0 64 64" aria-hidden>
+        {fox}
+      </svg>
+    )
+  }
+  return (
+    <svg className={`brand-mark ${className}`} width={size} height={size} viewBox="0 0 64 64" aria-hidden>
+      <rect x="2" y="2" width="60" height="60" rx="15" fill="#EA580C" />
+      <g transform="translate(8 7) scale(0.75)">{fox}</g>
+    </svg>
+  )
+}
+
+export function BrandMark({ size = 28, className = '' }) {
+  return <FoxMark size={size} className={className} />
 }
 
 export function machineTone(s) {
@@ -519,16 +541,16 @@ export function DayBars({ days = [], className = '', legend = true, label = '' }
   )
 }
 
-export function Meter({ value = 0, max = 0, className = '', mark = 90, action = null }) {
+export function Meter({ value = 0, max = 0, className = '', mark = 90, action = null, tone: toneProp = null }) {
   const used = Number(value) || 0
   const cap = Number(max) || 0
   const unlimited = !cap
   const pct = unlimited ? 0 : Math.min(100, Math.round((used / cap) * 100))
   const tone = unlimited ? 'ok' : pct > 90 ? 'danger' : pct >= 70 ? 'warn' : 'ok'
-  const color = { ok: 'var(--color-ok)', warn: 'var(--color-warn)', danger: 'var(--color-danger)' }[tone]
+  const color = toneProp === 'accent' ? 'var(--color-accent)' : { ok: 'var(--color-ok)', warn: 'var(--color-warn)', danger: 'var(--color-danger)' }[tone]
   return (
     <div className={className}>
-      <div className={`flex flex-wrap justify-between gap-x-2 gap-y-1 text-[12px] tabular-nums ${action ? 'items-center' : 'items-baseline'}`}>
+      <div className={`meter-label flex flex-nowrap justify-between gap-x-2 text-[12px] tabular-nums whitespace-nowrap ${action ? 'items-center' : 'items-baseline'}`}>
         <span className="min-w-0">{fmtBytes(used)}{unlimited ? '' : ` / ${fmtBytes(cap)}`}</span>
         <span className="flex items-center gap-2 shrink-0">
           {action}
