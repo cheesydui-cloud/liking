@@ -1,0 +1,95 @@
+name: Docker Hub
+
+on:
+  push:
+    branches:
+      - "main"
+    paths:
+      - "internal/version/version.go"
+      - ".github/workflows/dockerhub.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version already in internal/version/version.go, for example v0.4.0"
+        required: true
+        default: "v0.4.0"
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          set -euo pipefail
+          VERSION="${{ github.event.inputs.tag }}"
+          if [[ -z "${VERSION}" ]]; then
+            VERSION="$(sed -n 's/.*const Version = "\([^"]*\)".*/\1/p' internal/version/version.go | head -n1)"
+          fi
+          VERSION="${VERSION#v}"
+          if ! grep -q "const Version = \"${VERSION}\"" internal/version/version.go; then
+            echo "internal/version/version.go is not ${VERSION}." >&2
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build web UI
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build server and agent binaries
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags "-s -w" \
+              -o "dist/liking-server-linux-$arch" ./cmd/server
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -buildvcs=false -ldflags "-s -w" \
+              -o "dist/liking-agent-linux-$arch" ./cmd/agent
+            grep -a -F -q "liking-version=${{ steps.ver.outputs.version }}" "dist/liking-server-linux-$arch"
+            grep -a -F -q "liking-version=${{ steps.ver.outputs.version }}" "dist/liking-agent-linux-$arch"
+          done
+          cp /etc/ssl/certs/ca-certificates.crt dist/ca-certificates.crt
+          cp deploy/docker/Dockerfile.hub dist/Dockerfile
+          test -s dist/ca-certificates.crt
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Push image
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DOCKERHUB_USERNAME}" || -z "${DOCKERHUB_TOKEN}" ]]; then
+            echo "DOCKERHUB_USERNAME or DOCKERHUB_TOKEN is empty. Image was not pushed." >&2
+            exit 1
+          fi
+          echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          version="${{ steps.ver.outputs.version }}"
+          docker buildx build --platform linux/amd64,linux/arm64 --push \
+            -t "${DOCKERHUB_USERNAME}/liking:${version}" \
+            -t "${DOCKERHUB_USERNAME}/liking:latest" \
+            -f dist/Dockerfile dist
+          echo "pushed ${DOCKERHUB_USERNAME}/liking:${version} and :latest"
