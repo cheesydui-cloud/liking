@@ -54,7 +54,15 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 		}
 		host, port = t.Host, t.Port
 	}
-	s.runProbe(w, req.ServerID, host, port)
+	s.runProbe(w, req.ServerID, host, port, nil)
+}
+
+// probeTarget identifies a stable probe target for stage-3 persistence.
+// A nil target means the probe was ad-hoc (typed host/port) and is not
+// recorded — there is no durable object to attach history to.
+type probeTarget struct {
+	typ string
+	id  int64
 }
 
 var listenDialTimeout = func(network, address string, timeout time.Duration) (net.Conn, error) {
@@ -102,6 +110,7 @@ func (s *Server) handleListenProbe(w http.ResponseWriter, r *http.Request) {
 			msg = err.Error()
 		}
 		out["error"] = msg
+		s.recordProbe(db.ProbeTargetNode, in.ID, 0, false, 0, msg)
 		jsonOK(w, out)
 		return
 	}
@@ -112,6 +121,7 @@ func (s *Server) handleListenProbe(w http.ResponseWriter, r *http.Request) {
 	}
 	out["ok"] = true
 	out["latency_ms"] = ms
+	s.recordProbe(db.ProbeTargetNode, in.ID, 0, true, ms, "")
 	jsonOK(w, out)
 }
 
@@ -248,7 +258,7 @@ func (s *Server) handleInboundProbe(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.runProbe(w, in.ServerID, host, port)
+	s.runProbe(w, in.ServerID, host, port, &probeTarget{typ: db.ProbeTargetNode, id: in.ID})
 }
 
 func probeDialTarget(d *sql.DB, in *db.Inbound) (string, int, error) {
@@ -404,7 +414,7 @@ func (s *Server) handleDestProbe(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, map[string]any{"results": out})
 }
 
-func (s *Server) runProbe(w http.ResponseWriter, serverID int64, host string, port int) {
+func (s *Server) runProbe(w http.ResponseWriter, serverID int64, host string, port int, target *probeTarget) {
 	host = strings.TrimSpace(host)
 	if serverID == 0 {
 		jsonErr(w, http.StatusBadRequest, "请选择入口实例")
@@ -435,12 +445,17 @@ func (s *Server) runProbe(w http.ResponseWriter, serverID int64, host string, po
 		"port":       port,
 		"latency_ms": ack.LatencyMS,
 	}
+	errText := ""
 	if !ack.OK {
 		msg := strings.TrimSpace(ack.Error)
 		if msg == "" {
 			msg = "探测失败"
 		}
 		out["error"] = msg
+		errText = msg
+	}
+	if target != nil {
+		s.recordProbe(target.typ, target.id, 0, ack.OK, ack.LatencyMS, errText)
 	}
 	jsonOK(w, out)
 }

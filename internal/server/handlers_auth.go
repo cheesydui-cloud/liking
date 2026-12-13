@@ -337,7 +337,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	nicUp, nicDown := s.Hub.AllUserLive()
 	alertItems, alerts := dashboardAlerts(s.DB, servers, users)
-	todos := dashboardTodos(s.DB, servers, users, s.expiredLiveUsers(users, now.Unix()))
+	todos := mergeTodos(dashboardTodos(s.DB, servers, users, s.expiredLiveUsers(users, now.Unix())), s.probeTodos())
 	announce, _ := db.GetSetting(s.DB, "announce")
 	jsonOK(w, map[string]any{
 		"version":      version.Version,

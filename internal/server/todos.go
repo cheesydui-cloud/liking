@@ -13,8 +13,9 @@ import (
 // matching objects into ONE item with a count, a level (p0/p1/p2), up to
 // three example names and a deep link. Nothing here writes to the DB.
 //
-// Rules that need stage-3 probe persistence (transit-chain breaks, node
-// latency degradation) are intentionally not implemented yet.
+// The stage-3 probe-persistence rules (transit-chain breaks, node
+// latency degradation) live in pipeline.go (probeTodos) and are merged
+// into the dashboard response there.
 
 const (
 	todoOfflineAfterSec     = 600        // instance offline >= 10 minutes

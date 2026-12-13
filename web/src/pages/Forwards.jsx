@@ -21,6 +21,7 @@ import {
   formatSocks, hopText, hopProto, pathHops, landingText, usedPortsText, hopFromSaved,
 } from '../lib/forwards'
 import { Empty, Field, FilterTabs, Icon, LineStatus, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows } from '../components/ui'
+import { Ring } from '../components/kit'
 
 function emptyHop() {
   return { kind: 'panel', inbound_id: '', sk5_host: '', sk5_port: '1080', sk5_user: '', sk5_pass: '', uri: '' }
@@ -276,6 +277,35 @@ function forwardCardTone(st) {
   return 'is-off'
 }
 
+// 24h 可用率（GET /api/transit-availability）：颜色口径 ≥99% 绿 / ≥95% 黄 / <95% 红。
+// 没有该目标的数据就不渲染整块，绝不摆假环；avail_pct 为 null 同样不渲染。
+function availTone(pct) {
+  return pct >= 99 ? 'ok' : pct >= 95 ? 'warn' : 'bad'
+}
+function availColor(pct) {
+  return pct >= 99 ? 'var(--color-ok)' : pct >= 95 ? 'var(--color-warn)' : 'var(--color-danger)'
+}
+function AvailBadge({ item }) {
+  if (!item || item.avail_pct == null) return null
+  const pct = Number(item.avail_pct)
+  if (!Number.isFinite(pct)) return null
+  const avg = item.avg_ms != null && Number.isFinite(Number(item.avg_ms)) ? Math.round(Number(item.avg_ms)) : null
+  const okN = Number(item.ok)
+  const totalN = Number(item.total)
+  const title = Number.isFinite(okN) && Number.isFinite(totalN) && totalN > 0
+    ? `近 24 小时探测成功 ${okN}/${totalN}`
+    : undefined
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', flex: 'none' }} title={title}>
+      <Ring pct={pct} size={38} tone={availTone(pct)} />
+      <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.3 }}>
+        <span style={{ fontSize: 'var(--fs-caption)', fontWeight: 700, color: availColor(pct), fontVariantNumeric: 'tabular-nums' }}>24h 可用率 {pct.toFixed(1)}%</span>
+        {avg != null ? <span style={{ fontSize: 'var(--fs-micro)', color: 'var(--color-ink-mut)', fontVariantNumeric: 'tabular-nums' }}>平均延迟 {avg} ms</span> : null}
+      </span>
+    </span>
+  )
+}
+
 function Metric({ label, value, plain }) {
   return (
     <div className="metric">
@@ -527,10 +557,27 @@ function ForwardsPanel() {
   const [pollErr, setPollErr] = useState('')
   const [probes, setProbes] = useState({})
   const [reaches, setReaches] = useState({})
+  // 24h 可用率：键为 `${target_type}:${target_id}`；接口失败/未上线时保持空对象，卡片不渲染环。
+  const [avail, setAvail] = useState({})
   const [formReach, setFormReach] = useState({})
   const ops = useRef(createOpLock())
 
+  const loadAvail = async (signal) => {
+    try {
+      const d = await api.get('/transit-availability', signal)
+      const m = {}
+      for (const it of asArray(d?.items)) {
+        if (it && it.target_type && it.target_id != null) m[`${it.target_type}:${Number(it.target_id)}`] = it
+      }
+      setAvail(m)
+    } catch (e) {
+      // 可用率是附加信息：接口未上线或失败时静默，保留上次数据，不拖垮列表加载
+      if (isAbort(e)) return
+    }
+  }
+
   const load = async () => {
+    loadAvail()
     try {
       const g = cacheGen()
       const [a, b, c, d, e] = await Promise.all([
@@ -557,6 +604,7 @@ function ForwardsPanel() {
         setServers(putList('servers', asArray(a.servers), g))
         setList(putList('inbounds', asArray(b.inbounds), g))
         setTraffic(asArray(e.forwards))
+        await loadAvail(signal)
         setPollErr('')
       } catch (e) {
         if (isAbort(e)) return
@@ -1181,6 +1229,7 @@ function ForwardsPanel() {
                   <span className="machine-name truncate" style={{ fontSize: 'var(--fs-card-title)', minWidth: 0 }} title={title}>{title}</span>
                   <FwdPill tone="info">流量中转</FwdPill>
                   <FwdPill tone={pill.tone}>● {pill.text}</FwdPill>
+                  <AvailBadge item={avail[`hop_traffic:${fw.id}`]} />
                   <span style={{ marginLeft: 'auto', flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
                     <button type="button" className="row-act" disabled={on && reach?.state === 'busy'} onClick={() => (on ? probeReach('traffic', fw.id) : toggleTraffic(fw))}>
                       {!on ? '启用' : reach?.state === 'busy' ? '测试中…' : (probed && fail ? '重新测' : '测通断')}
@@ -1226,6 +1275,7 @@ function ForwardsPanel() {
                   <span className="machine-name truncate" style={{ fontSize: 'var(--fs-card-title)', minWidth: 0 }} title={title}>{title}</span>
                   <FwdPill tone="orange">{kindLabel(k)}</FwdPill>
                   <FwdPill tone={pill.tone}>● {pill.text}</FwdPill>
+                  <AvailBadge item={avail[`hop_inbound:${inb.id}`]} />
                   <span style={{ marginLeft: 'auto', flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
                     <button type="button" className="row-act" disabled={on && reach?.state === 'busy'} onClick={() => (on ? probeReach('in', inb.id) : toggle(inb))}>
                       {!on ? '启用' : reach?.state === 'busy' ? '测试中…' : (probed && fail ? '重新测' : '测通断')}

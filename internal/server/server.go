@@ -31,6 +31,9 @@ type Server struct {
 	kickRun      map[int64]bool
 	acmeMu       sync.Mutex
 	backupMu     sync.Mutex
+	metricsMu    sync.Mutex // stage-3 per-minute metrics throttle
+	metricsMin   map[int64]int64
+	pipelineHour int64 // last hour CleanupPipeline ran for
 	tgKBClear    sync.Mutex
 	certCache    panelCertCache
 	CFAPI        string // test override for Cloudflare API base URL
@@ -66,6 +69,14 @@ func New(d *sql.DB) (*Server, error) {
 		}
 		s.provisionAndSyncUser(u)
 	}
+	hub.OnMetrics = s.noteServerMetric
+	// Stage-3 retention: roll up + prune once at startup; backupLoop
+	// re-runs it when the hour rolls over. Best-effort side channel.
+	go func() {
+		if err := db.CleanupPipeline(d); err != nil {
+			log.Printf("server: pipeline cleanup: %v", err)
+		}
+	}()
 	hub.Redispatch = func(ids []int64) {
 		for _, id := range ids {
 			if id == 0 {
@@ -139,6 +150,8 @@ func (s *Server) Router() http.Handler {
 			r.Get("/api/traffic/month", s.handleTrafficMonth)
 			r.Get("/api/profiles", s.handleProfiles)
 
+			r.Get("/api/transit-availability", s.handleTransitAvailability)
+			r.Get("/api/servers/metrics", s.handleServersMetrics)
 			r.Get("/api/servers", s.handleListServers)
 			r.Post("/api/servers", s.handleCreateServer)
 			r.Put("/api/servers/{id}", s.handleUpdateServer)

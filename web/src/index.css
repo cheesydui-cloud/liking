@@ -4803,6 +4803,14 @@ html.dark .lk-c-foot .more-menu .icon-btn{background:var(--color-surface);border
 .svp-daily .lk-bars7 i.is-dim{background:rgba(255,255,255,.18)}
 .svp-today{margin-left:auto;font-size: var(--fs-caption);color:#878D96;font-variant-numeric:tabular-nums;white-space:nowrap}
 .svp-today b{color:#EDEFF2;font-weight:700}
+.svp-hist{margin-top:13px;border-top:1px solid rgba(255,255,255,.08);padding-top:10px}
+.svp-hist-head{display:flex;align-items:center;gap:10px;font-size: var(--fs-micro);color:#878D96}
+.svp-hist-key{display:inline-flex;align-items:center;gap:5px}
+.svp-hist-key i{width:12px;height:2px;border-radius:1px;display:block;flex:none}
+.svp-hist-key.is-cpu i{background:var(--color-accent-fill)}
+.svp-hist-key.is-mem i{background:var(--lk-info)}
+.svp-hist-when{margin-left:auto;white-space:nowrap}
+.svp-hist svg{display:block;width:100%;height:56px;margin-top:6px}
 /* 节点三格深色面板 */
 .lk-mini-stats{background:linear-gradient(150deg,#23262C,#17191D 55%,#121317);border:0;border-radius:14px;padding:13px 15px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),inset 0 0 0 1px rgba(255,255,255,.03),0 10px 20px -12px rgba(15,15,20,.5)}
 .lk-ms-k{color:#878D96}

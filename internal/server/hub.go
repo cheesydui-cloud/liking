@@ -50,6 +50,10 @@ type Hub struct {
 	DB              *sql.DB
 	OnTrafficUpdate func(userID int64)
 	Redispatch      func(serverIDs []int64)
+	// OnMetrics, when set, receives one snapshot per stats frame for
+	// stage-3 per-minute metrics persistence. cpuPct is nil when the
+	// agent reports no CPU (old agents), memPct nil without memory data.
+	OnMetrics func(serverID int64, cpuPct, memPct, load1 *float64, upBps, downBps int64)
 
 	mu    sync.RWMutex
 	conns map[int64]*agentConn
@@ -324,6 +328,7 @@ func (h *Hub) readerLoop(parent context.Context, ac *agentConn) {
 				_ = db.SetServerCores(h.DB, ac.serverID, st.Cores)
 			}
 			h.noteLive(ac, st)
+			h.noteMetrics(ac, st)
 			h.notePorts(ac.serverID, st)
 			h.consumeStats(ac.serverID, st)
 		case wsproto.TypeApplyAck, wsproto.TypeHelloAck, wsproto.TypeUpgradeAck, wsproto.TypeUninstallAck, wsproto.TypeEnsureCoreAck, wsproto.TypeRemoveCoreAck, wsproto.TypeProbeAck, wsproto.TypeKickAck, wsproto.TypeEnsureNFTAck, wsproto.TypeEnsureWGAck, wsproto.TypeRemoveWGAck, wsproto.TypeAllowPortAck, wsproto.TypeSyncTimeAck, wsproto.TypeTuneBBRAck:
@@ -622,6 +627,30 @@ func (h *Hub) noteLive(ac *agentConn, st wsproto.Stats) {
 		}
 	}
 	ac.lastStatsAt = now
+}
+
+// noteMetrics forwards one stats frame to the metrics sink (stage 3).
+// CPU stays nil for agents that never report it, so history charts show
+// a gap instead of a fabricated 0%.
+func (h *Hub) noteMetrics(ac *agentConn, st wsproto.Stats) {
+	if h.OnMetrics == nil {
+		return
+	}
+	ac.liveMu.Lock()
+	up, down := ac.upBps, ac.downBps
+	ac.liveMu.Unlock()
+	var cpuPct, memPct, load1 *float64
+	if st.HasCPU {
+		v := st.CPUPercent
+		cpuPct = &v
+	}
+	if st.MemTotal > 0 && st.MemAvail >= 0 && st.MemAvail <= st.MemTotal {
+		v := float64(st.MemTotal-st.MemAvail) * 100 / float64(st.MemTotal)
+		memPct = &v
+	}
+	v := float64(st.LoadMilli) / 1000
+	load1 = &v
+	h.OnMetrics(ac.serverID, cpuPct, memPct, load1, up, down)
 }
 
 type liveBytes struct{ up, down int64 }

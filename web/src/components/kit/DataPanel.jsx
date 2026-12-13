@@ -3,7 +3,62 @@
 import { Bars7, Ring, coresText, daily7Of, fmtUptime, ringTone } from '../../lib/cardBits'
 import { fmtAgo, fmtBytes } from '../ui'
 
-export function ServerDataPanel({ s, used, quotaPct }) {
+// 近 24h CPU/内存历史迷你曲线（GET /api/servers/metrics?hours=24，后端已降采样）。
+// 口径：无数据 / 点不足 / 两条线都画不出时整块不渲染；cpu_pct（或 mem_pct）为 null 的点断线，
+// 不跨空洞连线，单点段（<2 点）不画。CPU 橙 / 内存蓝均用令牌色（.svp-hist 样式与 polyline stroke）。
+const HIST_W = 260
+const HIST_H = 56
+
+export function ServerHistory({ points }) {
+  if (!Array.isArray(points)) return null
+  const rows = points
+    .filter(p => p && Number.isFinite(Number(p.ts)))
+    .slice()
+    .sort((a, b) => Number(a.ts) - Number(b.ts))
+  if (rows.length < 2) return null
+  const t0 = Number(rows[0].ts)
+  const t1 = Number(rows[rows.length - 1].ts)
+  if (!(t1 > t0)) return null
+  const X = ts => 2 + ((Number(ts) - t0) / (t1 - t0)) * (HIST_W - 4)
+  const Y = v => 3 + (1 - Math.max(0, Math.min(100, Number(v))) / 100) * (HIST_H - 6)
+  const build = (key) => {
+    const segs = []
+    let cur = []
+    for (const p of rows) {
+      const v = p[key]
+      if (v == null || !Number.isFinite(Number(v))) {
+        if (cur.length) segs.push(cur)
+        cur = []
+        continue
+      }
+      cur.push(`${X(p.ts).toFixed(1)},${Y(v).toFixed(1)}`)
+    }
+    if (cur.length) segs.push(cur)
+    return segs.filter(seg => seg.length >= 2)
+  }
+  const cpuSegs = build('cpu_pct')
+  const memSegs = build('mem_pct')
+  if (!cpuSegs.length && !memSegs.length) return null
+  return (
+    <div className="svp-hist">
+      <div className="svp-hist-head">
+        {cpuSegs.length ? <span className="svp-hist-key is-cpu"><i />CPU</span> : null}
+        {memSegs.length ? <span className="svp-hist-key is-mem"><i />内存</span> : null}
+        <span className="svp-hist-when">近 24h</span>
+      </div>
+      <svg viewBox={`0 0 ${HIST_W} ${HIST_H}`} preserveAspectRatio="none" aria-hidden="true">
+        {cpuSegs.map((seg, i) => (
+          <polyline key={`c${i}`} points={seg.join(' ')} fill="none" strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" style={{ stroke: 'var(--color-accent-fill)' }} />
+        ))}
+        {memSegs.map((seg, i) => (
+          <polyline key={`m${i}`} points={seg.join(' ')} fill="none" strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" style={{ stroke: 'var(--lk-info)' }} />
+        ))}
+      </svg>
+    </div>
+  )
+}
+
+export function ServerDataPanel({ s, used, quotaPct, history }) {
   const cpuPct = s.cpu_percent != null && s.cpu_percent !== '' ? Number(s.cpu_percent) : null
   const memTotal = Number(s.mem_total) || 0
   const memUsed = memTotal > 0 ? Math.max(0, memTotal - (Number(s.mem_avail) || 0)) : 0
@@ -51,6 +106,7 @@ export function ServerDataPanel({ s, used, quotaPct }) {
           <span className="svp-today">今日 <b>{fmtBytes(daily.today)}</b></span>
         </div>
       ) : null}
+      <ServerHistory points={history} />
     </div>
   )
 }

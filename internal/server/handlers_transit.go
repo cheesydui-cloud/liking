@@ -244,7 +244,7 @@ func (s *Server) handleProbeMyForward(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.runProbe(w, in.ServerID, host, port)
+	s.runProbe(w, in.ServerID, host, port, &probeTarget{typ: db.ProbeTargetNode, id: in.ID})
 }
 
 func (s *Server) handleDeleteMyForward(w http.ResponseWriter, r *http.Request) {

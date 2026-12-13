@@ -125,11 +125,24 @@ export default function Servers({ embedded = false } = {}) {
   const [upgradeReport, setUpgradeReport] = useState(null)
   const [syncBusy, setSyncBusy] = useState(false)
   const [syncReport, setSyncReport] = useState(null)
+  // 近 24h 历史序列（GET /api/servers/metrics?hours=24）：键为 server_id 字符串。
+  // 接口失败/未上线时保留上次数据（初始为空对象 → 卡片不渲染曲线），不拖垮列表加载。
+  const [metrics, setMetrics] = useState({})
   const listSeq = useRef(0)
   const loadRef = useRef(() => {})
   const order = useCardOrder('servers', () => loadRef.current())
 
+  const loadMetrics = async (signal) => {
+    try {
+      const d = await api.get('/servers/metrics?hours=24', signal)
+      if (d && d.series && typeof d.series === 'object') setMetrics(d.series)
+    } catch (e) {
+      if (isAbort(e)) return
+    }
+  }
+
   const load = async () => {
+    loadMetrics()
     const seq = ++listSeq.current
     const started = order.generation()
     try {
@@ -159,6 +172,7 @@ export default function Servers({ embedded = false } = {}) {
         if (seq !== listSeq.current) return
         setList(prev => putList('servers', order.applyIncoming(prev, asArray(a.servers), started), g))
         setIns(putList('inbounds', asArray(b.inbounds), g))
+        await loadMetrics(signal)
         setPollErr('')
         setLoadErr('')
       } catch (e) {
@@ -978,7 +992,7 @@ export default function Servers({ embedded = false } = {}) {
                 </div>
                 <AlertBand band={band} />
                 <div className="lk-c-body">
-                  {!fresh && s.online ? <ServerDataPanel s={s} used={used} quotaPct={quotaPct} /> : null}
+                  {!fresh && s.online ? <ServerDataPanel s={s} used={used} quotaPct={quotaPct} history={metrics[String(s.id)]} /> : null}
                   {!fresh && !s.online ? (
                     <div className="lk-usage">
                       <div className="lk-meter-line">

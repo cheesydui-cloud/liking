@@ -82,6 +82,7 @@ func (s *Server) handleInboundHopProbe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.fillReach(segs)
+	s.recordReach(db.ProbeTargetHopInbound, in.ID, segs)
 	writeReach(w, segs)
 }
 
@@ -107,6 +108,7 @@ func (s *Server) handleTrafficHopProbe(w http.ResponseWriter, r *http.Request) {
 	}
 	segs := planTrafficReach(fw, serversByID(srvs), landing)
 	s.fillReach(segs)
+	s.recordReach(db.ProbeTargetHopTraffic, fw.ID, segs)
 	writeReach(w, segs)
 }
 

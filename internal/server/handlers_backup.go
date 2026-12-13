@@ -219,8 +219,27 @@ func (s *Server) backupLoop() {
 			return
 		case <-t.C:
 			s.maybeScheduledBackup()
+			s.maybePipelineCleanup()
 		}
 	}
+}
+
+// maybePipelineCleanup re-runs the stage-3 rollup/retention once per
+// hour, piggybacking on this existing loop instead of a new goroutine.
+func (s *Server) maybePipelineCleanup() {
+	hour := time.Now().Unix() / 3600
+	s.metricsMu.Lock()
+	if s.pipelineHour == hour {
+		s.metricsMu.Unlock()
+		return
+	}
+	s.pipelineHour = hour
+	s.metricsMu.Unlock()
+	go func() {
+		if err := db.CleanupPipeline(s.DB); err != nil {
+			log.Printf("server: pipeline cleanup: %v", err)
+		}
+	}()
 }
 
 func (s *Server) maybeScheduledBackup() {
