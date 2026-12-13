@@ -17,6 +17,7 @@ import (
 	"liking/internal/certs"
 	"liking/internal/corecfg"
 	"liking/internal/db"
+	"liking/internal/geoip"
 	"liking/internal/version"
 	"liking/internal/wsproto"
 )
@@ -39,7 +40,16 @@ func (s *Server) reconcileOnline(list []*db.Server) {
 func (s *Server) decorateServers(list []*db.Server) {
 	s.reconcileOnline(list)
 	totals, _ := db.ServerQuotaTotals(s.DB, list, db.ClockNow(s.DB))
+	from7, to7 := dayRangeDB(s.DB, 7)
+	daily7, _ := db.TrafficDailyByServer(s.DB, from7, to7)
 	for _, x := range list {
+		if x.RegionAuto == "" {
+			// Backfill rows created before region detection existed (or
+			// whose agent has not reconnected since): compute once from
+			// the stored IP fields and cache it in the DB.
+			_ = db.RefreshServerRegionAuto(s.DB, x)
+		}
+		x.Daily7 = db.FillTrafficDays(from7, to7, daily7[x.ID])
 		x.Token = ""
 		if t, ok := totals[x.ID]; ok {
 			x.UsedUp = t.Up
@@ -77,6 +87,12 @@ func (s *Server) decorateServers(list []*db.Server) {
 			x.MemTotal = h.MemTotal
 			x.LoadMilli = h.LoadMilli
 			x.Conns = h.Conns
+			if h.HasCPU {
+				x.HasCPU = true
+				x.CPUPercent = h.CPUPercent
+				x.CPUCores = h.CPUCores
+				x.UptimeSec = h.UptimeSec
+			}
 			if len(h.CoresRunning) > 0 {
 				x.CoresRunning = strings.Join(h.CoresRunning, ",")
 			}
@@ -150,6 +166,19 @@ func applyServerExpiry(srv *db.Server, expPtr *int64, resetPtr *int) error {
 	return nil
 }
 
+// validRegionManual normalizes a region_manual value: empty means
+// automatic detection; anything else must be a known country code.
+func validRegionManual(v string) (string, bool) {
+	v = geoip.Normalize(v)
+	if v == "" {
+		return "", true
+	}
+	if !geoip.ValidCountryCode(v) {
+		return "", false
+	}
+	return v, true
+}
+
 func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name            string `json:"name"`
@@ -159,9 +188,15 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt       *int64 `json:"expires_at"`
 		TrafficResetDay *int   `json:"traffic_reset_day"`
 		DisableIPv6     *bool  `json:"disable_ipv6"`
+		RegionManual    string `json:"region_manual"`
 	}
 	if err := decodeJSON(r, &req); err != nil || strings.TrimSpace(req.Name) == "" {
 		jsonErr(w, http.StatusBadRequest, "需要名称")
+		return
+	}
+	regionManual, ok := validRegionManual(req.RegionManual)
+	if !ok {
+		jsonErr(w, http.StatusBadRequest, "地区代码无效：需为两位国家代码或留空（自动识别）")
 		return
 	}
 	dummy := &db.Server{PortMin: corecfg.DefaultPortMin, PortMax: corecfg.DefaultPortMax}
@@ -186,16 +221,21 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 	if req.DisableIPv6 != nil {
 		dummy.DisableIPv6 = *req.DisableIPv6
 	}
-	need := srv.PortMin != dummy.PortMin || srv.PortMax != dummy.PortMax || srv.ExpiresAt != dummy.ExpiresAt || srv.TrafficResetDay != dummy.TrafficResetDay || dummy.DisableIPv6
+	dummy.RegionManual = regionManual
+	need := srv.PortMin != dummy.PortMin || srv.PortMax != dummy.PortMax || srv.ExpiresAt != dummy.ExpiresAt || srv.TrafficResetDay != dummy.TrafficResetDay || dummy.DisableIPv6 || dummy.RegionManual != ""
 	if need {
 		srv.PortMin, srv.PortMax = dummy.PortMin, dummy.PortMax
 		srv.ExpiresAt, srv.TrafficResetDay = dummy.ExpiresAt, dummy.TrafficResetDay
 		srv.DisableIPv6 = dummy.DisableIPv6
+		srv.RegionManual = dummy.RegionManual
 		if err := db.UpdateServer(s.DB, srv); err != nil {
 			jsonErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 	}
+	// public_host may already be a public IP at creation time; detect and
+	// cache region_auto right away instead of waiting for the first hello.
+	_ = db.RefreshServerRegionAuto(s.DB, srv)
 	u := userFromCtx(r.Context())
 	db.AddAudit(s.DB, &u.ID, "server.create", srv.Name)
 	jsonOK(w, s.installFields(r, srv, map[string]any{"server": srv, "install": s.installCmd(r, srv)}))
@@ -221,10 +261,19 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt       *int64  `json:"expires_at"`
 		TrafficResetDay *int    `json:"traffic_reset_day"`
 		DisableIPv6     *bool   `json:"disable_ipv6"`
+		RegionManual    *string `json:"region_manual"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		jsonErr(w, http.StatusBadRequest, "无效请求")
 		return
+	}
+	if req.RegionManual != nil {
+		v, ok := validRegionManual(*req.RegionManual)
+		if !ok {
+			jsonErr(w, http.StatusBadRequest, "地区代码无效：需为两位国家代码或留空（自动识别）")
+			return
+		}
+		srv.RegionManual = v
 	}
 	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
 		srv.Name = strings.TrimSpace(*req.Name)
@@ -254,6 +303,9 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// public_host may have changed to a different IP; refresh the cached
+	// auto region (region_manual is left untouched and still wins).
+	_ = db.RefreshServerRegionAuto(s.DB, srv)
 	touch, _ := db.ForwardTouchServers(s.DB, id)
 	s.syncServers(append([]int64{id}, touch...)...)
 	jsonOK(w, map[string]any{"server": srv})

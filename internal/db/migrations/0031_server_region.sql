@@ -1,0 +1,2 @@
+ALTER TABLE servers ADD COLUMN region_auto TEXT NOT NULL DEFAULT '';
+ALTER TABLE servers ADD COLUMN region_manual TEXT NOT NULL DEFAULT '';

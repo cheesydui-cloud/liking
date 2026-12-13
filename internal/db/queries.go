@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"liking/internal/geoip"
 )
 
 func now() int64 { return time.Now().Unix() }
@@ -559,13 +561,23 @@ func CreateServer(d *sql.DB, name, publicHost, token string) (*Server, error) {
 func GetServer(d *sql.DB, id int64) (*Server, error) {
 	s := &Server{}
 	var dis int
-	err := d.QueryRow(`SELECT id,name,public_host,token,online,last_seen,agent_ver,os,arch,connect_ip,config_rev,last_error,last_error_at,cores,created_at,traffic_limit,port_min,port_max,expires_at,traffic_reset_day,disable_ipv6 FROM servers WHERE id=?`, id).
-		Scan(&s.ID, &s.Name, &s.PublicHost, &s.Token, &s.Online, &s.LastSeen, &s.AgentVer, &s.OS, &s.Arch, &s.ConnectIP, &s.ConfigRev, &s.LastError, &s.LastErrorAt, &s.Cores, &s.CreatedAt, &s.TrafficLimit, &s.PortMin, &s.PortMax, &s.ExpiresAt, &s.TrafficResetDay, &dis)
+	err := d.QueryRow(`SELECT id,name,public_host,token,online,last_seen,agent_ver,os,arch,connect_ip,config_rev,last_error,last_error_at,cores,created_at,traffic_limit,port_min,port_max,expires_at,traffic_reset_day,disable_ipv6,region_auto,region_manual FROM servers WHERE id=?`, id).
+		Scan(&s.ID, &s.Name, &s.PublicHost, &s.Token, &s.Online, &s.LastSeen, &s.AgentVer, &s.OS, &s.Arch, &s.ConnectIP, &s.ConfigRev, &s.LastError, &s.LastErrorAt, &s.Cores, &s.CreatedAt, &s.TrafficLimit, &s.PortMin, &s.PortMax, &s.ExpiresAt, &s.TrafficResetDay, &dis, &s.RegionAuto, &s.RegionManual)
 	if err != nil {
 		return nil, err
 	}
 	s.DisableIPv6 = dis == 1
+	s.RegionEffective = s.regionEffective()
 	return s, nil
+}
+
+// regionEffective is the display region: a manual override always wins
+// over the auto-detected code.
+func (s *Server) regionEffective() string {
+	if s.RegionManual != "" {
+		return s.RegionManual
+	}
+	return s.RegionAuto
 }
 
 func GetServerByToken(d *sql.DB, token string) (*Server, error) {
@@ -597,8 +609,44 @@ func UpdateServer(d *sql.DB, s *Server) error {
 	if s.DisableIPv6 {
 		dis = 1
 	}
-	_, err := d.Exec(`UPDATE servers SET name=?, public_host=?, traffic_limit=?, port_min=?, port_max=?, expires_at=?, traffic_reset_day=?, disable_ipv6=? WHERE id=?`, s.Name, s.PublicHost, s.TrafficLimit, s.PortMin, s.PortMax, s.ExpiresAt, s.TrafficResetDay, dis, s.ID)
-	return err
+	_, err := d.Exec(`UPDATE servers SET name=?, public_host=?, traffic_limit=?, port_min=?, port_max=?, expires_at=?, traffic_reset_day=?, disable_ipv6=?, region_manual=? WHERE id=?`, s.Name, s.PublicHost, s.TrafficLimit, s.PortMin, s.PortMax, s.ExpiresAt, s.TrafficResetDay, dis, s.RegionManual, s.ID)
+	if err != nil {
+		return err
+	}
+	s.RegionEffective = s.regionEffective()
+	return nil
+}
+
+// serverRegionIP picks the address used for the offline GeoIP lookup: the
+// agent's connect IP first (it is the instance's real egress address),
+// then public_host when it is an IP literal. Hostnames are not resolved —
+// the lookup must stay offline.
+func serverRegionIP(s *Server) string {
+	for _, cand := range []string{s.ConnectIP, s.PublicHost} {
+		cand = strings.TrimSpace(cand)
+		if cand != "" && geoip.Lookup(cand) != "" {
+			return cand
+		}
+	}
+	return ""
+}
+
+// RefreshServerRegionAuto recomputes region_auto from the server's current
+// IP fields and caches it in the DB. region_manual is never modified.
+// It updates s in place (RegionAuto / RegionEffective).
+func RefreshServerRegionAuto(d *sql.DB, s *Server) error {
+	if s == nil {
+		return nil
+	}
+	cc := geoip.Lookup(serverRegionIP(s))
+	if cc != s.RegionAuto {
+		if _, err := d.Exec(`UPDATE servers SET region_auto=? WHERE id=?`, cc, s.ID); err != nil {
+			return err
+		}
+		s.RegionAuto = cc
+	}
+	s.RegionEffective = s.regionEffective()
+	return nil
 }
 
 func RotateServerToken(d *sql.DB, id int64) (string, error) {
@@ -704,7 +752,15 @@ func MarkServerOnline(d *sql.DB, id int64, ver, osName, arch, ip string, cores [
 		public_host=CASE WHEN TRIM(COALESCE(public_host,''))='' AND ?!='' THEN ? ELSE public_host END
 		WHERE id=?`,
 		now(), ver, osName, arch, ip, joinCores(cores), fill, fill, id)
-	return err
+	if err != nil {
+		return err
+	}
+	// The connect IP may have changed since the last hello; re-run the
+	// offline GeoIP lookup and cache the result in region_auto.
+	if srv, err := GetServer(d, id); err == nil && srv != nil {
+		_ = RefreshServerRegionAuto(d, srv)
+	}
+	return nil
 }
 
 func shareFillIP(ip string) string {
@@ -1636,6 +1692,75 @@ func TrafficByInbound(d *sql.DB, from, to string, userID int64) ([]NamedTraffic,
 	}
 	defer rows.Close()
 	return scanNamedTraffic(rows)
+}
+
+// TrafficDailyByServer returns per-day traffic points grouped by server
+// (through its inbounds) for days in [from, to]. Days without traffic are
+// absent; callers fill them with FillTrafficDays.
+func TrafficDailyByServer(d *sql.DB, from, to string) (map[int64][]TrafficPoint, error) {
+	rows, err := d.Query(`SELECT i.server_id, t.day, COALESCE(SUM(t.up),0), COALESCE(SUM(t.down),0)
+		FROM traffic_daily t JOIN inbounds i ON i.id=t.inbound_id
+		WHERE t.day>=? AND t.day<=?
+		GROUP BY i.server_id, t.day ORDER BY t.day`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]TrafficPoint{}
+	for rows.Next() {
+		var id int64
+		var p TrafficPoint
+		if err := rows.Scan(&id, &p.Day, &p.Up, &p.Down); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], p)
+	}
+	return out, rows.Err()
+}
+
+// TrafficDailyByInbound is TrafficDailyByServer grouped by inbound.
+func TrafficDailyByInbound(d *sql.DB, from, to string) (map[int64][]TrafficPoint, error) {
+	rows, err := d.Query(`SELECT inbound_id, day, COALESCE(SUM(up),0), COALESCE(SUM(down),0)
+		FROM traffic_daily
+		WHERE day>=? AND day<=?
+		GROUP BY inbound_id, day ORDER BY day`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]TrafficPoint{}
+	for rows.Next() {
+		var id int64
+		var p TrafficPoint
+		if err := rows.Scan(&id, &p.Day, &p.Up, &p.Down); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], p)
+	}
+	return out, rows.Err()
+}
+
+// UserLastActiveDays maps each user to the newest traffic_daily day
+// (YYYY-MM-DD) on which they had any recorded traffic row. Users with no
+// traffic rows are absent from the map.
+func UserLastActiveDays(d *sql.DB) (map[int64]string, error) {
+	rows, err := d.Query(`SELECT user_id, MAX(day) FROM traffic_daily GROUP BY user_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var day sql.NullString
+		if err := rows.Scan(&id, &day); err != nil {
+			return nil, err
+		}
+		if day.Valid && day.String != "" {
+			out[id] = day.String
+		}
+	}
+	return out, rows.Err()
 }
 
 func scanNamedTraffic(rows *sql.Rows) ([]NamedTraffic, error) {

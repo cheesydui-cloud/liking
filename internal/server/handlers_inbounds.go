@@ -108,6 +108,8 @@ func (s *Server) handleListInbounds(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	totals, _ := db.InboundTrafficTotals(s.DB)
+	from7, to7 := dayRangeDB(s.DB, 7)
+	daily7, _ := db.TrafficDailyByInbound(s.DB, from7, to7)
 	out := make([]map[string]any, 0, len(list))
 	for _, in := range list {
 		m := inboundJSON(in)
@@ -115,6 +117,7 @@ func (s *Server) handleListInbounds(w http.ResponseWriter, r *http.Request) {
 			m["used_up"] = t.Up
 			m["used_down"] = t.Down
 		}
+		m["daily7"] = db.FillTrafficDays(from7, to7, daily7[in.ID])
 		if s.Hub != nil {
 			pu, pd, pok := s.Hub.PortLive(in.ServerID, in.Port)
 			uu, ud, uok := s.Hub.InboundUserLive(in.ID)

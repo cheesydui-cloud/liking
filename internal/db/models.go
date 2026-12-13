@@ -35,6 +35,9 @@ type User struct {
 	SiteFilterMode     string   `json:"site_filter_mode"`
 	AllowIPs           []string `json:"allow_ips"`
 	Transit            bool     `json:"transit,omitempty"`
+	// LastActiveDay is the newest traffic_daily day (YYYY-MM-DD) for this
+	// user. It is only filled by the admin user list; nil marshals as null.
+	LastActiveDay *string `json:"last_active_day"`
 }
 
 type Server struct {
@@ -87,6 +90,22 @@ type Server struct {
 	HasClock        bool   `json:"has_clock,omitempty"`
 	ClockSkewMS     int64  `json:"clock_skew_ms,omitempty"`
 	NTPSynced       bool   `json:"ntp_synced,omitempty"`
+	// RegionAuto is the country code detected offline from the instance's
+	// public IP and cached in the DB. RegionManual is the admin override;
+	// auto-detection never touches it. RegionEffective is what the UI
+	// should show: manual when set, otherwise auto. All are ISO 3166-1
+	// alpha-2 codes; empty means unknown / automatic.
+	RegionAuto      string `json:"region_auto"`
+	RegionManual    string `json:"region_manual"`
+	RegionEffective string `json:"region_effective"`
+	// CPU fields come from the agent's stats frames. HasCPU is false for
+	// old agents that never report them; the values are then absent, not
+	// faked as zero load.
+	HasCPU     bool           `json:"has_cpu,omitempty"`
+	CPUPercent float64        `json:"cpu_percent,omitempty"`
+	CPUCores   int            `json:"cpu_cores,omitempty"`
+	UptimeSec  int64          `json:"uptime_sec,omitempty"`
+	Daily7     []TrafficPoint `json:"daily7,omitempty"`
 }
 
 type Certificate struct {

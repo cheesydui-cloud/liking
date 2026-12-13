@@ -119,6 +119,10 @@ type agentConn struct {
 	hasTCP       bool
 	congestion   string
 	qdisc        string
+	hasCPU       bool
+	cpuPercent   float64
+	cpuCores     int
+	uptimeSec    int64
 }
 
 func (a *agentConn) nextID() string {
@@ -483,6 +487,10 @@ func (h *Hub) Health(id int64) (wsproto.Stats, bool) {
 		HasTCP:       ac.hasTCP,
 		Congestion:   ac.congestion,
 		Qdisc:        ac.qdisc,
+		HasCPU:       ac.hasCPU,
+		CPUPercent:   ac.cpuPercent,
+		CPUCores:     ac.cpuCores,
+		UptimeSec:    ac.uptimeSec,
 	}, true
 }
 
@@ -585,6 +593,15 @@ func (h *Hub) noteLive(ac *agentConn, st wsproto.Stats) {
 		ac.hasTCP = true
 		ac.congestion = st.Congestion
 		ac.qdisc = st.Qdisc
+	}
+	// An agent that reports any CPU field is a CPU-reporting agent; old
+	// agents send none of them and hasCPU stays false, so the panel can
+	// hide the CPU row instead of showing a fabricated 0%.
+	if st.HasCPU || st.CPUCores > 0 || st.UptimeSec > 0 {
+		ac.hasCPU = true
+		ac.cpuPercent = st.CPUPercent
+		ac.cpuCores = st.CPUCores
+		ac.uptimeSec = st.UptimeSec
 	}
 	if st.HasNet {
 		ac.upBps = st.NetUp

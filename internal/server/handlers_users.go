@@ -174,8 +174,12 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	lastActive, _ := db.UserLastActiveDays(s.DB)
 	out := make([]any, 0, len(list))
 	for _, u := range list {
+		if day, ok := lastActive[u.ID]; ok {
+			u.LastActiveDay = &day
+		}
 		if up, down, ok := s.Hub.UserLive(u.ID); ok {
 			u.NetUpBps = up
 			u.NetDownBps = down

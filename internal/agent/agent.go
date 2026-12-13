@@ -50,6 +50,8 @@ type Agent struct {
 	clockKnown  bool
 	clockSkewMS int64
 	clockNTP    bool
+
+	cpu cpuSampler
 }
 
 func Run(ctx context.Context, cfg Config) error {
@@ -253,6 +255,8 @@ func (a *Agent) session(ctx context.Context) error {
 			memAvail, memTotal := snapshotMem()
 			skewMS, hasClock, ntpOn := a.clockSample()
 			cc, qdisc, hasTCP := sampleTCP()
+			cpuPct, hasCPU := a.cpu.sample()
+			uptimeSec, _ := snapshotUptimeSec()
 			st, _ := json.Marshal(wsproto.Stats{
 				Samples:      samples,
 				NetUp:        up,
@@ -276,6 +280,10 @@ func (a *Agent) session(ctx context.Context) error {
 				HasTCP:       hasTCP,
 				Congestion:   cc,
 				Qdisc:        qdisc,
+				HasCPU:       hasCPU,
+				CPUPercent:   cpuPct,
+				CPUCores:     snapshotCPUCores(),
+				UptimeSec:    uptimeSec,
 			})
 			if err := a.writeEnv(ctx, ws, wsproto.Envelope{Type: wsproto.TypeStats, Payload: st}); err != nil {
 				finishStats(false)

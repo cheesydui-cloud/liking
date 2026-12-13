@@ -171,6 +171,15 @@ type Stats struct {
 	HasTCP     bool   `json:"has_tcp,omitempty"`
 	Congestion string `json:"congestion,omitempty"`
 	Qdisc      string `json:"qdisc,omitempty"`
+	// CPU fields are host load, display-only like the disk/mem fields.
+	// HasCPU marks that this agent measures CPU at all: old agents omit
+	// every CPU field, and the panel must show "not reported" rather than
+	// a fake 0%. CPUPercent is total busy percent since the previous
+	// stats tick (the first tick after start has no delta and omits it).
+	HasCPU     bool    `json:"has_cpu,omitempty"`
+	CPUPercent float64 `json:"cpu_percent,omitempty"`
+	CPUCores   int     `json:"cpu_cores,omitempty"`
+	UptimeSec  int64   `json:"uptime_sec,omitempty"`
 }
 
 // PortRate is one listen port's realtime speed. It is display-only:
