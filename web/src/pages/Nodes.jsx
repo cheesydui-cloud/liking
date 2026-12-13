@@ -15,7 +15,9 @@ import { startPoll } from '../lib/poll'
 import { createOpLock } from '../lib/opLock'
 import { asArray, isAbort } from '../lib/safe'
 import { DEST_PRESETS, destHostOf, destLabel, formatDest, serverIsOnline, sortDests } from '../lib/dest'
-import { Badge, Empty, Field, FilterTabs, Icon, LineStatus, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, StatusWord, fmtBps, fmtBytes, fmtDateShort } from '../components/ui'
+import { Badge, Empty, Field, FilterTabs, Icon, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, fmtBps, fmtBytes, fmtDateShort } from '../components/ui'
+import Flag, { regionOf } from '../components/Flag'
+import { Bars7, Ring, daily7Of } from '../lib/cardBits'
 
 function DestPicker({ value, onChange, server }) {
   const toast = useToast()
@@ -323,31 +325,25 @@ function protoTone(profile) {
   const hit = PROTO_TONES.find(([re]) => re.test(String(profile || '')))
   return hit ? hit[1] : 'proto-socks'
 }
-function statusDot(st) {
-  if (st === '正常') return ['is-ok', '在线']
-  if (st === '离线') return ['is-bad', '离线']
-  if (st === '故障') return ['is-bad', '故障']
-  if (st === '流量已满') return ['is-warn', '流量已满']
-  return ['is-mute', st]
+function splitBps(v) {
+  const parts = String(fmtBps(v)).split(' ')
+  return { num: parts[0], unit: parts.slice(1).join(' ') }
+}
+function rateBarPct(v) {
+  const mbps = (Number(v) || 0) / (1024 * 1024)
+  return Math.max(0, Math.min(100, Math.round(mbps / 7)))
+}
+function nodeCardStatus(st) {
+  if (st === '正常') return { dot: 'is-ok is-live', word: 'is-ok', text: '在线' }
+  if (st === '离线') return { dot: 'is-bad', word: 'is-bad', text: '离线' }
+  if (st === '故障') return { dot: 'is-bad', word: 'is-bad', text: '故障' }
+  if (st === '流量已满') return { dot: 'is-warn', word: 'is-warn', text: '流量已满' }
+  if (st === '未安装') return { dot: 'is-warn', word: 'is-warn', text: '未安装' }
+  return { dot: 'is-mute', word: 'is-mute', text: st }
 }
 
 function coreId(core) {
   return String(core || 'xray').toLowerCase().replace(/sing-box/g, 'singbox')
-}
-
-function nodeTone(st) {
-  if (st === '正常') return 'is-live'
-  if (st === '故障' || st === '流量已满') return 'is-fault'
-  return 'is-off'
-}
-
-function Metric({ label, value, plain, stack }) {
-  return (
-    <div className="metric">
-      <span className="metric-k">{label}</span>
-      <span className={`metric-v${plain ? ' is-plain' : ''}${stack ? ' is-stack' : ''}`}>{value}</span>
-    </div>
-  )
 }
 
 function formFromInbound(inb) {
@@ -789,16 +785,28 @@ export default function Nodes() {
           else offline += 1
         }
         return (
-          <div className="node-stats">
-            <div className="node-stat"><div className="node-stat-k">节点总数</div><div className="node-stat-v">{panel.length}</div>{disabled ? <div className="node-stat-s">含停用 {disabled} 个</div> : null}</div>
-            <div className="node-stat"><div className="node-stat-k">在线</div><div className="node-stat-v is-ok">{online}</div></div>
-            <div className="node-stat"><div className="node-stat-k">离线</div><div className="node-stat-v is-bad">{offline}</div></div>
+          <div className="lk-stats">
+            <div className="lk-stat">
+              <div className="lk-stat-top"><span className="lk-stat-k">节点总数</span><span className="lk-stat-ico is-ink"><Icon name="nodes" size={19} /></span></div>
+              <div className="lk-stat-v">{panel.length}</div>
+              <div className="lk-stat-s">分布在 {servers.length} 台实例上{disabled ? ` · 含停用 ${disabled} 个` : ''}</div>
+            </div>
+            <div className="lk-stat">
+              <div className="lk-stat-top"><span className="lk-stat-k">在线</span><span className="lk-stat-ico is-ok"><Icon name="chart" size={19} /></span></div>
+              <div className="lk-stat-v is-ok">{online}</div>
+              <div className="lk-stat-s">在线率 {panel.length ? Math.round(online * 100 / panel.length) : 0}%</div>
+            </div>
+            <div className="lk-stat">
+              <div className="lk-stat-top"><span className="lk-stat-k">离线</span><span className="lk-stat-ico is-bad"><Icon name="warning" size={19} /></span></div>
+              <div className="lk-stat-v is-bad">{offline}</div>
+              <div className="lk-stat-s">{offline ? '需跟进处理' : '全部在线'}</div>
+            </div>
           </div>
         )
       })()}
 
       {servers.length > 0 && (
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
+        <div className="lk-toolbar flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="搜索节点 / 协议 / 端口" />
           <FilterTabs
             value={statusFilter}
@@ -813,7 +821,7 @@ export default function Nodes() {
               {filteredServer.name} · 全部实例
             </button>
           ) : (
-            <div className="text-[12px] text-ink-mut font-mono sm:ml-auto whitespace-nowrap">
+            <div className="lk-tool-note text-[12px] text-ink-mut font-mono sm:ml-auto whitespace-nowrap">
               {panel.length} 个节点
             </div>
           )}
@@ -856,9 +864,15 @@ export default function Nodes() {
             return (
             <section key={s.id} className="node-group-card">
               <div className="node-group-head">
-                <span className="node-group-ico"><Icon name="servers" size={20} /></span>
+                {(() => { const rg = regionOf(s); return (
+                  <Flag flat code={rg.code} source={rg.source} title={`${s.name} · 跟随实例地区（${rg.source === 'manual' ? '手动设置' : 'IP 自动识别'}）`} />
+                ) })()}
                 <span className="node-group-name truncate">{s.name}</span>
                 <span className="node-pill is-gray">节点 {all.length}</span>
+                <span className="lk-group-rate">
+                  <Ring pct={rate} size={38} tone={rate >= 80 ? 'ok' : rate >= 50 ? 'warn' : 'bad'} />
+                  <span className="lk-group-rate-lab">在线率</span>
+                </span>
                 <span className={`node-pill ${rate >= 80 ? 'is-green' : rate >= 50 ? 'is-amber' : 'is-red'}`}>在线率 {rate}%</span>
                 {userForwards ? <span className="node-pill is-gray">用户中转 {userForwards}</span> : null}
                 <button type="button" className="node-group-toggle" aria-label={closed ? '展开分组' : '收起分组'}
@@ -868,12 +882,9 @@ export default function Nodes() {
               </div>
               {!closed && (
               <>
-              <div className="node-table-head">
-                <div>节点名称</div><div>状态</div><div className="r-num">上行</div><div className="r-num">下行</div><div className="r-num">延迟</div><div></div>
-              </div>
               <SortableGrid
                   items={nodes}
-                  className="node-table"
+                  className="lk-grid lk-group-grid"
                   onPreview={(next) => {
                     order.hold()
                     setList(prev => putList('inbounds', spliceById(prev, next), cacheGen()))
@@ -881,42 +892,22 @@ export default function Nodes() {
                   onCommit={(next) => order.commit(next)}
                   renderItem={(inb, drag) => {
                     const st = nodeStatus(inb, s, { byID })
-                    const [dotCls, dotText] = statusDot(st)
+                    const cs = nodeCardStatus(st)
                     const chain = inb.line_kind === 'chain' || !!inb.exit_uri
                     const used = (inb.used_up || 0) + (inb.used_down || 0)
                     const exitSrv = inb.profile === 'wireguard' ? servers.find(x => Number(x.id) === wgExitServerID(inb)) : null
-                    const subs = [`端口 ${inb.port}`, `全站 ${fmtBytes(used)}`]
-                    if (inb.reject_cn) subs.push('拒绝中国 IP')
-                    if (inb.profile === 'wireguard') subs.push(exitSrv ? `家宽 ${exitSrv.name}` : '还没选家宽')
-                    if (chain) subs.push(`转到 ${landingText(inb, byID)}`)
+                    const extras = []
+                    if (inb.reject_cn) extras.push('拒绝中国 IP')
+                    if (inb.profile === 'wireguard') extras.push(exitSrv ? `家宽 ${exitSrv.name}` : '还没选家宽')
+                    if (chain) extras.push(`转到 ${landingText(inb, byID)}`)
                     const lat = latency[inb.id]
-                    return (
-                      <div key={inb.id} className={`node-row${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
-                        <div className="r-name">
-                          <DragHandle drag={drag} />
-                          <div className="min-w-0 flex-1">
-                            <div className="r-title">
-                              <span className="machine-name truncate">{inb.name}</span>
-                              <span className={`proto-pill ${protoTone(inb.profile)}`}>{protoShort(inb.profile)}</span>
-                              {chain ? <span className="line-tag">中转</span> : null}
-                            </div>
-                            <div className="r-sub">
-                              <span className="truncate" title={subs.join(' · ')}>{subs.join(' · ')}</span>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="r-cell"><span className={`status-dot ${dotCls}`} /><span className="status-text">{dotText}</span></div>
-                        <div className="r-cell r-num speed-up">{s.online ? `↑ ${fmtBps(inb.net_up_bps)}` : '—'}</div>
-                        <div className="r-cell r-num speed-down">{s.online ? `↓ ${fmtBps(inb.net_down_bps)}` : '—'}</div>
-                        <div className="r-cell r-num">
-                          {lat === undefined ? (
-                            <button type="button" className="lat-probe" onClick={() => probeListen(inb)}>测延迟</button>
-                          ) : lat < 0 ? <span className="lat is-bad">超时</span>
-                          : <span className={`lat ${lat < 100 ? 'is-ok' : lat < 250 ? 'is-warn' : 'is-bad'}`}>{lat} ms</span>}
-                        </div>
-                        <div className="r-cell r-acts">
-                          <button type="button" className="row-act" onClick={() => copyShare(inb)}>复制</button>
-                          <MoreMenu iconOnly items={[
+                    const daily = daily7Of(inb)
+                    const showRates = !!s.online && st !== '停用'
+                    const up = splitBps(inb.net_up_bps)
+                    const down = splitBps(inb.net_down_bps)
+                    const latTone = lat == null || lat === undefined ? 'is-mut' : lat < 0 ? 'is-bad' : lat < 100 ? 'is-ok' : lat < 250 ? 'is-warn' : 'is-bad'
+                    const latPos = lat == null || lat === undefined ? 3 : lat < 0 ? 97 : Math.max(3, Math.min(97, Math.round(lat / 300 * 100)))
+                    const moreItems = [
                             { label: '编辑', onSelect: () => startEdit(inb) },
                             { label: '复制', onSelect: () => copyShare(inb) },
                             { label: '参数', onSelect: () => setParamInb(inb) },
@@ -926,7 +917,77 @@ export default function Nodes() {
                             { label: inb.enabled ? '停用' : '启用', onSelect: () => toggle(inb) },
                             { sep: true },
                             { label: '删除', danger: true, onSelect: () => delLine(inb.id) },
-                          ]} />
+                          ]
+                    return (
+                      <div key={inb.id} className={`lk-ecard${st === '正常' ? '' : ' is-off'}${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
+                        <div className="lk-c-head">
+                          <DragHandle drag={drag} />
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div className="lk-c-name" title={inb.name}>{inb.name}</div>
+                            <div className="lk-c-sub" title={[`端口 ${inb.port}`, `全站 ${fmtBytes(used)}`, ...extras].join(' · ')}>
+                              端口 {inb.port} · 全站 {fmtBytes(used)}{extras.length ? ` · ${extras.join(' · ')}` : ''}
+                              <button type="button" className="lk-mini-copy" title="复制节点链接" aria-label="复制节点链接" onClick={() => copyShare(inb)}>
+                                <Icon name="copy" size={11} />
+                              </button>
+                            </div>
+                          </div>
+                          <span className="lk-sp">
+                            <span className={`proto-pill ${protoTone(inb.profile)}`}>{protoShort(inb.profile)}</span>
+                            {chain ? <span className="lk-pill is-orange">中转</span> : null}
+                          </span>
+                        </div>
+                        <div className="lk-c-body">
+                          <div className="lk-c-row">
+                            <span className={`lk-dot ${cs.dot}`} /><span className={`lk-status-word ${cs.word}`}>{cs.text}</span>
+                            {st === '停用' ? <span className="lk-v is-mut" style={{ fontSize: 12.5 }}>手动停用，不计离线</span> : null}
+                          </div>
+                          <div className="lk-mini-stats">
+                            <div className="lk-ms">
+                              <div className="lk-ms-k">上行</div>
+                              {showRates ? <div className="lk-ms-v">{up.num} <small>{up.unit}</small></div> : <div className="lk-ms-v is-mut">—</div>}
+                              <span className="lk-db"><i className="is-up" style={{ width: `${showRates ? rateBarPct(inb.net_up_bps) : 0}%` }} /></span>
+                            </div>
+                            <div className="lk-ms">
+                              <div className="lk-ms-k">下行</div>
+                              {showRates ? <div className="lk-ms-v">{down.num} <small>{down.unit}</small></div> : <div className="lk-ms-v is-mut">—</div>}
+                              <span className="lk-db"><i className="is-dn" style={{ width: `${showRates ? rateBarPct(inb.net_down_bps) : 0}%` }} /></span>
+                            </div>
+                            <div className="lk-ms">
+                              <div className="lk-ms-k">延迟</div>
+                              {lat === undefined ? <div className="lk-ms-v is-mut">未测</div>
+                                : lat < 0 ? <div className="lk-ms-v is-bad">超时</div>
+                                : <div className={`lk-ms-v ${latTone}`}>{lat} <small>ms</small></div>}
+                              <div className="lk-gauge"><b className={latTone} style={{ left: `${latPos}%` }} /></div>
+                            </div>
+                          </div>
+                          {daily ? (
+                            <div className="lk-today-row">
+                              <Bars7 values={daily.values} small />
+                              <span>今日 <b>{fmtBytes(daily.today)}</b></span>
+                              {daily.trendPct != null ? (
+                                <span className={`lk-trend ${daily.trendPct >= 0 ? 'is-up' : 'is-dn'}`}>{daily.trendPct >= 0 ? '↑' : '↓'} {Math.abs(daily.trendPct)}%</span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                        <div className="lk-c-foot">
+                          {lat === undefined && inb.enabled !== false ? (
+                            <>
+                              <button type="button" className="lk-foot-btn" onClick={() => probeListen(inb)}>
+                                <Icon name="wifi" size={15} />测延迟
+                              </button>
+                              <span className="lk-foot-sep" />
+                            </>
+                          ) : null}
+                          <button type="button" className="lk-foot-btn" onClick={() => copyShare(inb)}>
+                            <Icon name="copy" size={15} />复制
+                          </button>
+                          <span className="lk-foot-sep" />
+                          <button type="button" className="lk-foot-btn" onClick={() => startEdit(inb)}>
+                            <Icon name="pencil" size={15} />编辑
+                          </button>
+                          <span className="lk-foot-sep" />
+                          <MoreMenu label="更多" items={moreItems} />
                         </div>
                       </div>
                     )

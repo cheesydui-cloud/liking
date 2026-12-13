@@ -10,7 +10,9 @@ import { asArray, isAbort } from '../lib/safe'
 import { copyText } from '../lib/copy'
 import { isPanelNode, serverStatus } from '../lib/status'
 import { useToast, useDialog } from '../components/Layout'
-import { Badge, Empty, Field, FilterTabs, Icon, LineStatus, Meter, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, fmtAgo, fmtBps, fmtBytes, machineTone } from '../components/ui'
+import { Badge, Empty, Field, FilterTabs, Icon, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, fmtAgo, fmtBps, fmtBytes } from '../components/ui'
+import Flag, { REGIONS, regionName, regionOf } from '../components/Flag'
+import { Bars7, Ring, coresText, daily7Of, fmtUptime, ringTone } from '../lib/cardBits'
 import { CORE_OPTIONS, coreLabel, fmtExpires, fmtResetDay, isExpired, parseCores, ymd, ymdToUnix } from '../lib/display'
 import { DEFAULT_PORT_MAX, DEFAULT_PORT_MIN, formatPortRange, parsePort } from '../lib/ports'
 import { cnAgentInstallCommand } from '../lib/installCmd'
@@ -38,51 +40,46 @@ function bbrOn(s) {
   return !!(s && s.online && s.has_tcp && s.congestion === 'bbr' && s.qdisc === 'fq')
 }
 
-function Metric({ label, value, tone }) {
+function ServerHw({ s }) {
+  const cpuPct = s.cpu_percent != null && s.cpu_percent !== '' ? Number(s.cpu_percent) : null
+  const memTotal = Number(s.mem_total) || 0
+  const memUsed = memTotal > 0 ? Math.max(0, memTotal - (Number(s.mem_avail) || 0)) : 0
+  const memPct = memTotal > 0 ? Math.round(memUsed * 100 / memTotal) : null
+  const load = s.load_milli ? (Number(s.load_milli) / 1000).toFixed(2) : null
+  const uptime = fmtUptime(s.uptime_sec)
+  const daily = daily7Of(s)
+  if (!s.online || (cpuPct == null && memPct == null && !load && !uptime && !daily)) return null
   return (
-    <div className={`metric${tone ? ` is-${tone}` : ''}`}>
-      <span className="metric-k">{label}</span>
-      <span className="metric-v">{value}</span>
-    </div>
-  )
-}
-
-function ServerDates({ s }) {
-  const expired = isExpired(s.expires_at)
-  return (
-    <div className="machine-dates">
-      <div>
-        <span className="machine-date-k">到期</span>
-        <span className={`machine-date-v${expired ? ' is-expired' : ''}`}>{fmtExpires(s.expires_at)}</span>
-      </div>
-      <div>
-        <span className="machine-date-k">流量重置</span>
-        <span className="machine-date-v">{fmtResetDay(s.traffic_reset_day)}</span>
-      </div>
-    </div>
-  )
-}
-
-function ServerMeta({ s, onRemoveWG }) {
-  const cores = parseCores(s.cores)
-  return (
-    <div className="machine-meta">
-      {s.agent_ver ? <span className="machine-meta-item">Agent {s.agent_ver}</span> : null}
-      <span className="machine-meta-item">心跳 {fmtAgo(s.last_seen)}</span>
-      {s.has_clock ? (
-        <span className={`machine-meta-item${clockDrifted(s.clock_skew_ms) ? ' is-warn' : ''}`}>
-          {clockDrifted(s.clock_skew_ms) ? `时钟${clockOff(s.clock_skew_ms)}` : '时间已对齐'}
+    <div className="lk-hw">
+      <div className="lk-hw-top">
+        {cpuPct != null && Number.isFinite(cpuPct) ? (
+          <span className="lk-hw-item">
+            <Ring pct={cpuPct} tone={ringTone(cpuPct)} />
+            <span className="lk-hw-lab"><span className="lk-hw-k">CPU</span><span className="lk-hw-v">{coresText(s.cpu_cores) || '—'}</span></span>
+          </span>
+        ) : null}
+        {cpuPct != null && memPct != null ? <span className="lk-hw-sep" /> : null}
+        {memPct != null ? (
+          <span className="lk-hw-item">
+            <Ring pct={memPct} tone={ringTone(memPct)} />
+            <span className="lk-hw-lab"><span className="lk-hw-k">内存</span><span className="lk-hw-v">{fmtBytes(memUsed)} / {fmtBytes(memTotal)}</span></span>
+          </span>
+        ) : null}
+        <span className="lk-hw-right">
+          {uptime ? <div className="a">{uptime}</div> : load ? <div className="a">负载 {load}</div> : null}
+          <div className="b">{uptime && load ? `负载 ${load} · ` : ''}同步于 {fmtAgo(s.last_seen)}</div>
         </span>
+      </div>
+      {daily ? (
+        <div className="lk-hw-bars">
+          <span className="lk-bars7-lab">近 7 日流量</span>
+          <Bars7 values={daily.values} />
+          {daily.trendPct != null ? (
+            <span className={`lk-trend ${daily.trendPct >= 0 ? 'is-up' : 'is-dn'}`}>{daily.trendPct >= 0 ? '↑' : '↓'} {Math.abs(daily.trendPct)}% 环比</span>
+          ) : null}
+          <span className="lk-reltime" style={{ marginLeft: 'auto' }}>今日 {fmtBytes(daily.today)}</span>
+        </div>
       ) : null}
-      {s.online && s.has_tcp && s.congestion === 'bbr' ? <span className="machine-meta-item">BBR</span> : null}
-      {s.disable_ipv6 ? <span className="machine-meta-item">IPv6 关</span> : null}
-      {cores.map(c => (
-        c === 'wireguard' && onRemoveWG ? (
-          <button key={c} type="button" className="core-tag is-wireguard" title="卸载 WireGuard" onClick={() => onRemoveWG(s)}>WireGuard</button>
-        ) : (
-          <span key={c} className={`core-tag is-${c}`}>{coreLabel(c)}</span>
-        )
-      ))}
     </div>
   )
 }
@@ -150,7 +147,7 @@ export default function Servers() {
   const [newResetDay, setNewResetDay] = useState('0')
   const [newDisableIpv6, setNewDisableIpv6] = useState(false)
   const [editSrv, setEditSrv] = useState(null)
-  const [edit, setEdit] = useState({ name: '', host: '', min: '', max: '', gb: '', expires: '', resetDay: '0', disableIpv6: false })
+  const [edit, setEdit] = useState({ name: '', host: '', min: '', max: '', gb: '', expires: '', resetDay: '0', disableIpv6: false, region: '' })
   const [coreSrv, setCoreSrv] = useState(null)
   const [pkgKind, setPkgKind] = useState('')
   const [corePick, setCorePick] = useState('xray')
@@ -295,6 +292,7 @@ export default function Servers() {
       expires: ymd(s.expires_at),
       resetDay: String(s.traffic_reset_day || 0),
       disableIpv6: !!s.disable_ipv6,
+      region: String(s.region_manual || '').toUpperCase(),
     })
   }
 
@@ -323,6 +321,7 @@ export default function Servers() {
         expires_at: ymdToUnix(edit.expires),
         traffic_reset_day: reset,
         disable_ipv6: !!edit.disableIpv6,
+        region_manual: String(edit.region || '').toUpperCase(),
         ...range,
       })
       setEditSrv(null)
@@ -830,14 +829,33 @@ export default function Servers() {
       />
       {pollErr ? <div className="alert-row is-warn mb-4">{pollErr}</div> : null}
       {list.length > 0 && (
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
+        <div className="lk-stats">
+          <div className="lk-stat">
+            <div className="lk-stat-top"><span className="lk-stat-k">实例总数</span><span className="lk-stat-ico is-ink"><Icon name="servers" size={19} /></span></div>
+            <div className="lk-stat-v">{list.length}</div>
+            <div className="lk-stat-s">{list.filter(x => serverStatus(x) === '未安装').length ? `含未安装 ${list.filter(x => serverStatus(x) === '未安装').length} 台` : '全部已安装 Agent'}</div>
+          </div>
+          <div className="lk-stat">
+            <div className="lk-stat-top"><span className="lk-stat-k">在线</span><span className="lk-stat-ico is-ok"><Icon name="chart" size={19} /></span></div>
+            <div className="lk-stat-v is-ok">{online}</div>
+            <div className="lk-stat-s">在线率 {list.length ? Math.round(online * 100 / list.length) : 0}%</div>
+          </div>
+          <div className="lk-stat">
+            <div className="lk-stat-top"><span className="lk-stat-k">离线</span><span className="lk-stat-ico is-bad"><Icon name="warning" size={19} /></span></div>
+            <div className="lk-stat-v is-bad">{list.length - online}</div>
+            <div className="lk-stat-s">{list.length - online ? '需跟进处理' : '全部在线'}</div>
+          </div>
+        </div>
+      )}
+      {list.length > 0 && (
+        <div className="lk-toolbar flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="搜索实例 / 地址" />
           <FilterTabs
             value={statusFilter}
             onChange={setStatusFilter}
             items={[['','全部',list.length],['online','在线',online],['offline','离线',list.length-online],['fresh','未安装',list.filter(x=>serverStatus(x)==='未安装').length],['upgrade','可升级',list.filter(x=>x.online&&x.needs_upgrade).length]]}
           />
-          <div className="text-[12px] text-ink-mut font-mono sm:ml-auto whitespace-nowrap">
+          <div className="lk-tool-note text-[12px] text-ink-mut font-mono sm:ml-auto whitespace-nowrap">
             {online} 在线 / {list.length - online} 离线
           </div>
         </div>
@@ -861,22 +879,9 @@ export default function Servers() {
           <Empty title="没有匹配的实例" hint="换个关键词或筛选。" />
         </div>
       ) : (
-        <div className="row-wrap is-scroll">
-        <div className="row-head row-srv">
-          <div>名称</div>
-          <div>状态</div>
-          <div className="r-num">上行</div>
-          <div className="r-num">下行</div>
-          <div className="r-num">负载</div>
-          <div>已用</div>
-          <div>Agent</div>
-          <div>到期</div>
-          <div className="r-num">节点</div>
-          <div></div>
-        </div>
         <SortableGrid
           items={visible}
-          className="machine-grid row-table row-srv"
+          className="lk-grid"
           onPreview={(next) => {
             order.hold()
             setList(prev => putList('servers', spliceById(prev, next), cacheGen()))
@@ -885,7 +890,6 @@ export default function Servers() {
           renderItem={(s, drag) => {
             const n = nodesOf(s.id).length
             const used = (s.used_up || 0) + (s.used_down || 0)
-            const loadAvg = s.online && s.load_milli ? (Number(s.load_milli) / 1000).toFixed(2) : (s.online ? '暂无数据' : '离线')
             const st = serverStatus(s)
             const fresh = st === '未安装'
             const expired = isExpired(s.expires_at)
@@ -893,6 +897,10 @@ export default function Servers() {
             const quotaPct = s.traffic_limit ? Math.min(100, Math.floor(used * 100 / Number(s.traffic_limit))) : 0
             const cardBusy = busyId === s.id || upgradeBusy || syncBusy
             const cores = parseCores(s.cores)
+            const region = regionOf(s)
+            const userCount = s.user_count != null ? Number(s.user_count) : (s.users != null ? Number(s.users) : null)
+            const dotCls = st === '在线' ? 'is-ok is-live' : st === '未安装' ? 'is-mute' : 'is-bad'
+            const wordCls = st === '在线' ? 'is-ok' : st === '未安装' ? 'is-mute' : 'is-bad'
             const band = (() => {
               if (fresh) {
                 return { tone: 'info', msg: '还没装 Agent。复制命令到机器上以 root 执行。', label: '复制安装命令', icon: 'copy', onClick: () => showInstall(s.id) }
@@ -917,51 +925,11 @@ export default function Servers() {
               }
               return null
             })()
-            return (
-              <div key={s.id} className={`row-item ${machineTone(s)}${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
-                <div className="r-name">
-                  <DragHandle drag={drag} />
-                  <div className="min-w-0 flex-1">
-                    <div className="r-title">
-                      <span className="machine-name truncate">{s.name}</span>
-                      {expired ? <Badge tone="danger">已到期</Badge> : expSoon ? <Badge tone="warn">即将到期</Badge> : null}
-                      {s.over_quota ? <Badge tone="danger">流量已满</Badge> : quotaPct >= 80 ? <Badge tone="warn">{quotaPct}%</Badge> : null}
-                    </div>
-                    <div className="r-sub">
-                      <span className="font-mono truncate">{s.public_host || '未填公开地址'}</span>
-                      <span className="r-mut">端口 {formatPortRange(s)}</span>
-                      <button type="button" className="icon-btn is-mini" onClick={() => saveHost(s)} aria-label="改公开地址" title="改公开地址">
-                        <Icon name="pencil" size={12} />
-                      </button>
-                      {cores.map(c => <span key={c} className={`core-tag is-${c}`}>{coreLabel(c)}</span>)}
-                    </div>
-                  </div>
-                </div>
-                <div className="r-cell"><LineStatus status={st} /></div>
-                <div className="r-cell r-num">{s.online ? fmtBps(s.net_up_bps) : '超时'}</div>
-                <div className="r-cell r-num">{s.online ? fmtBps(s.net_down_bps) : '超时'}</div>
-                <div className="r-cell r-num">{loadAvg}</div>
-                <div className="r-cell r-used">
-                  <Meter value={used} max={Number(s.traffic_limit) || 0} />
-                </div>
-                <div className="r-cell">
-                  <div className="r-tiny">{s.agent_ver || '未安装'}</div>
-                  <div className="r-tiny r-mut">{fmtAgo(s.last_seen)}</div>
-                </div>
-                <div className="r-cell">
-                  <div className={`r-tiny${expired ? ' r-bad' : ''}`}>{fmtExpires(s.expires_at)}</div>
-                  <div className="r-tiny r-mut">{fmtResetDay(s.traffic_reset_day)}</div>
-                </div>
-                <div className="r-cell r-num"><Link to={`/nodes?server=${s.id}`} className="r-link">{n}</Link></div>
-                <div className="r-cell r-acts">
-                  {s.online && !fresh ? (
-                    <button type="button" className="row-act" disabled={cardBusy} onClick={() => sync(s.id)}>同步</button>
-                  ) : null}
-                  <MoreMenu iconOnly items={[
+            const moreItems = [
                     { label: '安装命令', onSelect: () => showInstall(s.id) },
                     { label: '从 CF 同步', onSelect: () => openCF(s) },
                     { label: '改公开地址', onSelect: () => saveHost(s) },
-                    { label: '编辑', hint: '名称、端口区间、到期、流量、IPv6', onSelect: () => openEdit(s) },
+                    { label: '编辑', hint: '名称、端口区间、到期、流量、IPv6、地区', onSelect: () => openEdit(s) },
                     {
                       label: '放行端口',
                       hint: s.can_allow_port ? '放行这台机器自己的防火墙' : (s.online ? '需先升级 Agent' : '需在线'),
@@ -1005,23 +973,106 @@ export default function Servers() {
                     { sep: true },
                     { label: '一键卸载', danger: true, disabled: !s.online || cardBusy, hint: s.needs_reinstall ? '版本太旧，无法远程卸载' : '同机不删面板', onSelect: () => uninstallAgent(s) },
                     { label: '删除实例', danger: true, onSelect: () => del(s.id) },
-                  ]} />
+                  ]
+            return (
+              <div key={s.id} className={`lk-ecard${s.online ? '' : ' is-off'}${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
+                <div className="lk-c-head">
+                  <DragHandle drag={drag} />
+                  <Flag code={region.code} source={region.source} />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="lk-c-name" title={s.name}>{s.name}</div>
+                    <div className="lk-c-sub">
+                      {s.public_host || '未填公开地址'} · 端口 {formatPortRange(s)}
+                    </div>
+                    {(expired || expSoon || s.over_quota || quotaPct >= 80) ? (
+                      <div style={{ display: 'flex', gap: 5, marginTop: 5, flexWrap: 'wrap' }}>
+                        {expired ? <Badge tone="danger">已到期</Badge> : expSoon ? <Badge tone="warn">即将到期</Badge> : null}
+                        {s.over_quota ? <Badge tone="danger">流量已满</Badge> : quotaPct >= 80 ? <Badge tone="warn">{quotaPct}%</Badge> : null}
+                      </div>
+                    ) : null}
+                  </div>
+                  <span className="lk-sp">
+                    {fresh ? <span className="lk-pill is-info">未安装</span> : (
+                      <><span className={`lk-dot ${dotCls}`} /><span className={`lk-status-word ${wordCls}`}>{st}</span></>
+                    )}
+                  </span>
                 </div>
                 {band ? (
-                  <div className={`row-band is-${band.tone}`}>
-                    <span className="row-band-msg" title={band.msg}>{band.msg}</span>
+                  <div className={`lk-band is-${band.tone}`}>
+                    <Icon name={band.tone === 'info' ? 'spark' : 'warning'} size={15} />
+                    <span className="lk-band-msg" title={band.msg}>{band.msg}</span>
                     {band.label ? (
-                      <button type="button" className="btn-ghost h-7" style={{ padding: '0 10px', fontSize: 12 }} disabled={band.disabled} onClick={band.onClick}>
+                      <button type="button" disabled={band.disabled} onClick={band.onClick}>
                         {band.icon ? <Icon name={band.icon} size={13} /> : null}{band.label}
                       </button>
                     ) : null}
                   </div>
                 ) : null}
+                <div className="lk-c-body">
+                  {!fresh ? (
+                    <div className="lk-usage">
+                      <div className="lk-meter-line">
+                        <span>已用 <b>{fmtBytes(used)}</b>{s.traffic_limit ? <> / {fmtBytes(Number(s.traffic_limit))}</> : null}</span>
+                        <span>{s.traffic_limit ? `${quotaPct}%` : '不限'}</span>
+                      </div>
+                      <div className="lk-meter"><i className={quotaPct >= 90 ? 'is-bad' : quotaPct >= 70 ? 'is-warn' : ''} style={{ width: `${s.traffic_limit ? Math.max(quotaPct, used ? 3 : 0) : 8}%`, opacity: s.traffic_limit ? 1 : 0.35 }} /></div>
+                    </div>
+                  ) : null}
+                  <ServerHw s={s} />
+                  <div className="lk-c-row">
+                    <Icon name="nodes" size={16} />节点 / 用户
+                    <span className="lk-v">{n} 节点{userCount != null && Number.isFinite(userCount) ? ` · ${userCount} 人` : ''}</span>
+                  </div>
+                  <div className="lk-c-row">
+                    <Icon name="chart" size={16} />实时速率
+                    {s.online ? (
+                      <span className="lk-v">↑ {fmtBps(s.net_up_bps)} · ↓ {fmtBps(s.net_down_bps)}</span>
+                    ) : (
+                      <span className="lk-v is-mut">超时{s.last_seen ? <span className="lk-reltime">最后在线 {fmtAgo(s.last_seen)}</span> : null}</span>
+                    )}
+                  </div>
+                  {cores.length ? (
+                    <div className="lk-c-row">
+                      <Icon name="package" size={16} />核心
+                      <span className="lk-v">
+                        {cores.map(c => (
+                          c === 'wireguard' ? (
+                            <button key={c} type="button" className="lk-core-tag is-wireguard" title="卸载 WireGuard" onClick={() => removeWG(s)}>WireGuard</button>
+                          ) : (
+                            <span key={c} className={`lk-core-tag is-${c}`}>{coreLabel(c)}</span>
+                          )
+                        ))}
+                        {s.online && s.has_tcp && s.congestion === 'bbr' ? <span className="lk-core-tag">BBR</span> : null}
+                        {s.disable_ipv6 ? <span className="lk-core-tag">IPv6 关</span> : null}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="lk-c-row">
+                    <Icon name="clock" size={16} />Agent / 到期
+                    <span className="lk-v is-mut">{s.agent_ver || '未安装'} · {fmtExpires(s.expires_at)}{s.traffic_reset_day ? ` · ${fmtResetDay(s.traffic_reset_day)}清零` : ''}</span>
+                  </div>
+                </div>
+                <div className="lk-c-foot">
+                  {s.online && !fresh ? (
+                    <button type="button" className="lk-foot-btn" disabled={cardBusy} onClick={() => sync(s.id)}>
+                      <Icon name="refresh" size={15} />同步
+                    </button>
+                  ) : (
+                    <button type="button" className="lk-foot-btn" onClick={() => showInstall(s.id)}>
+                      <Icon name="copy" size={15} />安装命令
+                    </button>
+                  )}
+                  <span className="lk-foot-sep" />
+                  <button type="button" className="lk-foot-btn" onClick={() => openEdit(s)}>
+                    <Icon name="pencil" size={15} />编辑
+                  </button>
+                  <span className="lk-foot-sep" />
+                  <MoreMenu label="更多" items={moreItems} />
+                </div>
               </div>
             )
           }}
         />
-        </div>
       )}
 
       <Modal open={formOpen} title="添加实例" onClose={() => setFormOpen(false)} footer={
@@ -1075,6 +1126,19 @@ export default function Servers() {
           </Field>
           <Field label="公开地址">
             <input className="input-field" value={edit.host} onChange={e => setEdit({ ...edit, host: e.target.value })} placeholder="IP 或域名" />
+          </Field>
+          <Field label="地区" hint="卡片上的国旗按这里显示。手动选了就不再被 IP 自动识别覆盖；选回「自动识别」则跟随公网 IP 归属地。">
+            <select className="input-field" value={edit.region} onChange={e => setEdit({ ...edit, region: e.target.value })}>
+              <option value="">
+                自动识别{editSrv?.region_auto ? `（当前：${regionName(editSrv.region_auto)} ${String(editSrv.region_auto).toUpperCase()}）` : editSrv?.region_effective ? `（当前：${regionName(editSrv.region_effective)} ${String(editSrv.region_effective).toUpperCase()}）` : '（当前：未知）'}
+              </option>
+              {REGIONS.map(r => (
+                <option key={r.code} value={r.code}>{r.name} {r.code}</option>
+              ))}
+              {edit.region && !REGIONS.some(r => r.code === edit.region) ? (
+                <option value={edit.region}>{regionName(edit.region)} {edit.region}</option>
+              ) : null}
+            </select>
           </Field>
           <Field label="端口区间" hint="新节点不填端口时在此区间随机。手动填的端口不受限。">
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
