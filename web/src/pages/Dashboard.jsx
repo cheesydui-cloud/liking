@@ -66,10 +66,10 @@ export default function Dashboard() {
     .sort((x, y) => Number(y.fault) - Number(x.fault))
     .map(x => x.a)
   const steps = [
-    { n: 1, t: '添加实例', to: '/servers', done: (d.servers || 0) > 0 },
+    { n: 1, t: '添加实例', to: '/network?section=instances', done: (d.servers || 0) > 0 },
     { n: 2, t: '安装 Agent', hint: '复制命令，在机器上以 root 执行', done: (d.online || 0) > 0 },
     { n: 3, t: '等 Agent 在线', done: (d.online || 0) > 0 },
-    { n: 4, t: '增加节点', to: '/nodes', done: (d.inbounds || 0) > 0 },
+    { n: 4, t: '增加节点', to: '/network?section=nodes', done: (d.inbounds || 0) > 0 },
     { n: 5, t: '建套餐并勾节点', to: '/packages', done: (d.packages || 0) > 0 },
     { n: 6, t: '开用户，复制订阅', to: '/users', done: (d.members || 0) > 0 },
   ]
@@ -100,12 +100,76 @@ export default function Dashboard() {
     for (const a of alerts) { const c = alertCardParts(a); const k = c.reason || c.tone; if (!m.has(k)) m.set(k, { label: k, count: 0, fault: c.fault, to: c.to }); m.get(k).count++ }
     return [...m.values()].sort((a, b) => Number(b.fault) - Number(a.fault)).slice(0, 4)
   })()
+  // 值班台待办：优先读后端 d.todos（契约 {key, level, title, count, text, to, names?}）；
+  // 字段缺失（老后端）时回退现有 alert_items 分组逻辑，生成同形态条目，不报错。
+  const TODO_LEVELS = [
+    { level: 'p0', label: 'P0', pill: 'pill-danger' },
+    { level: 'p1', label: 'P1', pill: 'pill-warn' },
+    { level: 'p2', label: 'P2', pill: 'pill-mute' },
+  ]
+  const todoItems = (() => {
+    if (Array.isArray(d.todos)) {
+      return asArray(d.todos).filter(t => t && typeof t === 'object').map((t, i) => ({
+        key: t.key || `todo-${i}`,
+        level: TODO_LEVELS.some(l => l.level === t.level) ? t.level : 'p2',
+        title: t.title || '',
+        count: t.count,
+        text: t.text || t.title || '',
+        to: t.to || '/',
+        names: asArray(t.names).map(String),
+      }))
+    }
+    return todoGroups.map((g, i) => ({
+      key: `fb-${i}`,
+      level: g.fault ? 'p0' : 'p1',
+      title: g.label,
+      count: g.count,
+      text: `${g.label} ${g.count} 条`,
+      to: g.to,
+      names: [],
+    }))
+  })()
+  const todoByLevel = TODO_LEVELS
+    .map(l => ({ ...l, items: todoItems.filter(t => t.level === l.level) }))
+    .filter(g => g.items.length)
+  const showAllGood = !todoItems.length && !alerts.length
 
   return (
     <div className="dash-v2">
-      <PageHead title="总览" desc={`数据概览 · 更新于 ${hhmm}`}
-        actions={<Link to="/servers" className="btn-primary"><Icon name="plus" size={17} /> 新建实例</Link>} />
+      <PageHead title="总览 · 值班台" desc={`数据概览 · 更新于 ${hhmm}`}
+        actions={<Link to="/network?section=instances" className="btn-primary"><Icon name="plus" size={17} /> 新建实例</Link>} />
       {err ? <div className="alert-row is-fault mb-4">{err}</div> : null}
+      <div className="card dash-panel" style={{ marginBottom: 22 }}>
+        <div className="dash-panel-head">
+          <div className="dash-panel-title">待处理事项</div>
+          <span className="dash-panel-note">{todoItems.length ? `${todoItems.length} 项待处理` : '一切正常'}</span>
+        </div>
+        {todoItems.length ? (
+          <div className="todo-rows">
+            {todoByLevel.map(g => (
+              <div key={g.level}>
+                {g.items.map(t => (
+                  <Link key={t.key} to={t.to} className="todo-row"
+                    style={g.level === 'p0' ? { boxShadow: 'inset 4px 0 0 #DC2626', background: '#FEF2F2', paddingLeft: 14, borderRadius: 6 } : undefined}>
+                    <span className={`pill ${g.pill}`}>{g.label}{t.title ? ` · ${t.title}` : ''}</span>
+                    <span className="todo-text">{t.text}{t.names.length ? <span className="text-ink-mut">（{t.names.join('、')}）</span> : null}</span>
+                    {t.count != null && t.count !== '' ? <span className="health-num">{t.count}</span> : null}
+                    <span className="todo-chev">›</span>
+                  </Link>
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : showAllGood ? (
+          <div className="health-row" style={{ borderBottom: 0 }}>
+            <span className="pill pill-ok"><Icon name="check" size={13} /> 一切正常</span>
+            <span className="health-name">实例、节点与用户都在正常运行，暂无需要处理的事项。</span>
+            <span className="health-dot is-ok" />
+          </div>
+        ) : (
+          <div className="dash-empty">暂无待处理事项。</div>
+        )}
+      </div>
       <div className="kpi-grid">
         <Link to="/traffic" className="kpi-card">
           <div className="kpi-k"><Icon name="bars" size={17} /> 计费流量</div>
@@ -147,8 +211,8 @@ export default function Dashboard() {
         <div className="card dash-panel">
           <div className="dash-panel-head"><div className="dash-panel-title">系统健康</div><Icon name="refresh" size={18} className="text-ink-mut" /></div>
           <div className="health-rows">
-            <Link to="/nodes" className="health-row"><span className="health-dot is-ok" /><span className="health-name">节点总数</span><span className="health-num">{d.inbounds ?? 0}</span><span className="pill pill-ok">{d.inbounds ?? 0} 个</span></Link>
-            <Link to="/servers" className="health-row"><span className={`health-dot ${instPct === 100 ? 'is-ok' : instPct ? 'is-warn' : 'is-fault'}`} /><span className="health-name">实例在线</span><span className="health-num">{d.online ?? 0}/{d.servers ?? 0}</span><span className={`pill ${instPct === 100 ? 'pill-ok' : 'pill-warn'}`}>{instPct == null ? '暂无' : `${instPct}%`}</span></Link>
+            <Link to="/network?section=nodes" className="health-row"><span className="health-dot is-ok" /><span className="health-name">节点总数</span><span className="health-num">{d.inbounds ?? 0}</span><span className="pill pill-ok">{d.inbounds ?? 0} 个</span></Link>
+            <Link to="/network?section=instances" className="health-row"><span className={`health-dot ${instPct === 100 ? 'is-ok' : instPct ? 'is-warn' : 'is-fault'}`} /><span className="health-name">实例在线</span><span className="health-num">{d.online ?? 0}/{d.servers ?? 0}</span><span className={`pill ${instPct === 100 ? 'pill-ok' : 'pill-warn'}`}>{instPct == null ? '暂无' : `${instPct}%`}</span></Link>
             <Link to="/settings?tab=certs" className="health-row"><span className={`health-dot ${certDays == null ? 'is-mute' : certDays <= 30 ? 'is-warn' : 'is-ok'}`} /><span className="health-name">{certDays == null ? '证书' : `证书 ${certDays} 天后到期`}</span><span className="health-num" /><span className={`pill ${certDays == null ? 'pill-mute' : certDays <= 30 ? 'pill-warn' : 'pill-ok'}`}>{health === null ? '加载中' : certDays == null ? '暂无证书' : certDays <= 30 ? '即将到期' : '正常'}</span></Link>
             <Link to="/settings?tab=backup" className="health-row"><span className={`health-dot ${health?.backup ? 'is-ok' : 'is-mute'}`} /><span className="health-name">最近备份</span><span className="health-num">{health?.backup ? `${health.backup.servers ?? 0} 台` : ''}</span><span className={`pill ${health?.backup ? 'pill-ok' : 'pill-mute'}`}>{health === null ? '加载中' : health.backup ? '成功' : '未检测'}</span></Link>
             <Link to="/settings?tab=telegram" className="health-row"><span className={`health-dot ${health?.telegram ? 'is-ok' : 'is-mute'}`} /><span className="health-name">Telegram 通知</span><span className="health-num" /><span className={`pill ${health?.telegram ? 'pill-ok' : 'pill-mute'}`}>{health === null ? '加载中' : health.telegram ? '已启用' : '未启用'}</span></Link>
@@ -156,36 +220,21 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <div className="dash-cols">
-        <div className="card dash-panel">
-          <div className="dash-panel-head"><div className="dash-panel-title">待处理事项</div><span className="dash-panel-note">{alerts.length ? '需立即关注' : '一切正常'}</span></div>
-          <div className="todo-rows">
-            {todoGroups.length ? todoGroups.map((g, i) => (
-              <Link key={i} to={g.to} className="todo-row">
-                <span className={`pill ${g.fault ? 'pill-danger' : 'pill-warn'}`}>{g.label}</span>
-                <span className="todo-text">{g.label} {g.count} 条</span>
-                <span className="todo-chev">›</span>
-                <span className={`pill ${g.fault ? 'pill-danger-soft' : 'pill-warn-soft'}`}>{g.fault ? '紧急' : '提醒'}</span>
+      <div className="card dash-panel" style={{ marginBottom: 22 }}>
+        <div className="dash-panel-head"><div className="dash-panel-title">最近告警</div>{alerts.length > 5 ? <button type="button" className="dash-panel-link" onClick={() => setShowAllAlerts(v => !v)}>{showAllAlerts ? '收起' : '查看全部'}</button> : null}</div>
+        <div className="recent-rows">
+          {visibleAlerts.length ? visibleAlerts.map((a, k) => {
+            const card = alertCardParts(a)
+            return (
+              <Link key={`${card.to}-${card.text}-${k}`} to={card.to} className={`recent-row ${card.fault ? 'is-fault' : 'is-warn'}`} title={card.text}>
+                <div className="recent-main">
+                  <div className="recent-title">{card.name}{card.reason ? ` ${card.reason}` : ''}</div>
+                  <div className="recent-meta">{card.scope}</div>
+                </div>
+                <span className={`pill ${card.fault ? 'pill-danger' : 'pill-warn'}`}>{card.tone}</span>
               </Link>
-            )) : <div className="dash-empty">暂无待处理事项，系统正常。</div>}
-          </div>
-        </div>
-        <div className="card dash-panel">
-          <div className="dash-panel-head"><div className="dash-panel-title">最近告警</div>{alerts.length > 5 ? <button type="button" className="dash-panel-link" onClick={() => setShowAllAlerts(v => !v)}>{showAllAlerts ? '收起' : '查看全部'}</button> : null}</div>
-          <div className="recent-rows">
-            {visibleAlerts.length ? visibleAlerts.map((a, i) => {
-              const card = alertCardParts(a)
-              return (
-                <Link key={`${card.to}-${card.text}-${i}`} to={card.to} className={`recent-row ${card.fault ? 'is-fault' : 'is-warn'}`} title={card.text}>
-                  <div className="recent-main">
-                    <div className="recent-title">{card.name}{card.reason ? ` ${card.reason}` : ''}</div>
-                    <div className="recent-meta">{card.scope}</div>
-                  </div>
-                  <span className={`pill ${card.fault ? 'pill-danger' : 'pill-warn'}`}>{card.tone}</span>
-                </Link>
-              )
-            }) : <div className="dash-empty">暂无告警。</div>}
-          </div>
+            )
+          }) : <div className="dash-empty">暂无告警。</div>}
         </div>
       </div>
       {showSetup ? (

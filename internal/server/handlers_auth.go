@@ -337,6 +337,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	nicUp, nicDown := s.Hub.AllUserLive()
 	alertItems, alerts := dashboardAlerts(s.DB, servers, users)
+	todos := dashboardTodos(s.DB, servers, users, s.expiredLiveUsers(users, now.Unix()))
 	announce, _ := db.GetSetting(s.DB, "announce")
 	jsonOK(w, map[string]any{
 		"version":      version.Version,
@@ -357,6 +358,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"server_list":  servers,
 		"alerts":       alerts,
 		"alert_items":  alertItems,
+		"todos":        todos,
 		"announce":     announce,
 		"timezone":     db.Timezone(s.DB),
 	})

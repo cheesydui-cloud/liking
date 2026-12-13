@@ -1,5 +1,5 @@
 // 极狐漫客组件库（蓝图第 3 章，阶段一 v0.5.0）。
-// 页面只拼装本目录组件；CommandPalette / TodoList 属阶段二，不在此列。
+// 页面只拼装本目录组件；CommandPalette 属阶段二（v0.6.0 已落地），TodoList 仍不在此列。
 export { Card, StatCard } from './Card'
 export { ServerDataPanel } from './DataPanel'
 export { UserDataPanel } from './UserDataPanel'
@@ -15,3 +15,4 @@ export { ChainTrack } from './ChainTrack'
 export { EmptyState } from './EmptyState'
 export { Drawer, DrawerSection, Modal } from './Overlays'
 export { default as AppShell } from './AppShell'
+export { CommandPalette } from './CommandPalette'

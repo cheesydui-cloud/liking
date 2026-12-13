@@ -76,7 +76,7 @@ function installFrom(d, command) {
   }
 }
 
-export default function Servers() {
+export default function Servers({ embedded = false } = {}) {
   const toast = useToast()
   const dialog = useDialog()
   const [list, setList] = useState(() => asArray(peekList('servers')))
@@ -101,6 +101,10 @@ export default function Servers() {
   const [cfPick, setCfPick] = useState('')
   const [cfFilter, setCfFilter] = useState('')
   const [searchParams] = useSearchParams()
+  const focusServerId = searchParams.get('focus-server') || ''
+  const [flashServerId, setFlashServerId] = useState('')
+  const focusDoneRef = useRef('')
+  const flashTimerRef = useRef(0)
   const [q, setQ] = useState(() => searchParams.get('q') || '')
   const [statusFilter, setStatusFilter] = useState('')
   const [newPortMin, setNewPortMin] = useState(String(DEFAULT_PORT_MIN))
@@ -205,6 +209,29 @@ export default function Servers() {
     setNewDisableIpv6(false)
     setFormOpen(true)
   }
+
+  // Network 页（embedded）顶部按钮通过事件打开新建实例弹窗
+  useEffect(() => {
+    if (!embedded) return undefined
+    const handler = () => openCreate()
+    window.addEventListener('lk-add-server', handler)
+    return () => window.removeEventListener('lk-add-server', handler)
+  }, [embedded])
+
+  // ⌘K 焦点定位：?focus-server=<id>，列表就绪后滚动到卡片并临时高亮
+  useEffect(() => {
+    if (!focusServerId || !ready) return
+    if (focusDoneRef.current === String(focusServerId)) return
+    const el = document.getElementById(`server-card-${focusServerId}`)
+    if (!el) return
+    focusDoneRef.current = String(focusServerId)
+    setFlashServerId(String(focusServerId))
+    requestAnimationFrame(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+    flashTimerRef.current = setTimeout(() => setFlashServerId(''), 2400)
+  }, [focusServerId, ready, list])
+
+  useEffect(() => () => { if (flashTimerRef.current) clearTimeout(flashTimerRef.current) }, [])
 
   const readPortRange = (minVal, maxVal) => {
     const min = parsePort(minVal)
@@ -769,6 +796,7 @@ export default function Servers() {
 
   return (
     <div>
+      {!embedded && (
       <PageHead
         title="实例"
         actions={
@@ -789,6 +817,7 @@ export default function Servers() {
           </>
         }
       />
+      )}
       {pollErr ? <div className="alert-row is-warn mb-4">{pollErr}</div> : null}
       {list.length > 0 && (
         <div className="lk-stats">
@@ -925,7 +954,7 @@ export default function Servers() {
                     { label: '删除实例', danger: true, onSelect: () => del(s.id) },
                   ]
             return (
-              <div key={s.id} className={`lk-ecard${s.online ? '' : ' is-off'}${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
+              <div key={s.id} id={`server-card-${s.id}`} className={`lk-ecard${s.online ? '' : ' is-off'}${drag.dragging ? ' is-sorting' : ''}${String(s.id) === flashServerId ? ' lk-focus-flash' : ''}`} {...drag.itemProps}>
                 <div className="lk-c-head">
                   <DragHandle drag={drag} />
                   <Flag code={region.code} source={region.source} />

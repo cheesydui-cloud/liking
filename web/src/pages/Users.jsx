@@ -733,11 +733,15 @@ export default function Users() {
   const [searchParams] = useSearchParams()
   const [q, setQ] = useState(() => searchParams.get('q') || '')
   const [detailId, setDetailId] = useState(null)
-  const [sortExpiry, setSortExpiry] = useState(false)
+  const [sortMode, setSortMode] = useState('expiry')
   const [batchPkg, setBatchPkg] = useState('')
   const [auditRows, setAuditRows] = useState(null)
   const [pkgFilter, setPkgFilter] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState(() => {
+    // 值班台待办直达：/users?filter=exhausted|expiring|warn 预置状态筛选
+    const f = searchParams.get('filter') || ''
+    return ['online', 'expiring', 'warn', 'exhausted', 'disabled'].includes(f) ? f : ''
+  })
   const [bulkOpen, setBulkOpen] = useState(false)
   const [bulkText, setBulkText] = useState('')
   const [bulkBusy, setBulkBusy] = useState(false)
@@ -1213,9 +1217,23 @@ export default function Users() {
     return c
   }, [customers])
   const sortedRows = useMemo(() => {
-    if (!sortExpiry) return rows
-    return [...rows].sort((a, b) => (userExpiryTs(a) || Infinity) - (userExpiryTs(b) || Infinity))
-  }, [rows, sortExpiry])
+    if (sortMode === 'manual') return rows
+    const expOf = u => userExpiryTs(u) || Infinity
+    if (sortMode === 'usage') {
+      // 用量优先：quota_ratio 降序，同值按到期升序
+      return [...rows].sort((a, b) => ((Number(b.quota_ratio) || 0) - (Number(a.quota_ratio) || 0)) || (expOf(a) - expOf(b)))
+    }
+    // 到期临近（默认，蓝图口径）：已到期置顶 → 7 天内到期 → 用量 quota_ratio≥90 → 其余按到期升序（无到期垫底）；同档内按到期升序
+    const nowSec = Date.now() / 1000
+    const bucket = (u) => {
+      const exp = userExpiryTs(u)
+      if (exp > 0 && exp < nowSec) return 0
+      if (exp > 0 && exp - nowSec <= 7 * 86400) return 1
+      if ((Number(u.quota_ratio) || 0) >= 90) return 2
+      return 3
+    }
+    return [...rows].sort((a, b) => (bucket(a) - bucket(b)) || (expOf(a) - expOf(b)))
+  }, [rows, sortMode])
   // v0.4.6 起用户页不分页：筛选结果一页全部渲染，往下拉即可（80 量级直接全渲染）。
   const pageRows = sortedRows
   const detailUser = detailId != null ? list.find(u => u.id === detailId) : null
@@ -1225,6 +1243,16 @@ export default function Users() {
       api.get('/audit').then(d => setAuditRows(asArray(d.audit))).catch(() => setAuditRows([]))
     }
   }
+  // ⌘K 直达：/users?open=<id> 打开该用户详情抽屉；同一参数只触发一次，轮询刷新不反复弹。
+  const openParamHandled = useRef(null)
+  useEffect(() => {
+    const openId = searchParams.get('open')
+    if (!openId || openParamHandled.current === openId) return
+    const u = list.find(x => String(x.id) === String(openId))
+    if (!u) return
+    openParamHandled.current = openId
+    openDetail(u)
+  }, [searchParams, list])
   const batchPackage = async () => {
     const ids = [...selected]
     if (!ids.length || !batchPkg) return
@@ -1272,9 +1300,11 @@ export default function Users() {
           onChange={setStatusFilter}
           items={[['','全部',counts.all],['online','在线',counts.online],['expiring','即将到期',counts.expiring],['warn','将满',counts.warn],['exhausted','耗尽/到期',counts.exhausted],['disabled','停用',counts.disabled]]}
         />
-        <button type="button" className="row-act shrink-0" aria-pressed={sortExpiry} onClick={() => setSortExpiry(v => !v)}>
-          {sortExpiry ? '恢复手动排序' : '按到期排序'}
-        </button>
+        <FilterTabs
+          value={sortMode}
+          onChange={setSortMode}
+          items={[['expiry','到期临近'],['manual','手动排序'],['usage','用量优先']]}
+        />
       </div>
       {rows.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 mb-3">

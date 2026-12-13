@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
-import { cacheGen, clearLists, peekList, putList } from '../lib/listCache'
+import { cacheGen, clearLists, putList } from '../lib/listCache'
 import { asArray } from '../lib/safe'
 import { BrandMark, Icon, Modal, Tip } from './ui'
+import { CommandPalette } from './kit/CommandPalette'
 
 const UserCtx = createContext(null)
 const ToastCtx = createContext(() => {})
@@ -164,6 +165,7 @@ function SideLink({ to, end, icon, children }) {
 
 const PAGE_TITLES = {
   '/': '总览',
+  '/network': '网络',
   '/nodes': '节点',
   '/servers': '实例',
   '/users': '用户',
@@ -185,105 +187,6 @@ function pageTitleOf(path) {
   return hit ? PAGE_TITLES[hit] : ''
 }
 
-
-// Cmd+K 全局搜索：用户 / 节点 / 实例 / 套餐，分组、键盘选择、最近 5 条
-function GlobalSearch({ open, onClose }) {
-  const navigate = useNavigate()
-  const [q, setQ] = useState('')
-  const [idx, setIdx] = useState(0)
-  const [data, setData] = useState({ users: [], nodes: [], servers: [], packages: [] })
-  const [recent, setRecent] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('lk-recent-search') || '[]') } catch { return [] }
-  })
-  useEffect(() => {
-    if (!open) return
-    setQ(''); setIdx(0)
-    let live = true
-    const cached = {
-      users: asArray(peekList('users')), nodes: asArray(peekList('inbounds')),
-      servers: asArray(peekList('servers')), packages: asArray(peekList('packages')),
-    }
-    setData(cached)
-    Promise.allSettled([api.get('/users'), api.get('/inbounds'), api.get('/servers'), api.get('/packages')])
-      .then(([u, n, sv, pk]) => {
-        if (!live) return
-        setData({
-          users: u.status === 'fulfilled' ? asArray(u.value.users) : cached.users,
-          nodes: n.status === 'fulfilled' ? asArray(n.value.inbounds) : cached.nodes,
-          servers: sv.status === 'fulfilled' ? asArray(sv.value.servers) : cached.servers,
-          packages: pk.status === 'fulfilled' ? asArray(pk.value.packages) : cached.packages,
-        })
-      })
-    return () => { live = false }
-  }, [open])
-  if (!open) return null
-  const needle = q.trim().toLowerCase()
-  const hit = (...vals) => !needle || vals.some(v => String(v || '').toLowerCase().includes(needle))
-  const groups = [
-    { label: '用户', items: data.users.filter(u => u.role !== 'admin' && hit(u.username, u.remark, u.package_name)).slice(0, 8)
-      .map(u => ({ key: `u${u.id}`, name: u.username, hint: u.package_name || '未绑定套餐', to: `/users?q=${encodeURIComponent(u.username)}` })) },
-    { label: '节点', items: data.nodes.filter(n => hit(n.name, n.server_name, n.host)).slice(0, 8)
-      .map(n => ({ key: `n${n.id}`, name: n.name || `节点 ${n.id}`, hint: n.server_name || '', to: `/nodes?q=${encodeURIComponent(n.name || '')}` })) },
-    { label: '实例', items: data.servers.filter(sv => hit(sv.name, sv.public_host)).slice(0, 8)
-      .map(sv => ({ key: `s${sv.id}`, name: sv.name, hint: sv.public_host || '', to: `/servers?q=${encodeURIComponent(sv.name || '')}` })) },
-    { label: '套餐', items: data.packages.filter(pk => hit(pk.name)).slice(0, 8)
-      .map(pk => ({ key: `p${pk.id}`, name: pk.name, hint: '', to: `/packages?q=${encodeURIComponent(pk.name || '')}` })) },
-  ].filter(g => g.items.length)
-  const flat = groups.flatMap(g => g.items)
-  const go = (item) => {
-    if (!item) return
-    const next = [item.name, ...recent.filter(r => r !== item.name)].slice(0, 5)
-    setRecent(next)
-    try { localStorage.setItem('lk-recent-search', JSON.stringify(next)) } catch {}
-    onClose()
-    navigate(item.to)
-  }
-  const onKey = (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setIdx(i => Math.min(flat.length - 1, i + 1)) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx(i => Math.max(0, i - 1)) }
-    else if (e.key === 'Enter') { e.preventDefault(); go(flat[idx]) }
-    else if (e.key === 'Escape') onClose()
-  }
-  let cursor = -1
-  return (
-    <div className="fixed inset-0 z-[85] px-4">
-      <button type="button" className="absolute inset-0 modal-scrim" aria-label="关闭搜索" onClick={onClose} />
-      <div className="cmdk-panel relative" role="dialog" aria-modal="true" aria-label="全局搜索">
-        <input className="cmdk-input" autoFocus placeholder="搜索用户、节点、实例、套餐…" value={q}
-          onChange={e => { setQ(e.target.value); setIdx(0) }} onKeyDown={onKey} aria-label="全局搜索" />
-        <div className="cmdk-list">
-          {!needle && recent.length ? (
-            <>
-              <div className="cmdk-group">最近搜索</div>
-              {recent.map(r => (
-                <button key={r} type="button" className="cmdk-item" onClick={() => setQ(r)}>
-                  <Icon name="clock" size={15} />{r}
-                </button>
-              ))}
-            </>
-          ) : null}
-          {groups.map(g => (
-            <div key={g.label}>
-              <div className="cmdk-group">{g.label}</div>
-              {g.items.map(item => {
-                cursor += 1
-                const my = cursor
-                return (
-                  <button key={item.key} type="button" className={`cmdk-item${my === idx ? ' is-on' : ''}`}
-                    onMouseEnter={() => setIdx(my)} onClick={() => go(item)}>
-                    <span className="truncate">{item.name}</span>
-                    {item.hint ? <span className="cmdk-hint truncate">{item.hint}</span> : null}
-                  </button>
-                )
-              })}
-            </div>
-          ))}
-          {needle && !flat.length ? <div className="px-2 py-6 text-center text-[13px] text-ink-mut">没有找到「{q}」</div> : null}
-        </div>
-      </div>
-    </div>
-  )
-}
 
 export function Layout({ children }) {
   const { user, panelName, version, announce, setUser, refreshUser } = useUser()
@@ -406,10 +309,9 @@ export function Layout({ children }) {
   const groups = isAdmin && !userView ? [
     { items: [{ to: '/', end: true, icon: 'home', label: '总览' }] },
     {
-      label: '服务器',
+      label: '网络',
       items: [
-        { to: '/servers', icon: 'servers', label: '实例' },
-        { to: '/nodes', icon: 'nodes', label: '节点' },
+        { to: '/network', icon: 'nodes', label: '网络' },
       ],
     },
     {
@@ -546,7 +448,7 @@ export function Layout({ children }) {
         </div>
       </main>
       </div>
-      {isAdmin ? <GlobalSearch open={cmdk} onClose={() => setCmdk(false)} /> : null}
+      {isAdmin ? <CommandPalette open={cmdk} onClose={() => setCmdk(false)} /> : null}
     </div>
   )
 }

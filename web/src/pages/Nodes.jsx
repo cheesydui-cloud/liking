@@ -391,11 +391,15 @@ function formFromInbound(inb) {
   }
 }
 
-export default function Nodes() {
+export default function Nodes({ embedded = false } = {}) {
   const toast = useToast()
   const dialog = useDialog()
   const [params, setParams] = useSearchParams()
   const serverQ = params.get('server') || ''
+  const focusNodeId = params.get('focus-node') || ''
+  const [flashNodeId, setFlashNodeId] = useState('')
+  const focusDoneRef = useRef('')
+  const flashTimerRef = useRef(0)
   const [servers, setServers] = useState(() => asArray(peekList('servers')))
   const [list, setList] = useState(() => asArray(peekList('inbounds')))
   const [certs, setCerts] = useState(() => asArray(peekList('certs')))
@@ -472,6 +476,35 @@ export default function Nodes() {
     setF({ ...emptyLine, server_id: sid })
     setLineOpen(true)
   }
+
+  // Network 页（embedded）顶部按钮通过事件打开新建节点弹窗
+  useEffect(() => {
+    if (!embedded) return undefined
+    const handler = () => openCreateLine()
+    window.addEventListener('lk-add-node', handler)
+    return () => window.removeEventListener('lk-add-node', handler)
+  }, [embedded])
+
+  // ⌘K 焦点定位：?focus-node=<id>，先展开所在分组，再滚动到卡片并临时高亮
+  useEffect(() => {
+    if (!focusNodeId || !ready) return
+    if (focusDoneRef.current === String(focusNodeId)) return
+    const target = list.find(x => Number(x.id) === Number(focusNodeId))
+    if (!target) return
+    if (closedGroups[target.server_id]) {
+      setClosedGroups(m => ({ ...m, [target.server_id]: false }))
+      return
+    }
+    const el = document.getElementById(`node-card-${focusNodeId}`)
+    if (!el) return
+    focusDoneRef.current = String(focusNodeId)
+    setFlashNodeId(String(focusNodeId))
+    requestAnimationFrame(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+    flashTimerRef.current = setTimeout(() => setFlashNodeId(''), 2400)
+  }, [focusNodeId, ready, list, closedGroups])
+
+  useEffect(() => () => { if (flashTimerRef.current) clearTimeout(flashTimerRef.current) }, [])
 
   const startEdit = (inb) => {
     setEditId(inb.id)
@@ -764,6 +797,7 @@ export default function Nodes() {
 
   return (
     <div>
+      {!embedded && (
       <PageHead
         title="节点"
         desc="按实例分组，可拖拽排序。链式入口显示在入口那台实例下，端口中转在中转页。"
@@ -775,6 +809,7 @@ export default function Nodes() {
           ) : null
         }
       />
+      )}
       {pollErr ? <div className="alert-row is-warn mb-4">{pollErr}</div> : null}
       {servers.length > 0 && (() => {
         const srvById = new Map(servers.map(x => [Number(x.id), x]))
@@ -908,7 +943,7 @@ export default function Nodes() {
                             { label: '删除', danger: true, onSelect: () => delLine(inb.id) },
                           ]
                     return (
-                      <div key={inb.id} className={`lk-ecard${st === '正常' ? '' : ' is-off'}${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
+                      <div key={inb.id} id={`node-card-${inb.id}`} className={`lk-ecard${st === '正常' ? '' : ' is-off'}${drag.dragging ? ' is-sorting' : ''}${String(inb.id) === flashNodeId ? ' lk-focus-flash' : ''}`} {...drag.itemProps}>
                         <div className="lk-c-head">
                           <DragHandle drag={drag} />
                           <div style={{ minWidth: 0, flex: 1 }}>

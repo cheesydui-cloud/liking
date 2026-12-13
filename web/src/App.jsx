@@ -3,8 +3,7 @@ import { UserProvider, useUser, Layout } from './components/Layout'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
-import Nodes from './pages/Nodes'
-import Servers from './pages/Servers'
+import Network from './pages/Network'
 import Users from './pages/Users'
 import Packages from './pages/Packages'
 import Forwards from './pages/Forwards'
@@ -75,9 +74,10 @@ export default function App() {
             <Route path="/my/forwards" element={<MyTransit />} />
             <Route element={<RequireAdmin />}>
               <Route path="/" element={<Dashboard />} />
-              <Route path="/nodes" element={<Nodes />} />
-              <Route path="/servers" element={<Servers />} />
-              <Route path="/inbounds" element={<Navigate to="/nodes" replace />} />
+              <Route path="/network" element={<Network />} />
+              <Route path="/nodes" element={<Navigate to="/network?section=nodes" replace />} />
+              <Route path="/servers" element={<Navigate to="/network?section=instances" replace />} />
+              <Route path="/inbounds" element={<Navigate to="/network?section=nodes" replace />} />
               <Route path="/users" element={<Users />} />
               <Route path="/packages" element={<Packages />} />
               <Route path="/forwards" element={<Forwards />} />
