@@ -733,6 +733,22 @@ export default function Servers({ embedded = false } = {}) {
     }
   }
 
+  // Network 页头「同步全部 / 升级全部」通过事件触发（embedded 时本地 PageHead 不渲染，
+  // 这两个全局操作在合并页不能丢）。用 ref 持有最新函数，监听只注册一次。
+  const bulkRef = useRef(null)
+  bulkRef.current = { syncAll, upgradeAll }
+  useEffect(() => {
+    if (!embedded) return undefined
+    const onSync = () => bulkRef.current?.syncAll()
+    const onUpgrade = () => bulkRef.current?.upgradeAll()
+    window.addEventListener('lk-sync-all-servers', onSync)
+    window.addEventListener('lk-upgrade-all-servers', onUpgrade)
+    return () => {
+      window.removeEventListener('lk-sync-all-servers', onSync)
+      window.removeEventListener('lk-upgrade-all-servers', onUpgrade)
+    }
+  }, [embedded])
+
   const upgradeAgent = async (s) => {
     if (s.needs_reinstall) {
       toast('该 Agent 版本太旧，不支持远程升级。请用安装命令重装一次', 'error')
@@ -1004,7 +1020,7 @@ export default function Servers({ embedded = false } = {}) {
                   ) : null}
                   <div className="lk-c-row">
                     <span className="lk-ric is-green"><Icon name="nodes" size={17} /></span>节点 / 用户
-                    <span className="lk-v">{n} 节点{userCount != null && Number.isFinite(userCount) ? ` · ${userCount} 人` : ''}</span>
+                    <span className="lk-v"><button type="button" className="lk-anchor-link" title="跳到下方该实例的节点分组" onClick={() => document.getElementById(`node-group-${s.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{n} 节点</button>{userCount != null && Number.isFinite(userCount) ? ` · ${userCount} 人` : ''}</span>
                   </div>
                   {!fresh ? (
                   <div className="lk-c-row">
@@ -1291,7 +1307,7 @@ export default function Servers({ embedded = false } = {}) {
           </button>
         </>
       }>
-        <p className="text-[12.5px] text-ink-mut leading-relaxed mb-3">
+        <p className="text-[12px] text-ink-mut leading-relaxed mb-3">
           列出 Token 下已托管的域名。指向这台机器 IP 的会排在前面。橙云代理的记录 REALITY 可能连不上，TLS 节点一般没问题。
         </p>
         {cfLoading ? (

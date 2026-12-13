@@ -39,6 +39,20 @@ export default function Network() {
             <button
               type="button"
               className="btn-ghost"
+              onClick={() => window.dispatchEvent(new Event('lk-sync-all-servers'))}
+            >
+              同步全部
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => window.dispatchEvent(new Event('lk-upgrade-all-servers'))}
+            >
+              升级全部
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
               onClick={() => window.dispatchEvent(new Event('lk-add-node'))}
             >
               <Icon name="plus" size={15} /> 新增节点

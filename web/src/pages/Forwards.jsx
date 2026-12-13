@@ -357,8 +357,8 @@ function latCell(reach, probe) {
 }
 
 const fwdPillTones = {
-  ok: { background: '#E4F3EA', color: '#257A47' },
-  bad: { background: '#F9E8E8', color: '#B23636' },
+  ok: { background: 'var(--lk-ok-bg)', color: 'var(--lk-ok-fg)' },
+  bad: { background: 'var(--lk-bad-bg)', color: 'var(--lk-bad-fg)' },
   warn: { background: '#F7EDD8', color: '#9A6514' },
   gray: { background: '#EEF0F3', color: '#55606E' },
   orange: { background: '#FBEEDD', color: '#B25B18' },
@@ -402,8 +402,8 @@ function segLineStyle(tone, vertical) {
     : { borderTop: `2.5px ${kind} ${color}` }
 }
 function segKnobColor(tone) {
-  if (tone === 'up') return '#257A47'
-  if (tone === 'down') return '#B23636'
+  if (tone === 'up') return 'var(--lk-ok-fg)'
+  if (tone === 'down') return 'var(--lk-bad-fg)'
   return '#707A8C'
 }
 function HopPill({ name, kind, tone, off }) {
@@ -411,7 +411,7 @@ function HopPill({ name, kind, tone, off }) {
   const style = kind === 'entry'
     ? (off
       ? { background: '#A8B0BC', border: '1px solid #A8B0BC', color: '#fff' }
-      : { background: 'linear-gradient(135deg,#FA8A3D,#EE5E0D)', border: '1px solid transparent', color: '#fff', boxShadow: '0 9px 18px -6px rgba(238,94,13,.55)' })
+      : { background: 'var(--color-accent-grad)', border: '1px solid transparent', color: '#fff', boxShadow: '0 9px 18px -6px rgba(238,94,13,.55)' })
     : kind === 'landing'
       ? { background: 'linear-gradient(180deg,#F3FBF5,#EAF7EE)', border: '1px solid #BFE3CC', color: '#1E4630' }
       : { background: '#fff', border: '1px solid #E0E5EB', color: 'var(--color-ink)' }
@@ -437,7 +437,7 @@ function RelayTrack({ parts, marks, label, meta, off }) {
   const nodes = (parts || []).filter(Boolean).map(String)
   const list = asArray(marks)
   if (nodes.length < 2) return null
-  const metaColor = !meta ? undefined : meta.tone === 'is-ok' ? '#257A47' : meta.tone === 'is-bad' ? '#B23636' : 'var(--color-ink-mut)'
+  const metaColor = !meta ? undefined : meta.tone === 'is-ok' ? 'var(--lk-ok-fg)' : meta.tone === 'is-bad' ? 'var(--lk-bad-fg)' : 'var(--color-ink-mut)'
   const metaBlock = meta ? (
     <span style={{ marginLeft: 18, flex: 'none', textAlign: 'right' }}>
       <span style={{ display: 'block', fontSize: 'var(--fs-card-title)', fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: metaColor }}>{meta.text}</span>
@@ -1396,7 +1396,7 @@ function ForwardsPanel() {
                     <Icon name="plus" size={15} /> 增加一台
                   </button>
                 ) : (
-                  <div className="text-[11.5px] text-ink-mut">最多 4 台中间机器</div>
+                  <div className="text-[12px] text-ink-mut">最多 4 台中间机器</div>
                 )}
               </div>
               <Field label="落地节点" hint="协议、账号和证书都在这个节点上。Hysteria2 和 WireGuard 也可以。">
@@ -1593,7 +1593,7 @@ function ForwardsPanel() {
                   <Icon name="plus" size={15} /> 增加一跳
                 </button>
               ) : (
-                <div className="text-[11.5px] text-ink-mut">最多 {MAX_HOPS} 跳</div>
+                <div className="text-[12px] text-ink-mut">最多 {MAX_HOPS} 跳</div>
               )}
             </div>
           )}

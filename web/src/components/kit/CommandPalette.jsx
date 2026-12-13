@@ -49,6 +49,13 @@ export function CommandPalette({ open, onClose }) {
       })
     return () => { live = false }
   }, [open])
+  // Esc 全局关闭：焦点落在结果按钮上时输入框的 onKeyDown 收不到，补一层文档级监听。
+  useEffect(() => {
+    if (!open) return
+    const onEsc = (e) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', onEsc)
+    return () => document.removeEventListener('keydown', onEsc)
+  }, [open, onClose])
   if (!open) return null
   const needle = q.trim().toLowerCase()
   const hit = (...vals) => !needle || vals.some(v => String(v || '').toLowerCase().includes(needle))

@@ -92,7 +92,7 @@ function TotpBox() {
       <form onSubmit={disable} className="card p-5 max-w-md space-y-4 mt-4">
         <div>
           <div className="text-[15px] font-medium">两步验证</div>
-          <p className="text-[12.5px] text-ink-mut mt-1">已开启。关闭需要当前密码和验证器里的 6 位码。</p>
+          <p className="text-[12px] text-ink-mut mt-1">已开启。关闭需要当前密码和验证器里的 6 位码。</p>
         </div>
         <Field label="当前密码">
           <input className="input-field" type="password" value={pw} onChange={e => setPw(e.target.value)} required autoComplete="current-password" />
@@ -109,7 +109,7 @@ function TotpBox() {
     <div className="card p-5 max-w-md space-y-4 mt-4">
       <div>
         <div className="text-[15px] font-medium">两步验证</div>
-        <p className="text-[12.5px] text-ink-mut mt-1">用验证器扫码后填 6 位码。{user?.role === 'admin' ? '建议开启。' : ''}</p>
+        <p className="text-[12px] text-ink-mut mt-1">用验证器扫码后填 6 位码。{user?.role === 'admin' ? '建议开启。' : ''}</p>
       </div>
       {!secret ? (
         <>
@@ -274,7 +274,7 @@ function TelegramBindBox() {
     <div className="card p-5 max-w-md space-y-3">
       <div>
         <div className="text-[15px] font-medium">Telegram</div>
-        <p className="text-[12.5px] text-ink-mut mt-1 leading-relaxed">
+        <p className="text-[12px] text-ink-mut mt-1 leading-relaxed">
           {bound
             ? '已绑定。私聊左下角菜单只有订阅链接、流量查询、解除绑定。没有底部按钮。不能改密码或重置订阅。'
             : `点「用 Telegram 打开」，在私聊 ${who} 里按开始就绑定好了。10 分钟内有效。如果说绑定码不对，不要再按开始，把下面的 6 位码按 /bind 加空格加码发过去。`}
@@ -423,7 +423,7 @@ function TelegramCard() {
     <form onSubmit={save} className="card p-5 settings-form space-y-4">
       <div>
         <div className="text-[15px] font-medium">Telegram</div>
-        <p className="text-[12.5px] text-ink-mut mt-1 leading-relaxed">
+        <p className="text-[12px] text-ink-mut mt-1 leading-relaxed">
           用户菜单只有 /sub 订阅链接、/traffic 流量查询、/unbind 解除绑定。没有底部按钮。机器和节点状态只推给管理员。不在群里说话，也不能在 Telegram 里改密码、重置订阅或删用户。保存 Token 后，点「用 Telegram 打开」，在私聊里按开始。
           {bot ? ` 当前 Bot：@${bot}。` : ''}
         </p>
@@ -435,7 +435,7 @@ function TelegramCard() {
       <div className="text-[13px] leading-relaxed">
         {chatID ? `已连接 ${chatID}` : '还没有连接。保存后点「用 Telegram 打开」，在 Telegram 里按开始。'}
       </div>
-      {lastError ? <p className="text-[12.5px] leading-relaxed" style={{ color: 'var(--color-danger)' }}>{lastError}</p> : null}
+      {lastError ? <p className="text-[12px] leading-relaxed" style={{ color: 'var(--color-danger)' }}>{lastError}</p> : null}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="Bot Token" hint={tokenSet ? '已填写。留空表示不改。前面多了 bot 会自动去掉。' : '向 @BotFather 复制 123456:ABC... 这一串。只写不回显。'}>
           <input className="input-field font-mono" type="password" autoComplete="new-password" value={f.tg_bot_token} onChange={e => setF({ ...f, tg_bot_token: e.target.value })} placeholder={tokenSet ? '••••••••' : ''} />
@@ -455,7 +455,7 @@ function TelegramCard() {
       </div>
       <div className="space-y-2">
         <div className="text-[13px] font-medium">用户机器人</div>
-        <p className="text-[12.5px] text-ink-mut leading-relaxed">菜单只有订阅链接、流量查询、解除绑定。节点和机器状态不出现在菜单里，也不会推给用户。到期和流量提醒可以分别关掉。</p>
+        <p className="text-[12px] text-ink-mut leading-relaxed">菜单只有订阅链接、流量查询、解除绑定。节点和机器状态不出现在菜单里，也不会推给用户。到期和流量提醒可以分别关掉。</p>
         {[
           ['tg_user_push_expire', '到期提醒推送给用户', '管理员那边仍由上面的「用户 3 天内到期」控制。'],
           ['tg_user_push_traffic', '流量提醒推送给用户', '管理员那边仍由上面的「流量到 80% 或用尽」控制。'],
@@ -464,7 +464,7 @@ function TelegramCard() {
             <input type="checkbox" className="mt-1" checked={!!f[key]} onChange={e => setF({ ...f, [key]: e.target.checked })} />
             <span>
               {label}
-              <span className="block text-[11.5px] text-ink-mut mt-0.5">{hint}</span>
+              <span className="block text-[12px] text-ink-mut mt-0.5">{hint}</span>
             </span>
           </label>
         ))}
@@ -473,7 +473,7 @@ function TelegramCard() {
         <div className="space-y-3">
           <div>
             <div className="text-[13px] font-medium">推送模板</div>
-            <p className="text-[12.5px] text-ink-mut mt-1 leading-relaxed">留空就用默认文案。用户收到的账号摘要不含节点。机器、证书和备份只发给管理员。</p>
+            <p className="text-[12px] text-ink-mut mt-1 leading-relaxed">留空就用默认文案。用户收到的账号摘要不含节点。机器、证书和备份只发给管理员。</p>
           </div>
           {templates.map(t => (
             <Field key={t.key} label={`${t.audience === 'admin' ? '管理员 · ' : '用户 · '}${t.label}`} hint={t.hint}>
@@ -511,7 +511,7 @@ function AuditPanel() {
       <div className="card overflow-hidden">
         <div className="px-5 py-4">
           <div className="text-[15px] font-medium">操作记录</div>
-          <p className="text-[12.5px] text-ink-mut mt-1">最近 200 条。只读，可按动作或详情搜索。</p>
+          <p className="text-[12px] text-ink-mut mt-1">最近 200 条。只读，可按动作或详情搜索。</p>
           <div className="mt-3"><SearchInput value={auditQ} onChange={e => setAuditQ(e.target.value)} placeholder="搜索动作 / 详情" /></div>
         </div>
         {!rows ? (
@@ -539,7 +539,7 @@ function AuditPanel() {
         <div className="card overflow-hidden">
           <div className="px-5 py-4">
             <div className="text-[15px] font-medium">在线会话</div>
-            <p className="text-[12.5px] text-ink-mut mt-1">只读。每个账号当前有效登录数。</p>
+            <p className="text-[12px] text-ink-mut mt-1">只读。每个账号当前有效登录数。</p>
           </div>
           <div className="table-wrap">
             <table className="data">
@@ -569,7 +569,7 @@ function BackupStat({ n, label }) {
   return (
     <div className="px-3 py-2.5" style={{ background: 'var(--color-fill)', borderRadius: 2 }}>
       <div className="text-[16px] font-semibold tabular-nums leading-none">{n == null ? <span className="text-[13px] text-ink-mut">统计中…</span> : n}</div>
-      <div className="text-[11.5px] text-ink-mut mt-1.5">{label}</div>
+      <div className="text-[12px] text-ink-mut mt-1.5">{label}</div>
     </div>
   )
 }
@@ -706,7 +706,7 @@ function BackupPanel() {
       <div className="card p-5 space-y-4">
         <div>
           <div className="text-[15px] font-medium">下载备份</div>
-          <p className="text-[12.5px] text-ink-mut mt-1 leading-relaxed">
+          <p className="text-[12px] text-ink-mut mt-1 leading-relaxed">
             整份快照：用户和密码哈希、套餐、节点、证书私钥、Cloudflare Token、面板设置和 Agent 令牌。只保存在你自己的电脑上，不要发到聊天软件。
           </p>
         </div>
@@ -733,7 +733,7 @@ function BackupPanel() {
       <form onSubmit={saveSched} className="card p-5 space-y-4">
         <div>
           <div className="text-[15px] font-medium">定时备份</div>
-          <p className="text-[12.5px] text-ink-mut mt-1 leading-relaxed">
+          <p className="text-[12px] text-ink-mut mt-1 leading-relaxed">
             按面板时区每天写一份到数据目录 backups/，只保留最近 N 份。填 off 关闭。升级面板前安装脚本也会另存一份。
           </p>
         </div>
@@ -759,7 +759,7 @@ function BackupPanel() {
       <div className="card p-5 space-y-4">
         <div>
           <div className="text-[15px] font-medium">恢复 / 迁到新机器</div>
-          <p className="text-[12.5px] text-ink-mut mt-1 leading-relaxed">
+          <p className="text-[12px] text-ink-mut mt-1 leading-relaxed">
             只换数据，不换程序。会覆盖本机全部面板数据，且无法撤销。恢复后用备份里的管理员账号登录，新装时打印的密码作废。
           </p>
         </div>
@@ -934,7 +934,7 @@ function PanelUpgradeCard() {
     <form onSubmit={run} className="card p-5 max-w-3xl space-y-4 mb-5">
       <div>
         <div className="text-[15px] font-medium">升级面板</div>
-        <p className="text-[12.5px] text-ink-mut mt-1 leading-relaxed">
+        <p className="text-[12px] text-ink-mut mt-1 leading-relaxed">
           {info?.mode === 'docker'
             ? '下载 GitHub 上的发布版，重新构建镜像并替换这个容器。数据库留在宿主机目录。页面会断开几分钟。其它实例不会自动升，到实例页点「升级全部」。'
             : '下载 GitHub 上的发布版并重启本机面板。同机 Agent 会一起重启。其它实例不会自动升，到实例页点「升级全部」。页面会断开几十秒。'}
@@ -949,7 +949,7 @@ function PanelUpgradeCard() {
         </Field>
       </div>
       {info && !info.script ? (
-        <p className="text-[12.5px] text-[var(--color-danger)]">
+        <p className="text-[12px] text-[var(--color-danger)]">
           {info.mode === 'container'
             ? '容器还没挂载 /var/run/docker.sock 和 /opt/liking-docker，不能在页面里升级。在宿主机执行 install.sh docker 可以装好并挂上。'
             : '这台机器没有 liking-upgrade，不能在页面里升级。'}
@@ -1195,7 +1195,7 @@ export default function Settings({ accountOnly = false }) {
       <>
       <form onSubmit={saveCF} className="card p-5 settings-form space-y-4">
         <div className="text-[15px] font-medium">Cloudflare / Let&apos;s Encrypt</div>
-        <p className="text-[12.5px] text-ink-mut leading-relaxed">
+        <p className="text-[12px] text-ink-mut leading-relaxed">
           Token 权限：Zone · Zone · Read，Zone · DNS · Edit。同一 Token 也用来在实例页拉取已托管域名。域名不必指向本面板，也不用开放 80 端口。
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1213,7 +1213,7 @@ export default function Settings({ accountOnly = false }) {
         <div className="px-5 py-4 flex items-start justify-between gap-3">
           <div>
             <div className="text-[15px] font-medium">证书</div>
-            <p className="text-[12.5px] text-ink-mut mt-1 leading-relaxed">Let&apos;s Encrypt 到期前约 30 天自动续期。自签和上传的不会自动续。</p>
+            <p className="text-[12px] text-ink-mut mt-1 leading-relaxed">Let&apos;s Encrypt 到期前约 30 天自动续期。自签和上传的不会自动续。</p>
           </div>
           <button type="button" className="btn-primary shrink-0" onClick={openIssue}>
             <Icon name="plus" size={15} /> 签发证书
@@ -1232,7 +1232,7 @@ export default function Settings({ accountOnly = false }) {
                   <tr key={c.id}>
                     <td className="font-medium">
                       <div>{c.name}</div>
-                      {c.last_error ? <div className="text-[11.5px] text-[var(--color-danger)] mt-0.5 leading-snug">{c.last_error}</div> : null}
+                      {c.last_error ? <div className="text-[12px] text-[var(--color-danger)] mt-0.5 leading-snug">{c.last_error}</div> : null}
                     </td>
                     <td><Badge tone={c.source === 'acme-cf' ? 'ok' : 'muted'}>{sourceLabel(c.source)}</Badge></td>
                     <td className="copy-text max-w-[16rem]">{c.domains || '暂无域名'}</td>
@@ -1271,7 +1271,7 @@ export default function Settings({ accountOnly = false }) {
       <form onSubmit={saveSecurity} className="card p-5 settings-form space-y-4">
         <div>
           <div className="text-[15px] font-medium">管理员 IP 白名单</div>
-          <p className="text-[12.5px] text-ink-mut mt-1 leading-relaxed">
+          <p className="text-[12px] text-ink-mut mt-1 leading-relaxed">
             逗号或换行分隔 CIDR / IP。留空不限制。写上之后，不在名单里的地址不能登录管理员，也不能调管理接口。先把自己的 IP 写进去。
           </p>
         </div>
@@ -1304,7 +1304,7 @@ export default function Settings({ accountOnly = false }) {
                 className={`node-pick ${issue.channel === ch.id ? 'is-on' : ''}`}
               >
                 <div className="text-[13px] font-medium">{ch.title}</div>
-                <div className="text-[11.5px] text-ink-mut mt-1 leading-relaxed">{ch.desc}</div>
+                <div className="text-[12px] text-ink-mut mt-1 leading-relaxed">{ch.desc}</div>
               </button>
             ))}
           </div>

@@ -62,7 +62,7 @@ export function SubscribeRulesPanel() {
       <div className="card p-5 space-y-4">
         <div>
           <div className="text-[15px] font-medium">分流规则</div>
-          <p className="text-[12.5px] text-ink-mut mt-1 leading-relaxed">
+          <p className="text-[12px] text-ink-mut mt-1 leading-relaxed">
             默认写入所有用户的 Clash Meta 与 sing-box 订阅。用户页可单独改。节点仍由套餐决定，通用 URI 不受影响。规则集来自 MetaCubeX，客户端第一次更新会下载。
           </p>
         </div>
@@ -100,7 +100,7 @@ export function SubscribeRulesPanel() {
       </div>
       <div className="card p-5 space-y-3">
         <div className="text-[15px] font-medium">规则测试器</div>
-        <p className="text-[12.5px] text-ink-mut leading-relaxed">输入域名或 IP 预估出口。规则集本体在客户端下载匹配，这里是按已选类别的预估，不是客户端实际命中结果。</p>
+        <p className="text-[12px] text-ink-mut leading-relaxed">输入域名或 IP 预估出口。规则集本体在客户端下载匹配，这里是按已选类别的预估，不是客户端实际命中结果。</p>
         <div className="flex flex-wrap gap-2">
           <input className="input-field" style={{ maxWidth: 360 }} placeholder="例如 www.youtube.com" value={testInput}
             onChange={e => setTestInput(e.target.value)}

@@ -886,19 +886,22 @@ export default function Nodes({ embedded = false } = {}) {
             const rate = all.length ? Math.round(onCount / all.length * 100) : 0
             const closed = !!closedGroups[s.id]
             return (
-            <section key={s.id} className="node-group-card">
+            <section key={s.id} id={`node-group-${s.id}`} className="node-group-card">
               <div className="node-group-head">
                 {(() => { const rg = regionOf(s); return (
                   <Flag flat code={rg.code} source={rg.source} title={`${s.name} · 跟随实例地区（${rg.source === 'manual' ? '手动设置' : 'IP 自动识别'}）`} />
                 ) })()}
                 <span className="node-group-name truncate">{s.name}</span>
+                {s.public_host ? <span className="node-pill is-gray">{s.public_host}</span> : null}
                 <span className="node-pill is-gray">节点 {all.length}</span>
                 <span className="lk-group-rate">
                   <Ring pct={rate} size={38} tone={rate >= 80 ? 'ok' : rate >= 50 ? 'warn' : 'bad'} />
-                  <span className="lk-group-rate-lab">在线率</span>
+                  <span className="lk-group-rate-lab">在线率 {rate}%</span>
                 </span>
-                <span className={`node-pill ${rate >= 80 ? 'is-green' : rate >= 50 ? 'is-amber' : 'is-red'}`}>在线率 {rate}%</span>
                 {userForwards ? <span className="node-pill is-gray">用户中转 {userForwards}</span> : null}
+                <button type="button" className="btn-ghost h-8" onClick={() => openCreateLine(s.id)}>
+                  <Icon name="plus" size={14} /> 加节点
+                </button>
                 <button type="button" className="node-group-toggle" aria-label={closed ? '展开分组' : '收起分组'}
                   onClick={() => setClosedGroups(m => ({ ...m, [s.id]: !m[s.id] }))}>
                   <Icon name={closed ? 'chev-r' : 'chev-l'} size={16} className={closed ? '' : 'node-chev-down'} />
@@ -1085,7 +1088,7 @@ export default function Nodes({ embedded = false } = {}) {
                 )
               })}
             </div>
-            <p className="text-[11.5px] text-ink-mut mt-1.5">选协议后只显示这一路需要的项。REALITY 不用证书；TLS 协议要先在设置里签发。</p>
+            <p className="text-[12px] text-ink-mut mt-1.5">选协议后只显示这一路需要的项。REALITY 不用证书；TLS 协议要先在设置里签发。</p>
           </div>
           <Field label="名称" hint="可留空，保存时按协议和端口生成">
             <input className="input-field" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="" autoFocus />

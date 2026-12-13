@@ -454,7 +454,7 @@ function UserRulesModal({ user, onClose, onSaved }) {
       </>
     }>
       <div className="space-y-4">
-        <p className="text-[12.5px] text-ink-mut leading-relaxed">
+        <p className="text-[12px] text-ink-mut leading-relaxed">
           只改这个用户的 Clash Meta 与 sing-box 订阅。跟随全局则用「分流」里的规则。节点仍由套餐决定，通用 URI 不受影响。
         </p>
         {!preset ? (
@@ -528,7 +528,7 @@ function UserDenyModal({ user, onClose, onSaved }) {
       </>
     }>
       <div className="space-y-4">
-        <p className="text-[12.5px] text-ink-mut leading-relaxed">{hint}</p>
+        <p className="text-[12px] text-ink-mut leading-relaxed">{hint}</p>
         <FilterTabs value={mode} onChange={setMode} items={siteFilterTabs} />
         {mode ? (
           <>
@@ -602,7 +602,7 @@ function UserAllowIPModal({ user, onClose, onSaved }) {
       </>
     }>
       <div className="space-y-4">
-        <p className="text-[12.5px] text-ink-mut leading-relaxed">
+        <p className="text-[12px] text-ink-mut leading-relaxed">
           只限制这个用户从填写的 IP 连接节点。留空则这个用户不限制。同一端口上的其他用户照常连接。Mieru 和 WireGuard 不生效。已建立的连接可能要重连。
         </p>
         <Field label="来源 IP" hint="每行一个 IP 或网段，最多 32 条。">
@@ -641,7 +641,7 @@ function CardPill({ tone = 'gray', children, title }) {
 }
 function CdPill({ tone = 'gray', children }) {
   return (
-    <span style={{ flex: 'none', fontSize: 11.5, fontWeight: 700, padding: '2.5px 9px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', fontVariantNumeric: 'tabular-nums', ...pillTones[tone] }}>{children}</span>
+    <span style={{ flex: 'none', fontSize: 11, fontWeight: 700, padding: '2.5px 9px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', fontVariantNumeric: 'tabular-nums', ...pillTones[tone] }}>{children}</span>
   )
 }
 function expiryPill(u) {

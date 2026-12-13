@@ -304,13 +304,13 @@ export default function Transit() {
                 const segColor = segTone === 'up' ? '#57B87C' : segTone === 'down' ? '#E58A8A' : '#CBD2DA'
                 const segText = probe?.state === 'busy' ? '测…' : probe?.state === 'ok' ? `${probe.ms} ms` : probe?.state === 'err' ? '失败' : '未测'
                 const latText = probe?.state === 'busy' ? '…' : probe?.state === 'ok' ? `${probe.ms} ms` : probe?.state === 'err' ? '失败' : '未检测'
-                const latColor = probe?.state === 'ok' ? '#257A47' : probe?.state === 'err' ? '#B23636' : 'var(--color-ink-mut)'
+                const latColor = probe?.state === 'ok' ? 'var(--lk-ok-fg)' : probe?.state === 'err' ? 'var(--lk-bad-fg)' : 'var(--color-ink-mut)'
                 const pill = (kind, name) => (
                   <span style={{
                     flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 999, fontSize: 14, fontWeight: 650, maxWidth: '100%',
                     ...(kind === 'entry'
                       ? (on
-                        ? { background: 'linear-gradient(135deg,#FA8A3D,#EE5E0D)', border: '1px solid transparent', color: '#fff', boxShadow: '0 9px 18px -6px rgba(238,94,13,.55)' }
+                        ? { background: 'var(--color-accent-grad)', border: '1px solid transparent', color: '#fff', boxShadow: '0 9px 18px -6px rgba(238,94,13,.55)' }
                         : { background: '#A8B0BC', border: '1px solid #A8B0BC', color: '#fff' })
                       : { background: 'linear-gradient(180deg,#F3FBF5,#EAF7EE)', border: '1px solid #BFE3CC', color: '#1E4630' }),
                   }}>
@@ -319,14 +319,14 @@ export default function Transit() {
                 )
                 const knob = (
                   <span style={{ flex: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5, margin: '0 3px' }}>
-                    <b style={{ width: 22, height: 22, borderRadius: '50%', background: '#fff', border: `1.5px solid ${segColor}`, color: segTone === 'up' ? '#257A47' : segTone === 'down' ? '#B23636' : '#707A8C', fontSize: 14, fontWeight: 800, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>›</b>
-                    <em style={{ fontStyle: 'normal', fontSize: 10.5, fontWeight: 700, color: segTone === 'up' ? '#257A47' : segTone === 'down' ? '#B23636' : '#707A8C', fontVariantNumeric: 'tabular-nums', background: '#fff', padding: '0.5px 5px', borderRadius: 5, boxShadow: '0 0 0 1px rgba(16,24,40,.05)', whiteSpace: 'nowrap' }}>{segText}</em>
+                    <b style={{ width: 22, height: 22, borderRadius: '50%', background: '#fff', border: `1.5px solid ${segColor}`, color: segTone === 'up' ? 'var(--lk-ok-fg)' : segTone === 'down' ? 'var(--lk-bad-fg)' : '#707A8C', fontSize: 14, fontWeight: 800, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>›</b>
+                    <em style={{ fontStyle: 'normal', fontSize: 11, fontWeight: 700, color: segTone === 'up' ? 'var(--lk-ok-fg)' : segTone === 'down' ? 'var(--lk-bad-fg)' : '#707A8C', fontVariantNumeric: 'tabular-nums', background: '#fff', padding: '0.5px 5px', borderRadius: 5, boxShadow: '0 0 0 1px rgba(16,24,40,.05)', whiteSpace: 'nowrap' }}>{segText}</em>
                   </span>
                 )
                 return (
                 <article key={row.id} className="card" style={{ padding: '18px 20px', marginBottom: 16, background: row.enabled ? undefined : '#FAFAFB' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    <span className="machine-name truncate" style={{ fontSize: 17.5, minWidth: 0 }} title={cardTitle(row, packageName)}>{cardTitle(row, packageName)}</span>
+                    <span className="machine-name truncate" style={{ fontSize: 18, minWidth: 0 }} title={cardTitle(row, packageName)}>{cardTitle(row, packageName)}</span>
                     <Badge tone="muted">{row.kind === 'port' ? '端口' : '链式'}</Badge>
                     {row.auth_hold ? <Badge tone="warn">已取消授权</Badge> : null}
                     {!row.enabled && !row.auth_hold ? <Badge tone="muted">停用</Badge> : null}
@@ -363,7 +363,7 @@ export default function Transit() {
                       </span>
                       {pill('landing', landName)}
                       <span style={{ marginLeft: 18, flex: 'none', textAlign: 'right' }}>
-                        <span style={{ display: 'block', fontSize: 17.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: latColor }}>{on ? latText : '—'}</span>
+                        <span style={{ display: 'block', fontSize: 18, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: latColor }}>{on ? latText : '—'}</span>
                         <span style={{ display: 'block', fontSize: 12, color: 'var(--color-ink-mut)', marginTop: 2 }}>{on ? '入口到落地' : '停用中'}</span>
                       </span>
                     </div>
@@ -373,14 +373,14 @@ export default function Transit() {
                       <span style={{ display: 'flex', alignItems: 'center', height: 40, paddingLeft: 27 }} aria-hidden="true">
                         <i style={{ alignSelf: 'stretch', borderLeft: `2.5px ${segTone === 'up' ? 'solid' : 'dashed'} ${segColor}` }} />
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, marginLeft: 12 }}>
-                          <b style={{ width: 22, height: 22, flex: 'none', borderRadius: '50%', background: '#fff', border: `1.5px solid ${segColor}`, color: segTone === 'up' ? '#257A47' : segTone === 'down' ? '#B23636' : '#707A8C', fontSize: 14, fontWeight: 800, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: 'rotate(90deg)' }}>›</b>
-                          <em style={{ fontStyle: 'normal', fontSize: 11, fontWeight: 700, color: segTone === 'up' ? '#257A47' : segTone === 'down' ? '#B23636' : '#707A8C', fontVariantNumeric: 'tabular-nums', background: '#fff', padding: '1px 6px', borderRadius: 5, boxShadow: '0 0 0 1px rgba(16,24,40,.05)', whiteSpace: 'nowrap' }}>{segText}</em>
+                          <b style={{ width: 22, height: 22, flex: 'none', borderRadius: '50%', background: '#fff', border: `1.5px solid ${segColor}`, color: segTone === 'up' ? 'var(--lk-ok-fg)' : segTone === 'down' ? 'var(--lk-bad-fg)' : '#707A8C', fontSize: 14, fontWeight: 800, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: 'rotate(90deg)' }}>›</b>
+                          <em style={{ fontStyle: 'normal', fontSize: 11, fontWeight: 700, color: segTone === 'up' ? 'var(--lk-ok-fg)' : segTone === 'down' ? 'var(--lk-bad-fg)' : '#707A8C', fontVariantNumeric: 'tabular-nums', background: '#fff', padding: '1px 6px', borderRadius: 5, boxShadow: '0 0 0 1px rgba(16,24,40,.05)', whiteSpace: 'nowrap' }}>{segText}</em>
                         </span>
                       </span>
                       <span style={{ display: 'flex' }}>{pill('landing', landName)}</span>
                       <span style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
                         <span style={{ fontSize: 12, color: 'var(--color-ink-mut)' }}>{on ? '入口到落地' : '停用中'}</span>
-                        <span style={{ fontSize: 17.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: latColor }}>{on ? latText : '—'}</span>
+                        <span style={{ fontSize: 18, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: latColor }}>{on ? latText : '—'}</span>
                       </span>
                     </div>
                   </div>
@@ -448,7 +448,7 @@ export default function Transit() {
                 </Field>
               </div>
               <div className="mt-1 flex items-center justify-between gap-3">
-                <span className="min-w-0 text-[11.5px] text-ink-mut">
+                <span className="min-w-0 text-[12px] text-ink-mut">
                   {connectShown ? `别人连接 ${connectShown}` : '端口留空时，保存后才有连接地址'}
                 </span>
                 {probeButton}
@@ -458,7 +458,7 @@ export default function Transit() {
             <Field as="div" label="落地">
               <textarea className="input-field font-mono min-h-[88px]" value={f.exit_uri} onChange={e => setF({ ...f, exit_uri: e.target.value })} placeholder="ss:// 或 vless:// 或 socks5://user:pass@地址:端口" />
               <div className="mt-1 flex items-center justify-between gap-3">
-                <span className="min-w-0 text-[11.5px] text-ink-mut">直接粘贴 vless://、ss://、trojan:// 或 socks5://，编码过的链接会自动识别</span>
+                <span className="min-w-0 text-[12px] text-ink-mut">直接粘贴 vless://、ss://、trojan:// 或 socks5://，编码过的链接会自动识别</span>
                 {probeButton}
               </div>
             </Field>

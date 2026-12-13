@@ -22,7 +22,7 @@ function sortRows(rows, s) {
 function Th({ label, k, sort, onSort, right }) {
   const on = sort.key === k
   return (
-    <th className={right ? 'text-right' : undefined}>
+    <th className={right ? 'text-right' : undefined} aria-sort={on ? (sort.dir > 0 ? 'ascending' : 'descending') : undefined}>
       <button type="button" className="th-sort" onClick={() => onSort(k)}>
         {label}
         <svg className={`sort-mark${on ? ' is-on' : ''}`} width="8" height="13" viewBox="0 0 8 13" aria-hidden="true">
