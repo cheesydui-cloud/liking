@@ -1030,7 +1030,7 @@ export default function Nodes() {
                           <div style={{ minWidth: 0, flex: 1 }}>
                             <div className="lk-c-name" title={inb.name}>{inb.name}</div>
                             <div className="lk-c-sub" title={[`端口 ${inb.port}`, `全站 ${fmtBytes(used)}`, ...extras].join(' · ')}>
-                              端口 {inb.port} · 全站 {fmtBytes(used)}{extras.length ? ` · ${extras.join(' · ')}` : ''}
+                              <span className="lk-sub-txt">端口 {inb.port} · 全站 {fmtBytes(used)}{extras.length ? ` · ${extras.join(' · ')}` : ''}</span>
                               <button type="button" className="lk-mini-copy" title="复制节点链接" aria-label="复制节点链接" onClick={() => copyShare(inb)}>
                                 <Icon name="copy" size={11} />
                               </button>

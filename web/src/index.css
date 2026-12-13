@@ -4569,6 +4569,10 @@ html.dark .lk-stat-ico.is-ink,html.dark .lk-stat-ico.is-ok,html.dark .lk-stat-ic
 .lk-group-rate{display:inline-flex;align-items:center;gap:8px;flex:none}
 .lk-group-rate-lab{font-size: var(--fs-caption);color:var(--color-ink-mut);font-weight:600}
 .lk-mini-copy{flex:none;width:22px;height:22px;border:1px solid var(--color-line);background:var(--color-surface);border-radius:6px;color:#98A2B3;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 1px 1px rgba(16,24,40,.05);vertical-align:-5px;margin-left:6px}
+/* 副行带复制钮时改 flex：文字 span 可省略号截断，按钮永不被 nowrap+overflow 裁出（v0.9.1） */
+.lk-c-sub:has(.lk-mini-copy){display:flex;align-items:center;gap:2px}
+.lk-c-sub .lk-sub-txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lk-c-sub .lk-mini-copy{flex:none}
 .lk-mini-copy:hover{color:#C2410C;border-color:#FDBA74}
 .lk-empty-card{border:1.5px dashed #D3D9E0;border-radius:16px;background:linear-gradient(180deg,#FCFDFD,#F7F9FB);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:30px 16px;color:var(--color-ink-mut);text-align:center}
 html.dark .lk-empty-card{background:var(--color-surface);border-color:var(--color-line)}
@@ -4640,14 +4644,11 @@ html.dark .lk-empty-card{background:var(--color-surface);border-color:var(--colo
 /* 卡脚一律沉底：卡身 flex:1 撑高 + 卡脚 margin-top:auto 兜底 */
 .lk-c-foot{margin-top:auto}
 .lk-c-body{padding-bottom:12px}
-/* 告警带统一最小高，无告警时用同尺寸占位（.lk-band-ph），数据区起点对齐 */
+/* 告警带统一最小高；无告警时不占位（v0.9.1 取消 .lk-band-ph 同高占位，空带过大） */
 .lk-band{min-height:45px;box-sizing:border-box}
-.lk-band-ph{margin:13px 20px 0;height:45px;flex:none}
 /* 套餐卡脚沉底（特性清单底部留白保底间距） */
 .pkg-card-foot{margin-top:auto}
 .pkg-feat2{padding-bottom:22px}
-@media (max-width:640px){.lk-band-ph{margin:11px 16px 0}}
-
 /* v0.4.6 全屏补完：推翻 ≥1680px 时把 .app-shell 收成 min(1600px, 16:9) 靠左留白的旧规则，
    大屏整页自适应铺满；弹窗与 toast 位置随之恢复全视口口径。 */
 @media (min-width:1680px){
@@ -4879,10 +4880,9 @@ html.ux-admin .lk-ecard,.lk-ecard{border:2px solid #2F333A;box-shadow:0 1px 2px 
 html.dark .lk-ecard{border:2px solid #2F333A;box-shadow:none}
 html.ux-admin .lk-ecard.drag-float{box-shadow:0 18px 32px rgba(16,24,40,.14),0 28px 56px rgba(16,24,40,.16)}
 @media (hover:hover) and (pointer:fine){.lk-ecard:hover{box-shadow:0 2px 4px rgba(16,24,40,.06),0 10px 22px -10px rgba(16,24,40,.14)}}
-.lk-c-head{padding:15px 16px 0}
+.lk-c-head{padding:12px 16px 0}
 .lk-c-body{padding:11px 16px 4px;gap:9px}
-.lk-band{margin:11px 16px 0}
-.lk-band-ph{margin:11px 16px 0}
+.lk-band{margin:10px 16px 0}
 .lk-c-foot{padding:7px 10px}
 .lk-foot-btn{height:32px}
 .lk-c-foot .more-menu .row-act{height:32px}
@@ -4953,4 +4953,74 @@ html.dark .fwd-card{border:2px solid #2F333A;box-shadow:none}
   .brandbar .sidebar-head{flex:0 1 auto;min-width:0}
   .brandbar .admin-name,.brandbar .admin-chev{display:none}
   .brandbar .admin-capsule{padding:4px 6px}
+}
+
+/* ===== v0.9.1 手机端整修（390×844 逐页盘点 + 真实点击演练后定版） =====
+   实测根因：
+   1) .toast-stack 在 ≤639px 被旧规则同时设 top 与 bottom，空容器也拉伸成近全屏
+      隐形层（366×816），又处在 #root 最高层，吞掉页面上几乎全部点击——
+      「很多按钮点了没反应」的头号根因。修法：整层 pointer-events:none（有 toast 时
+      卡片自身恢复 auto），窄屏改底部停靠、只锚 bottom 不再双锚拉伸。
+   2) 多代样式叠加让旧移动热区规则被高优先级皮肤规则压过：html.ux-admin 的
+      .filter-tab{height:28px} 压过移动段的 40px；文件尾 .brandbar .btn-ghost 被压到 38px。
+      本段位于文件末尾、同级或更高优先级，把热区一次性收齐（目标 ≥40px，主按钮 44px）。
+   3) 值班台待办行：胶囊+计数+箭头+「标记已处理」把正文挤到约 20px 宽逐字竖排，
+      改为正文整行换到第二行。
+   全部规则只在 ≤639px 生效（toast 的 pointer-events 除外，桌面该层不拉伸、行为不变）。 */
+.toast-stack { pointer-events: none; }
+.toast-stack > * { pointer-events: auto; }
+
+/* 图标防压扁：按钮自身又是 flex 子项时，其内 svg 会被压成 2px 宽——v0.9.0 顶栏
+   汉堡/搜索图标因此只剩一个小点（按钮可点但看不见）。图标一律不参与收缩。 */
+.btn-ghost > svg, .icon-btn > svg, .btn-primary > svg, .btn-danger > svg, .topbar-search > svg { flex: none; }
+
+@media (max-width: 639px) {
+  html body .toast-stack {
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    max-height: 55dvh;
+  }
+  /* 顶栏：按钮恢复 44px；密度切换在手机上让位（单列布局用不上，避免顶栏挤爆） */
+  .brandbar .btn-ghost { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  .brandbar .density-toggle { display: none; }
+  /* 筛选/分段页签：压过 ux-admin 28px */
+  html.ux-admin .filter-tab, html.ux-admin .lk-tab,
+  .filter-tab, .lk-tab { height: 40px; min-height: 40px; }
+  /* 通用图标按钮与行内动作 */
+  .icon-btn { width: 44px; height: 44px; }
+  .row-act, .linkish { min-height: 40px; }
+  .more-menu-item { min-height: 44px; justify-content: center; padding-top: 10px; padding-bottom: 10px; }
+  .more-menu-pop { max-width: calc(100vw - 24px); }
+  .lk-foot-btn { height: 40px; }
+  .lk-c-foot .more-menu .row-act { height: 40px; }
+  .lk-band button { min-height: 36px; }
+  /* 小图标按钮：视觉尺寸略放大 + 透明外扩热区，不改布局 */
+  .node-check { position: relative; width: 22px; height: 22px; }
+  .node-check::after { content: ""; position: absolute; inset: -10px; }
+  .lk-mini-copy { position: relative; }
+  .lk-mini-copy::after { content: ""; position: absolute; inset: -9px; }
+  .pkg-card .r-linkbtn, html.ux-admin .row-item .r-linkbtn { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 10px; }
+  .lk-anchor-link { display: inline-flex; align-items: center; min-height: 36px; padding: 4px 0; }
+  .dash-panel-link { display: inline-flex; align-items: center; min-height: 36px; }
+  .node-group-toggle { width: 44px; height: 44px; }
+  .uc-name { min-height: 36px; }
+  /* 设置：子导航与原生勾选框 */
+  .settings-nav button { height: 44px; }
+  .settings-layout input[type="checkbox"], .settings-layout input[type="radio"] { width: 20px; height: 20px; flex: none; }
+  /* 命令面板条目 */
+  .cmdk-item { min-height: 44px; }
+  /* 登录页密码可见切换 */
+  .login-box .relative .btn-ghost { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  /* 值班台待办行重排：胶囊/计数/箭头第一行，正文整行第二行，处理按钮落到行尾 */
+  .todo-row { flex-wrap: wrap; row-gap: 8px; }
+  /* basis 需 !important：Link 带内联 flex:1（basis 0%），不覆盖就会缩而不换行 */
+  .todo-row > a { flex: 1 1 100% !important; flex-wrap: wrap; row-gap: 8px; }
+  .todo-row > a .health-num { margin-left: auto; }
+  .todo-row .todo-text { order: 3; flex: 1 1 100%; }
+  .todo-row > .row-act { margin-left: auto; }
+  /* 底部粘性条避让安全区 */
+  .batch-bar { bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .sticky-save { bottom: calc(10px + env(safe-area-inset-bottom)); }
 }

@@ -1,9 +1,10 @@
 // AlertBand（蓝图组件）：卡内告警带（时钟偏移 / 可升级 / 未安装等）。
-// 标记与 v0.4.6 Servers 页 .lk-band 一致；无告警时用 Placeholder 占同高空位。
+// 标记与 v0.4.6 Servers 页 .lk-band 一致；无告警时不渲染、不占位（v0.9.1 起：
+// 旧版用同高占位撑出卡头与数据面板之间的空带，被用户实拍指出后取消）。
 import { Icon } from '../ui'
 
 export function AlertBand({ band }) {
-  if (!band) return <div className="lk-band-ph" aria-hidden="true" />
+  if (!band) return null
   return (
     <div className={`lk-band is-${band.tone}`}>
       <Icon name={band.tone === 'info' ? 'spark' : 'warning'} size={15} />

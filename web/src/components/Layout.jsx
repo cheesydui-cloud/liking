@@ -362,6 +362,11 @@ export function Layout({ children }) {
         </div>
           {pageTitle ? <div className="lg:hidden text-[14px] font-medium truncate">{pageTitle}</div> : null}
           {isAdmin && !userView ? (
+            <button type="button" className="btn-ghost h-11 w-11 px-0 md:hidden" onClick={() => setCmdk(true)} aria-label="全局搜索">
+              <Icon name="search" size={17} />
+            </button>
+          ) : null}
+          {isAdmin && !userView ? (
             <button type="button" className="topbar-search hidden md:flex" onClick={() => setCmdk(true)} aria-label="全局搜索">
               <Icon name="search" size={15} />
               <span className="flex-1 text-left">搜索用户、节点、实例、套餐</span>
@@ -374,7 +379,7 @@ export function Layout({ children }) {
           {isAdmin && !userView ? (
             <>
               <Tip text={compact ? '切换舒适密度' : '切换紧凑密度'}>
-                <button type="button" className="btn-ghost h-9 w-9 px-0" aria-label={compact ? '切换舒适密度' : '切换紧凑密度'} onClick={() => setCompact(v => !v)}>
+                <button type="button" className="btn-ghost density-toggle h-9 w-9 px-0" aria-label={compact ? '切换舒适密度' : '切换紧凑密度'} onClick={() => setCompact(v => !v)}>
                   <Icon name="bars" size={15} />
                 </button>
               </Tip>

@@ -1,7 +1,7 @@
 package version
 
 // Version is the panel/agent release string. Install and hello frames report it.
-const Version = "0.9.0"
+const Version = "0.9.1"
 
 // VersionMarkerPrefix is searched for in the agent file. A bare version is not
 // enough: the linker glues adjacent rodata, so v0.3.0's only copy of "0.3.0"
@@ -11,7 +11,7 @@ const VersionMarkerPrefix = "liking-version="
 
 // VersionMarker is one string literal. A const concatenation can be split, and
 // then the agent file would not contain the bytes the panel looks for.
-const VersionMarker = "liking-version=0.9.0"
+const VersionMarker = "liking-version=0.9.1"
 
 // linkedMarker is read at init so the linker keeps VersionMarker in every
 // binary that imports this package. A const-only use can be folded away.
@@ -26,6 +26,15 @@ func init() {
 	}
 }
 
+// v0.9.1: mobile overhaul — the empty toast layer no longer swallows
+// taps (it stretched over the whole phone screen), touch targets are
+// unified at 40–44px in one end-of-file mobile section that outranks
+// the legacy skins, the topbar gains a mobile command-palette entry,
+// todo rows wrap instead of crushing their text, squished 2px topbar
+// icons render again, the node copy button is never clipped by its
+// own row, and server cards drop the reserved alert placeholder
+// (card height 477→418px). No backend or schema changes.
+//
 // v0.8.0: refactor stage 4 (wrap-up) — remaining pages tokenized,
 // half-pixel font sizes folded into the token scale, accessibility
 // fixes (cmdk focus ring, Esc handling, aria-sort), the network page
