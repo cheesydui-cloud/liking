@@ -788,7 +788,15 @@ func (s *Server) handleBatchUsers(w http.ResponseWriter, r *http.Request) {
 				out = append(out, rec)
 				continue
 			}
-			_ = db.SetPackageExpiry(s.DB, u.ID, u.ExpiresAt)
+			// BUG-03: user_packages carries its own expires_at and
+			// UserAccessOK checks both copies. Dropping this error used
+			// to report success while the user stayed blocked by the
+			// stale package expiry.
+			if err := db.SetPackageExpiry(s.DB, u.ID, u.ExpiresAt); err != nil {
+				rec.Error = "同步套餐到期失败: " + err.Error()
+				out = append(out, rec)
+				continue
+			}
 		case "reset_traffic":
 			if err := db.ResetUserTraffic(s.DB, u.ID); err != nil {
 				rec.Error = err.Error()

@@ -61,8 +61,11 @@ export function ServerHistory({ points }) {
 export function ServerDataPanel({ s, used, quotaPct, history }) {
   const cpuPct = s.cpu_percent != null && s.cpu_percent !== '' ? Number(s.cpu_percent) : null
   const memTotal = Number(s.mem_total) || 0
-  const memUsed = memTotal > 0 ? Math.max(0, memTotal - (Number(s.mem_avail) || 0)) : 0
-  const memPct = memTotal > 0 ? Math.round(memUsed * 100 / memTotal) : null
+  // FE-02：老 Agent 缺 mem_avail 字段时视为无内存数据（与 CPU 的 null 守卫同口径），
+  // memPct=null 后内存环/数值整段不渲染，不再用 memTotal 冒充已用显示假 100%。
+  const hasMemAvail = s.mem_avail != null && s.mem_avail !== '' && Number.isFinite(Number(s.mem_avail))
+  const memUsed = memTotal > 0 && hasMemAvail ? Math.max(0, memTotal - Number(s.mem_avail)) : 0
+  const memPct = memTotal > 0 && hasMemAvail ? Math.round(memUsed * 100 / memTotal) : null
   const load = s.load_milli ? (Number(s.load_milli) / 1000).toFixed(2) : null
   const uptime = fmtUptime(s.uptime_sec)
   const daily = daily7Of(s)

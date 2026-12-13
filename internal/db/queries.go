@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"liking/internal/geoip"
@@ -26,18 +27,73 @@ func RandomHex(n int) (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
+// Settings are read on hot paths (ClockNow/Timezone run inside traffic
+// accounting, enforce and most requests) but written rarely, so reads go
+// through a process-local cache (O-B5). SetSetting updates the cache
+// entry it wrote; whole-table rewrites that bypass SetSetting (backup
+// Import) must call InvalidateSettingsCache. Keyed by *sql.DB so
+// independent databases (tests, reopened files) never share values.
+var settingsCache = struct {
+	sync.Mutex
+	byDB map[*sql.DB]map[string]string
+}{byDB: map[*sql.DB]map[string]string{}}
+
+func cachedSetting(d *sql.DB, key string) (string, bool) {
+	settingsCache.Lock()
+	defer settingsCache.Unlock()
+	m, ok := settingsCache.byDB[d]
+	if !ok {
+		return "", false
+	}
+	v, ok := m[key]
+	return v, ok
+}
+
+func storeSettingCache(d *sql.DB, key, value string) {
+	settingsCache.Lock()
+	defer settingsCache.Unlock()
+	m, ok := settingsCache.byDB[d]
+	if !ok {
+		m = map[string]string{}
+		settingsCache.byDB[d] = m
+	}
+	m[key] = value
+}
+
+// InvalidateSettingsCache drops every cached setting for d. Call after
+// any write path that replaces settings rows without going through
+// SetSetting (backup restore).
+func InvalidateSettingsCache(d *sql.DB) {
+	settingsCache.Lock()
+	defer settingsCache.Unlock()
+	delete(settingsCache.byDB, d)
+}
+
 func GetSetting(d *sql.DB, key string) (string, error) {
+	if v, ok := cachedSetting(d, key); ok {
+		return v, nil
+	}
 	var v string
 	err := d.QueryRow(`SELECT value FROM settings WHERE key=?`, key).Scan(&v)
 	if err == sql.ErrNoRows {
+		storeSettingCache(d, key, "")
 		return "", nil
 	}
-	return v, err
+	if err != nil {
+		return "", err
+	}
+	storeSettingCache(d, key, v)
+	return v, nil
 }
 
 func SetSetting(d *sql.DB, key, value string) error {
-	_, err := d.Exec(`INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
-	return err
+	if _, err := d.Exec(`INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value); err != nil {
+		return err
+	}
+	// Write-through: the new value (e.g. timezone) is visible to the very
+	// next read in this process, no TTL lag.
+	storeSettingCache(d, key, value)
+	return nil
 }
 
 func SettingInt(d *sql.DB, key string, fallback int) int {
@@ -485,11 +541,18 @@ func AddTrafficBatch(d *sql.DB, day string, items []TrafficWrite) error {
 }
 
 func DeleteUser(d *sql.DB, id int64) error {
-	if _, err := d.Exec(`DELETE FROM tg_binds WHERE user_id=?`, id); err != nil {
+	tx, err := d.Begin()
+	if err != nil {
 		return err
 	}
-	_, err := d.Exec(`DELETE FROM users WHERE id=?`, id)
-	return err
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM tg_binds WHERE user_id=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM users WHERE id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func PutSession(d *sql.DB, token string, userID, expiresAt int64) error {
@@ -1252,34 +1315,60 @@ func CopyPackagePolicy(dst *User, p *Package) {
 }
 
 func DeletePackage(d *sql.DB, id int64) error {
-	if _, err := d.Exec(`DELETE FROM package_forwards WHERE package_id=?`, id); err != nil {
-		return err
-	}
-	if _, err := d.Exec(`DELETE FROM user_packages WHERE package_id=?`, id); err != nil {
-		return err
-	}
-	_, err := d.Exec(`DELETE FROM packages WHERE id=?`, id)
-	return err
-}
-
-func BindUserPackage(d *sql.DB, userID, packageID, expiresAt int64) error {
-	_, err := d.Exec(`INSERT INTO user_packages(user_id,package_id,bound_at,expires_at) VALUES(?,?,?,?)
-		ON CONFLICT(user_id) DO UPDATE SET package_id=excluded.package_id, bound_at=excluded.bound_at, expires_at=excluded.expires_at`,
-		userID, packageID, now(), expiresAt)
+	tx, err := d.Begin()
 	if err != nil {
 		return err
 	}
-	_, err = d.Exec(`UPDATE users SET cycle_start=?, used_up=0, used_down=0, expires_at=? WHERE id=?`, now(), expiresAt, userID)
-	return err
-}
-
-// SetPackageExpiry updates expiry only. Does not reset traffic (unlike BindUserPackage).
-func SetPackageExpiry(d *sql.DB, userID, expiresAt int64) error {
-	if _, err := d.Exec(`UPDATE users SET expires_at=? WHERE id=?`, expiresAt, userID); err != nil {
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM package_forwards WHERE package_id=?`, id); err != nil {
 		return err
 	}
-	_, err := d.Exec(`UPDATE user_packages SET expires_at=? WHERE user_id=?`, expiresAt, userID)
-	return err
+	if _, err := tx.Exec(`DELETE FROM user_packages WHERE package_id=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM packages WHERE id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// BindUserPackage swaps the package and resets the billing cycle as one
+// transaction: a failure halfway must not leave the new package bound
+// with the old cycle/usage still in place (BUG-04).
+func BindUserPackage(d *sql.DB, userID, packageID, expiresAt int64) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO user_packages(user_id,package_id,bound_at,expires_at) VALUES(?,?,?,?)
+		ON CONFLICT(user_id) DO UPDATE SET package_id=excluded.package_id, bound_at=excluded.bound_at, expires_at=excluded.expires_at`,
+		userID, packageID, now(), expiresAt); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE users SET cycle_start=?, used_up=0, used_down=0, expires_at=? WHERE id=?`, now(), expiresAt, userID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SetPackageExpiry updates expiry only. Does not reset traffic (unlike
+// BindUserPackage). Both copies of the expiry (users + user_packages)
+// move in one transaction: UserAccessOK reads both, so a half-applied
+// update would leave the user blocked by the stale copy (BUG-03/04).
+func SetPackageExpiry(d *sql.DB, userID, expiresAt int64) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE users SET expires_at=? WHERE id=?`, expiresAt, userID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE user_packages SET expires_at=? WHERE user_id=?`, expiresAt, userID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func UnbindUserPackage(d *sql.DB, userID int64) error {

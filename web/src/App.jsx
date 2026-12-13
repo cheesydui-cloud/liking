@@ -1,19 +1,22 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { UserProvider, useUser, Layout } from './components/Layout'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import Login from './pages/Login'
-import Dashboard from './pages/Dashboard'
-import Network from './pages/Network'
-import Users from './pages/Users'
-import Packages from './pages/Packages'
-import Forwards from './pages/Forwards'
-import Traffic from './pages/Traffic'
-import Settings from './pages/Settings'
-import Subscribe from './pages/Subscribe'
-import My from './pages/My'
-import MyNodes from './pages/MyNodes'
-import MyForwards from './pages/MyForwards'
-import Transit from './pages/Transit'
+// O-F2：路由级懒加载——页面全部改为 React.lazy 动态 import，首屏只下主 chunk，
+// 各页 chunk 在导航时按需加载；加载兜底统一走下方 Loading（配合 ErrorBoundary 不白屏）。
+const Login = lazy(() => import('./pages/Login'))
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Network = lazy(() => import('./pages/Network'))
+const Users = lazy(() => import('./pages/Users'))
+const Packages = lazy(() => import('./pages/Packages'))
+const Forwards = lazy(() => import('./pages/Forwards'))
+const Traffic = lazy(() => import('./pages/Traffic'))
+const Settings = lazy(() => import('./pages/Settings'))
+const Subscribe = lazy(() => import('./pages/Subscribe'))
+const My = lazy(() => import('./pages/My'))
+const MyNodes = lazy(() => import('./pages/MyNodes'))
+const MyForwards = lazy(() => import('./pages/MyForwards'))
+const Transit = lazy(() => import('./pages/Transit'))
 import { BrandMark } from './components/ui'
 
 function Loading() {
@@ -36,7 +39,9 @@ function AuthLayout() {
   return (
     <Layout>
       <ErrorBoundary key={loc.pathname}>
-        <Outlet />
+        <Suspense fallback={<Loading />}>
+          <Outlet />
+        </Suspense>
       </ErrorBoundary>
     </Layout>
   )
@@ -66,7 +71,7 @@ export default function App() {
     <BrowserRouter useTransitions={false}>
       <UserProvider>
         <Routes>
-          <Route path="/login" element={<Login />} />
+          <Route path="/login" element={<Suspense fallback={<Loading />}><Login /></Suspense>} />
           <Route element={<AuthLayout />}>
             <Route path="/my" element={<My />} />
             <Route path="/my/settings" element={<MySettings />} />

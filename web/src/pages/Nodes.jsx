@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { noteApply } from '../lib/applyNote'
 import { copyText } from '../lib/copy'
@@ -418,27 +418,34 @@ export default function Nodes({ embedded = false } = {}) {
   const [latency, setLatency] = useState({})
   const [closedGroups, setClosedGroups] = useState({})
   const ops = useRef(createOpLock())
+  const listSeq = useRef(0)
   const loadRef = useRef(() => {})
   const order = useCardOrder('inbounds', () => loadRef.current())
 
+  // FE-01：load/轮询带 listSeq 序号守卫（同 Users/Servers），旧响应不得覆盖新数据。
   const load = async () => {
+    const seq = ++listSeq.current
     const started = order.generation()
     try {
       const g = cacheGen()
       const [a, b, c, d] = await Promise.all([
         api.get('/servers'), api.get('/inbounds'), api.get('/certs'), api.get('/profiles'),
       ])
+      if (seq !== listSeq.current) return
       setServers(putList('servers', asArray(a.servers), g))
       setList(prev => putList('inbounds', order.applyIncoming(prev, asArray(b.inbounds), started), g))
       setCerts(putList('certs', asArray(c.certs), g))
       setProfiles(putList('profiles', asArray(d.profiles), g))
-    } catch (e) { toast(e.message, 'error') }
-    finally { setReady(true) }
+    } catch (e) {
+      if (seq !== listSeq.current) return
+      toast(e.message, 'error')
+    } finally { if (seq === listSeq.current) setReady(true) }
   }
   loadRef.current = load
   useEffect(() => {
     load()
     return startPoll(async (signal) => {
+      const seq = ++listSeq.current
       const started = order.generation()
       const g = cacheGen()
       try {
@@ -446,11 +453,13 @@ export default function Nodes({ embedded = false } = {}) {
           api.get('/servers', signal),
           api.get('/inbounds', signal),
         ])
+        if (seq !== listSeq.current) return
         setServers(putList('servers', asArray(a.servers), g))
         setList(prev => putList('inbounds', order.applyIncoming(prev, asArray(b.inbounds), started), g))
         setPollErr('')
       } catch (e) {
         if (isAbort(e)) return
+        if (seq !== listSeq.current) return
         setPollErr('实时刷新失败，显示的是上次成功数据')
         throw e
       }
@@ -485,6 +494,25 @@ export default function Nodes({ embedded = false } = {}) {
     return () => window.removeEventListener('lk-add-node', handler)
   }, [embedded])
 
+  // FE-03：已停留在本页时再跳 ?q= 链接要同步搜索词（参数缺席时不覆盖手动输入）；
+  // focus-node 在每次新导航（location.key 变化）时重置已定位标记，使同 id 直达可再次定位。
+  const location = useLocation()
+  const qParamSeen = useRef(params.get('q'))
+  useEffect(() => {
+    const qv = params.get('q')
+    if (qv !== qParamSeen.current) {
+      qParamSeen.current = qv
+      if (qv != null) setQ(qv)
+    }
+  }, [params])
+  const focusKeySeen = useRef(location.key)
+  useEffect(() => {
+    if (focusKeySeen.current !== location.key) {
+      focusKeySeen.current = location.key
+      if (focusNodeId) focusDoneRef.current = ''
+    }
+  }, [location.key, focusNodeId])
+
   // ⌘K 焦点定位：?focus-node=<id>，先展开所在分组，再滚动到卡片并临时高亮
   useEffect(() => {
     if (!focusNodeId || !ready) return
@@ -502,7 +530,7 @@ export default function Nodes({ embedded = false } = {}) {
     requestAnimationFrame(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }))
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
     flashTimerRef.current = setTimeout(() => setFlashNodeId(''), 2400)
-  }, [focusNodeId, ready, list, closedGroups])
+  }, [focusNodeId, ready, list, closedGroups, location.key])
 
   useEffect(() => () => { if (flashTimerRef.current) clearTimeout(flashTimerRef.current) }, [])
 

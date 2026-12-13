@@ -34,9 +34,13 @@ type Server struct {
 	metricsMu    sync.Mutex // stage-3 per-minute metrics throttle
 	metricsMin   map[int64]int64
 	pipelineHour int64 // last hour CleanupPipeline ran for
-	tgKBClear    sync.Mutex
-	certCache    panelCertCache
-	CFAPI        string // test override for Cloudflare API base URL
+
+	probeTodosMu    sync.Mutex // O-N2 probeTodos result cache
+	probeTodosAt    time.Time
+	probeTodosCache []dashTodo
+	tgKBClear       sync.Mutex
+	certCache       panelCertCache
+	CFAPI           string // test override for Cloudflare API base URL
 }
 
 func New(d *sql.DB) (*Server, error) {
@@ -145,6 +149,9 @@ func (s *Server) Router() http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAdmin)
 			r.Get("/api/dashboard", s.handleDashboard)
+			r.Post("/api/todos/dismiss", s.handleDismissTodo)
+			r.Post("/api/todos/restore", s.handleRestoreTodo)
+			r.Get("/api/todos/dismissals", s.handleListTodoDismissals)
 			r.Get("/api/traffic", s.handleTraffic)
 			r.Get("/api/traffic.csv", s.handleTrafficCSV)
 			r.Get("/api/traffic/month", s.handleTrafficMonth)

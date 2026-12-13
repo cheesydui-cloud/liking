@@ -224,6 +224,9 @@ func (s *Server) enforceOnce() {
 	touched := map[int64]struct{}{}
 	nowT := db.ClockNow(s.DB)
 	now := nowT.Unix()
+	// O-B1: server list + quota totals are round-level aggregates;
+	// compute them once here instead of inside every ProvisionUser.
+	provCtx := corecfg.NewProvisionContext(s.DB)
 	for _, u := range users {
 		if u.Role == "admin" {
 			// Admin clients are provisioned on inbound changes and 用户页, not every 30s.
@@ -234,11 +237,19 @@ func (s *Server) enforceOnce() {
 			pkg, _ = db.GetPackage(s.DB, *u.PackageID)
 		}
 		if shouldResetAt(u, pkg, nowT) {
-			_ = db.ResetUserTraffic(s.DB, u.ID)
+			// BUG-06: if the reset did not land, the in-memory user
+			// must not be treated as reset — ProvisionUser would
+			// re-enable a user the DB still counts as over quota,
+			// and the two would fight every round. Skip this user
+			// for this round instead.
+			if err := db.ResetUserTraffic(s.DB, u.ID); err != nil {
+				log.Printf("enforce: reset traffic user %d: %v (skipped this round)", u.ID, err)
+				continue
+			}
 			u.UsedUp, u.UsedDown = 0, 0
 			u.CycleStart = now
 		}
-		ids, err := corecfg.ProvisionUser(s.DB, u)
+		ids, err := corecfg.ProvisionUserWithContext(s.DB, u, provCtx)
 		if err != nil {
 			continue
 		}

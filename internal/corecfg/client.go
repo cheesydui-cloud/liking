@@ -8,7 +8,35 @@ import (
 	"liking/internal/db"
 )
 
+// ProvisionContext carries the round-level aggregates ProvisionUser
+// needs. Server quota totals come from a full traffic_daily GROUP BY;
+// computing them once per enforce round instead of once per user is
+// O-B1. A nil context (or nil totals) makes ProvisionUser compute them
+// itself, exactly as before.
+type ProvisionContext struct {
+	totals map[int64]db.TrafficSum
+}
+
+// NewProvisionContext snapshots the aggregates for one round. Errors
+// are ignored the same way ProvisionUser ignores them: a failed totals
+// query yields a nil map, which reads as zero usage.
+func NewProvisionContext(d *sql.DB) *ProvisionContext {
+	srvs, _ := db.ListServers(d)
+	totals, _ := db.ServerQuotaTotals(d, srvs, db.ClockNow(d))
+	return &ProvisionContext{totals: totals}
+}
+
 func ProvisionUser(d *sql.DB, u *db.User) ([]int64, error) {
+	return provisionUser(d, u, nil)
+}
+
+// ProvisionUserWithContext is ProvisionUser with precomputed round
+// aggregates; behaviour is otherwise identical.
+func ProvisionUserWithContext(d *sql.DB, u *db.User, ctx *ProvisionContext) ([]int64, error) {
+	return provisionUser(d, u, ctx)
+}
+
+func provisionUser(d *sql.DB, u *db.User, ctx *ProvisionContext) ([]int64, error) {
 	var pkg *db.Package
 	if u.PackageID != nil {
 		p, err := db.GetPackage(d, *u.PackageID)
@@ -49,8 +77,13 @@ func ProvisionUser(d *sql.DB, u *db.User) ([]int64, error) {
 	if err := db.DeleteClientsNotIn(d, u.ID, ids); err != nil {
 		return nil, err
 	}
-	srvs, _ := db.ListServers(d)
-	totals, _ := db.ServerQuotaTotals(d, srvs, db.ClockNow(d))
+	var totals map[int64]db.TrafficSum
+	if ctx != nil && ctx.totals != nil {
+		totals = ctx.totals
+	} else {
+		srvs, _ := db.ListServers(d)
+		totals, _ = db.ServerQuotaTotals(d, srvs, db.ClockNow(d))
+	}
 	for _, iid := range ids {
 		in, err := db.GetInbound(d, iid)
 		if err != nil {

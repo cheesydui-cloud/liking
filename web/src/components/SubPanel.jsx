@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import QRCode from 'qrcode'
 import { copyText } from '../lib/copy'
 import { FilterTabs } from './ui'
 import { useUser } from './Layout'
@@ -82,7 +81,8 @@ function QRBlock({ label, value }) {
     if (!value) { setSrc(''); setFailed(false); return }
     let live = true
     setFailed(false)
-    QRCode.toDataURL(value, qrOpts()).then(url => {
+    // O-F2：qrcode 改动态 import，不再静态带入所有用到 SubPanel 的页面 chunk。
+    import('qrcode').then(m => (m.default || m).toDataURL(value, qrOpts())).then(url => {
       if (live) setSrc(url)
     }).catch(() => {
       if (!live) return

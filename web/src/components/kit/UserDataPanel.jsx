@@ -1,13 +1,13 @@
 // UserDataPanel（蓝图组件 DataPanel 的用户变体）：v0.4.6 用户卡深炭面板等价抽取。
 function DarkRing({ pct, color }) {
-  const r = 40
+  const r = 33
   const c = 2 * Math.PI * r
   const clamped = Math.min(100, Math.max(0, pct))
   return (
     <span className="uc-ring" aria-hidden="true">
-      <svg width="96" height="96">
-        <circle cx="48" cy="48" r={r} fill="none" stroke="rgba(255,255,255,.09)" strokeWidth="6.5" />
-        <circle cx="48" cy="48" r={r} fill="none" stroke={color} strokeWidth="6.5" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - clamped / 100)} />
+      <svg width="80" height="80">
+        <circle cx="40" cy="40" r={r} fill="none" stroke="rgba(255,255,255,.09)" strokeWidth="6" />
+        <circle cx="40" cy="40" r={r} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - clamped / 100)} />
       </svg>
       <span className="uc-rv"><b>{Math.round(clamped)}%</b><span>已用</span></span>
     </span>

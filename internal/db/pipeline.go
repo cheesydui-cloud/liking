@@ -103,8 +103,14 @@ func ProbeAvailabilities(d *sql.DB, windowHours int) ([]ProbeAvailability, error
 		a.OK += okc
 		a.Total += tot
 		k := key{typ, id}
-		latSum[k] += avg * float64(tot)
-		latN[k] += tot
+		// The rollup avg_ms is the mean over SUCCESSFUL samples only
+		// (RollupProbeHour averages the ok latencies), so it must be
+		// weighted by ok_count, not total. Weighting by total inflated
+		// the mean whenever an hour mixed many failures with a few
+		// slow successes (NEW-02). The raw branch below already counts
+		// successful samples only; both branches now share one basis.
+		latSum[k] += avg * float64(okc)
+		latN[k] += okc
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {

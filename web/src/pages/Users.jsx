@@ -8,8 +8,8 @@ import { createOpLock } from '../lib/opLock'
 import { asArray, isAbort } from '../lib/safe'
 import { copyText } from '../lib/copy'
 import { useToast, useDialog, useUser } from '../components/Layout'
-import { Badge, CopyText, DayBars, Drawer, DrawerSection, Empty, Field, FilterTabs, Icon, Kv, Meter, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, Tip, billedBytes, fmtBps, fmtBytes, fmtDate, fmtDateShort } from '../components/ui'
-import { useSearchParams } from 'react-router-dom'
+import { Badge, CopyText, DayBars, Drawer, DrawerSection, Empty, Field, FilterTabs, FoxMark, Icon, Kv, Meter, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, Tip, billedBytes, fmtBps, fmtBytes, fmtDate, fmtDateShort } from '../components/ui'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { daily7Of } from '../lib/cardBits'
 import { UserDataPanel } from '../components/kit/UserDataPanel'
 import { DotMatrix } from '../components/kit/DotMatrix'
@@ -685,6 +685,18 @@ const AV_GRADS = [
   'linear-gradient(135deg,#44586E,#2C3A4A)',
   'linear-gradient(135deg,#55496E,#372E4C)',
 ]
+// 头像字：用户名首字（中文取第一个汉字、英文取首字母大写）；用户名为空回退备注名首字；
+// 都为空返回 ''，渲染处回退狐狸标。不再用 id 末两位（缺号扎眼、id≥100 撞号）。
+function avatarInitial(u) {
+  for (const raw of [u?.username, u?.remark]) {
+    const s = String(raw || '').trim()
+    if (!s) continue
+    const ch = [...s][0]
+    if (!ch) continue
+    return /[a-z]/i.test(ch) ? ch.toUpperCase() : ch
+  }
+  return ''
+}
 // 套餐周期标签：只按套餐真实 cycle_days 推导，不编造计费档位。
 function cycleTag(pkg) {
   const d = Number(pkg?.cycle_days) || 0
@@ -695,14 +707,26 @@ function cycleTag(pkg) {
   return '周期'
 }
 
+// NEW-01：分桶口径与后端待办（internal/server/todos.go）逐项对齐——
+// 仅统计启用中的非管理员用户；expiring=到期时间在 [now, now+7天]（秒级比较）；
+// warn=quota_ratio∈[90,100)；quotaExhausted=quota_ratio>=100；
+// expired=已到期（exp<now）且仍有 live 连接。前端 live 信号用列表自带的
+// live_nodes（后端 userLiveNodes 与待办 expiredLiveUsers 同出 Hub.UserLiveParts）。
+// exhausted 是两个 P0 待办（流量耗尽 + 已到期仍有连接）共同的深链落点，故取两者的并集。
 function userBucket(u) {
   const exp = userExpiryTs(u)
-  const days = exp ? (exp * 1000 - Date.now()) / 86400000 : Infinity
+  const nowSec = Math.floor(Date.now() / 1000)
+  const eligible = u.role !== 'admin' && u.enabled !== false
+  const ratio = Number(u.quota_ratio) || 0
+  const quotaExhausted = eligible && ratio >= 100
+  const expired = eligible && exp > 0 && exp < nowSec && asArray(u.live_nodes).length > 0
   return {
     online: !!u.enabled && asArray(u.live_nodes).length > 0,
-    expiring: days >= 0 && days <= 30,
-    warn: u.quota_ratio >= 80 && u.quota_ratio < 100,
-    exhausted: u.quota_ratio >= 100 || days < 0,
+    expiring: eligible && exp > 0 && exp >= nowSec && exp - nowSec <= 7 * 86400,
+    warn: eligible && ratio >= 90 && ratio < 100,
+    quotaExhausted,
+    expired,
+    exhausted: quotaExhausted || expired,
     disabled: u.enabled === false,
   }
 }
@@ -717,6 +741,7 @@ export default function Users() {
   const [pollErr, setPollErr] = useState('')
   const ops = useRef(createOpLock())
   const trafficSeq = useRef(0)
+  const previewSeq = useRef(0)
   const [f, setF] = useState(emptyForm)
   const [busy, setBusy] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
@@ -731,6 +756,7 @@ export default function Users() {
   const [usedEdit, setUsedEdit] = useState(null)
   const [usedBusy, setUsedBusy] = useState(false)
   const [searchParams] = useSearchParams()
+  const location = useLocation()
   const [q, setQ] = useState(() => searchParams.get('q') || '')
   const [detailId, setDetailId] = useState(null)
   const [sortMode, setSortMode] = useState('expiry')
@@ -742,6 +768,22 @@ export default function Users() {
     const f = searchParams.get('filter') || ''
     return ['online', 'expiring', 'warn', 'exhausted', 'disabled'].includes(f) ? f : ''
   })
+  // FE-03：已停留在本页时再跳带参链接也要生效。只在参数值相对上次所见发生变化时同步，
+  // 且参数缺席（null）时不覆盖用户在本页的手动筛选/搜索。
+  const qParamSeen = useRef(searchParams.get('q'))
+  const filterParamSeen = useRef(searchParams.get('filter'))
+  useEffect(() => {
+    const qv = searchParams.get('q')
+    if (qv !== qParamSeen.current) {
+      qParamSeen.current = qv
+      if (qv != null) setQ(qv)
+    }
+    const fv = searchParams.get('filter')
+    if (fv !== filterParamSeen.current) {
+      filterParamSeen.current = fv
+      if (fv != null) setStatusFilter(['online', 'expiring', 'warn', 'exhausted', 'disabled'].includes(fv) ? fv : '')
+    }
+  }, [searchParams])
   const [bulkOpen, setBulkOpen] = useState(false)
   const [bulkText, setBulkText] = useState('')
   const [bulkBusy, setBulkBusy] = useState(false)
@@ -1157,10 +1199,10 @@ export default function Users() {
     const ids = [...selected]
     if (!ids.length) return
     const titles = {
-      extend: { title: '批量续期', message: `给已选 ${ids.length} 个用户续期 30 天。` },
-      reset_traffic: { title: '批量清零流量', message: `清空已选 ${ids.length} 个用户的已用流量。` },
-      enable: { title: '批量启用', message: `启用已选 ${ids.length} 个用户。` },
-      disable: { title: '批量停用', message: `停用已选 ${ids.length} 个用户，他们立刻无法登录。`, danger: true, okText: '停用' },
+      extend: { title: '批量续期', message: `给当前筛选内已选 ${ids.length} 个用户续期 30 天。` },
+      reset_traffic: { title: '批量清零流量', message: `清空当前筛选内已选 ${ids.length} 个用户的已用流量。` },
+      enable: { title: '批量启用', message: `启用当前筛选内已选 ${ids.length} 个用户。` },
+      disable: { title: '批量停用', message: `停用当前筛选内已选 ${ids.length} 个用户，他们立刻无法登录。`, danger: true, okText: '停用' },
     }
     const conf = titles[action]
     if (conf && !(await dialog.confirm(conf))) return
@@ -1174,18 +1216,28 @@ export default function Users() {
     finally { setBatchBusy(false) }
   }
 
+  const closePreview = () => {
+    previewSeq.current += 1
+    setPreviewUser(null)
+    setPreviewLoading(false)
+  }
+
+  // FE-05：预览请求带序号守卫，快速连点 A、B 时 A 的迟到响应不得覆盖 B（同 openTraffic 的 trafficSeq 写法）。
   const openPreview = async (u) => {
+    const seq = ++previewSeq.current
     setPreviewUser(u)
     setPreviewData(null)
     setPreviewErr('')
     setPreviewLoading(true)
     try {
       const d = await api.get(`/users/${u.id}/nodes`)
+      if (seq !== previewSeq.current) return
       setPreviewData(d)
     } catch (e) {
+      if (seq !== previewSeq.current) return
       setPreviewErr(e.message || '加载失败')
     } finally {
-      setPreviewLoading(false)
+      if (seq === previewSeq.current) setPreviewLoading(false)
     }
   }
 
@@ -1209,6 +1261,22 @@ export default function Users() {
       return hay.some(x => String(x || '').toLowerCase().includes(needle))
     })
   }, [list, q, pkgFilter, statusFilter])
+
+  // FE-06：已选集合恒为当前筛选结果（rows）的子集——筛选变化后不在结果内的选择自动剔除，
+  // 保证批量操作对象恒等于当前所见；全选即全选当前筛选结果。
+  useEffect(() => {
+    setSelected(prev => {
+      if (!prev.size) return prev
+      const visible = new Set(rows.map(u => u.id))
+      let changed = false
+      const next = new Set()
+      for (const id of prev) {
+        if (visible.has(id)) next.add(id)
+        else changed = true
+      }
+      return changed ? next : prev
+    })
+  }, [rows])
 
   const customers = useMemo(() => list.filter(u => u.role !== 'admin'), [list])
   const counts = useMemo(() => {
@@ -1243,21 +1311,25 @@ export default function Users() {
       api.get('/audit').then(d => setAuditRows(asArray(d.audit))).catch(() => setAuditRows([]))
     }
   }
-  // ⌘K 直达：/users?open=<id> 打开该用户详情抽屉；同一参数只触发一次，轮询刷新不反复弹。
+  // ⌘K 直达：/users?open=<id> 打开该用户详情抽屉。FE-04：已处理标记用 location.key+open 组合——
+  // 同一次导航只触发一次，轮询刷新 list（location.key 不变）不会把已关闭的抽屉反复弹开；
+  // 关闭抽屉后再次点同一用户的直达链接会产生新的 location.key，可再次打开。
   const openParamHandled = useRef(null)
   useEffect(() => {
     const openId = searchParams.get('open')
-    if (!openId || openParamHandled.current === openId) return
+    if (!openId) return
+    const mark = `${location.key}:${openId}`
+    if (openParamHandled.current === mark) return
     const u = list.find(x => String(x.id) === String(openId))
     if (!u) return
-    openParamHandled.current = openId
+    openParamHandled.current = mark
     openDetail(u)
-  }, [searchParams, list])
+  }, [searchParams, list, location.key])
   const batchPackage = async () => {
     const ids = [...selected]
     if (!ids.length || !batchPkg) return
     const pkg = pkgs.find(x => String(x.id) === String(batchPkg))
-    if (!(await dialog.confirm({ title: '批量换套餐', message: `把已选 ${ids.length} 个用户换到套餐「${pkg?.name || batchPkg}」。节点与额度随套餐变化。` }))) return
+    if (!(await dialog.confirm({ title: '批量换套餐', message: `把当前筛选内已选 ${ids.length} 个用户换到套餐「${pkg?.name || batchPkg}」。节点与额度随套餐变化。` }))) return
     setBatchBusy(true)
     let ok = 0
     for (const id of ids) {
@@ -1316,9 +1388,9 @@ export default function Users() {
               else setSelected(new Set(rows.map(u => u.id)))
             }}
           >
-            {allVisibleSelected ? '取消全选' : '全选全部'}
+            {allVisibleSelected ? '取消全选' : '全选当前筛选'}
           </button>
-          <span className="text-[12px] text-ink-mut">共 {rows.length} 个用户（当前筛选全部）{selectedN ? `，已选 ${selectedN} 个` : ''}</span>
+          <span className="text-[12px] text-ink-mut">共 {rows.length} 个用户（当前筛选全部）{selectedN ? `，已选 ${selectedN} 个（均为当前筛选内）` : ''}</span>
         </div>
       ) : null}
 
@@ -1405,7 +1477,7 @@ export default function Users() {
                     {isSel ? '✓' : ''}
                   </button>
                   <span className="uc-avatar" style={{ background: avGrad }} aria-hidden="true">
-                    {String(u.id).padStart(2, '0').slice(-2)}
+                    {avatarInitial(u) || <FoxMark plain size={26} />}
                   </span>
                   <div className="min-w-0" style={{ flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
@@ -1487,7 +1559,7 @@ export default function Users() {
       )}
       {selectedN > 0 ? (
         <div className="batch-bar" role="region" aria-label="批量操作">
-          <span className="text-[13px] font-medium">已选 {selectedN} 个</span>
+          <span className="text-[13px] font-medium">已选 {selectedN} 个（当前筛选内）</span>
           <button type="button" className="row-act" disabled={batchBusy} onClick={() => batchAct('extend', { days: 30 })}>批量续费 30 天</button>
           <button type="button" className="row-act" disabled={batchBusy} onClick={() => batchAct('reset_traffic')}>清零流量</button>
           <button type="button" className="row-act" disabled={batchBusy} onClick={() => batchAct('enable')}>启用</button>
@@ -1692,8 +1764,8 @@ export default function Users() {
       }>
         {subUser && <SubPanel token={subUser.sub_token} onCopied={(msg, kind) => toast(msg, kind)} />}
       </Modal>
-      <Modal open={!!previewUser} title={previewUser ? `${previewUser.username} 会看到的节点` : '预览节点'} onClose={() => setPreviewUser(null)} size="lg" footer={
-        <button type="button" className="btn-ghost" onClick={() => setPreviewUser(null)}>关闭</button>
+      <Modal open={!!previewUser} title={previewUser ? `${previewUser.username} 会看到的节点` : '预览节点'} onClose={closePreview} size="lg" footer={
+        <button type="button" className="btn-ghost" onClick={closePreview}>关闭</button>
       }>
         <p className="text-[12px] text-ink-mut mb-3">只读预览，不是管理员自己的订阅。不含该用户的分享链接。</p>
         <NodePreviewList data={previewData} error={previewErr} loading={previewLoading} />

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { cacheGen, peekList, putList } from '../lib/listCache'
 import { spliceById } from '../lib/cardOrder'
@@ -101,6 +101,7 @@ export default function Servers({ embedded = false } = {}) {
   const [cfPick, setCfPick] = useState('')
   const [cfFilter, setCfFilter] = useState('')
   const [searchParams] = useSearchParams()
+  const location = useLocation()
   const focusServerId = searchParams.get('focus-server') || ''
   const [flashServerId, setFlashServerId] = useState('')
   const focusDoneRef = useRef('')
@@ -232,6 +233,24 @@ export default function Servers({ embedded = false } = {}) {
     return () => window.removeEventListener('lk-add-server', handler)
   }, [embedded])
 
+  // FE-03：已停留在本页时再跳 ?q= 链接要同步搜索词（参数缺席时不覆盖手动输入）；
+  // focus-server 在每次新导航（location.key 变化）时重置已定位标记，使同 id 直达可再次定位。
+  const qParamSeen = useRef(searchParams.get('q'))
+  useEffect(() => {
+    const qv = searchParams.get('q')
+    if (qv !== qParamSeen.current) {
+      qParamSeen.current = qv
+      if (qv != null) setQ(qv)
+    }
+  }, [searchParams])
+  const focusKeySeen = useRef(location.key)
+  useEffect(() => {
+    if (focusKeySeen.current !== location.key) {
+      focusKeySeen.current = location.key
+      if (focusServerId) focusDoneRef.current = ''
+    }
+  }, [location.key, focusServerId])
+
   // ⌘K 焦点定位：?focus-server=<id>，列表就绪后滚动到卡片并临时高亮
   useEffect(() => {
     if (!focusServerId || !ready) return
@@ -243,7 +262,7 @@ export default function Servers({ embedded = false } = {}) {
     requestAnimationFrame(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }))
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
     flashTimerRef.current = setTimeout(() => setFlashServerId(''), 2400)
-  }, [focusServerId, ready, list])
+  }, [focusServerId, ready, list, location.key])
 
   useEffect(() => () => { if (flashTimerRef.current) clearTimeout(flashTimerRef.current) }, [])
 

@@ -9,6 +9,7 @@ const (
 	TypeApply         = "apply_config"
 	TypeApplyAck      = "apply_ack"
 	TypeStats         = "stats"
+	TypeStatsAck      = "stats_ack"
 	TypePing          = "ping"
 	TypePong          = "pong"
 	TypeError         = "error"
@@ -69,6 +70,17 @@ type HelloAck struct {
 	ServerID int64  `json:"server_id,omitempty"`
 	Name     string `json:"name,omitempty"`
 	Error    string `json:"error,omitempty"`
+}
+
+// StatsAck answers a stats frame that carried an envelope ID. The
+// agent commits its sample cursors only when OK is true; on a failure
+// ack (or no ack at all) the interval is collected again from the
+// un-advanced cursors, so panel-side write failures no longer lose
+// traffic silently (BUG-02). Agents talking to a panel that never
+// sends stats_ack fall back to a timeout and re-report the same way.
+type StatsAck struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
 }
 
 type SpeedLimit struct {

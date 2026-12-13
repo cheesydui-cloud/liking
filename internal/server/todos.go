@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 
 	"liking/internal/db"
 )
@@ -38,6 +40,11 @@ type dashTodo struct {
 	Text  string   `json:"text"`
 	To    string   `json:"to,omitempty"`
 	Names []string `json:"names,omitempty"`
+	// Fingerprint pins this item to the exact object set that matched
+	// (rule key + sorted object ids). "Mark as handled" dismissals are
+	// stored against it: the same set stays silenced, a new object
+	// joining the rule changes the fingerprint and the item reappears.
+	Fingerprint string `json:"fingerprint"`
 }
 
 // todoBucket accumulates one rule's matches before it becomes a dashTodo.
@@ -46,13 +53,27 @@ type todoBucket struct {
 	textFmt               string // used with the final count
 	count                 int
 	names                 []string
+	ids                   []int64
 }
 
-func (b *todoBucket) hit(name string) {
+func (b *todoBucket) hit(name string, id int64) {
 	b.count++
+	b.ids = append(b.ids, id)
 	if name != "" && len(b.names) < todoMaxNames {
 		b.names = append(b.names, name)
 	}
+}
+
+// todoFingerprint builds the dismissal fingerprint for one rule from
+// its matching object ids (order-independent).
+func todoFingerprint(key string, ids []int64) string {
+	sorted := append([]int64(nil), ids...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	parts := make([]string, len(sorted))
+	for i, id := range sorted {
+		parts[i] = strconv.FormatInt(id, 10)
+	}
+	return key + "#" + strings.Join(parts, ",")
 }
 
 func (b *todoBucket) todo() (dashTodo, bool) {
@@ -60,13 +81,14 @@ func (b *todoBucket) todo() (dashTodo, bool) {
 		return dashTodo{}, false
 	}
 	return dashTodo{
-		Key:   b.key,
-		Level: b.level,
-		Title: b.title,
-		Count: b.count,
-		Text:  fmt.Sprintf(b.textFmt, b.count),
-		To:    b.to,
-		Names: b.names,
+		Key:         b.key,
+		Level:       b.level,
+		Title:       b.title,
+		Count:       b.count,
+		Text:        fmt.Sprintf(b.textFmt, b.count),
+		To:          b.to,
+		Names:       b.names,
+		Fingerprint: todoFingerprint(b.key, b.ids),
 	}, true
 }
 
@@ -109,18 +131,18 @@ func dashboardTodos(d *sql.DB, servers []*db.Server, users []*db.User, liveUsers
 			continue
 		}
 		if x.LastSeen == 0 {
-			notInstalled.hit(x.Name)
+			notInstalled.hit(x.Name, x.ID)
 		} else if x.Online != 1 && nowUnix-x.LastSeen >= todoOfflineAfterSec {
-			offline.hit(x.Name)
+			offline.hit(x.Name, x.ID)
 		}
 		if x.HasClock && (x.ClockSkewMS >= todoClockSkewMS || x.ClockSkewMS <= -todoClockSkewMS) {
-			clockSkew.hit(x.Name)
+			clockSkew.hit(x.Name, x.ID)
 		}
 		if x.NeedsUpgrade {
-			upgrade.hit(x.Name)
+			upgrade.hit(x.Name, x.ID)
 		}
 		if x.ExpiresAt > nowUnix && x.ExpiresAt-nowUnix <= todoServerExpireSoonSec {
-			srvExpiring.hit(x.Name)
+			srvExpiring.hit(x.Name, x.ID)
 		}
 	}
 
@@ -129,19 +151,19 @@ func dashboardTodos(d *sql.DB, servers []*db.Server, users []*db.User, liveUsers
 			continue
 		}
 		if u.QuotaRatio >= 100 {
-			quotaOut.hit(u.Username)
+			quotaOut.hit(u.Username, u.ID)
 		} else if u.QuotaRatio >= todoQuotaWarn {
-			quotaWarn.hit(u.Username)
+			quotaWarn.hit(u.Username, u.ID)
 		}
 		exp := soonerExpiry(u.ExpiresAt, u.PkgExpires)
 		if exp > 0 {
 			switch {
 			case exp < nowUnix:
 				if liveUsers == nil || liveUsers[u.ID] {
-					expired.hit(u.Username)
+					expired.hit(u.Username, u.ID)
 				}
 			case exp-nowUnix <= todoUserExpireSoonSec:
-				expiring.hit(u.Username)
+				expiring.hit(u.Username, u.ID)
 			}
 		}
 	}

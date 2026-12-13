@@ -446,12 +446,13 @@ function RelayTrack({ parts, marks, label, meta, off }) {
   ) : null
   return (
     <div
+      className="rt-box"
       role="img"
       aria-label={label || nodes.join(' 到 ')}
-      style={{ marginTop: 14, padding: '14px 16px', background: 'linear-gradient(180deg,#FDFDFE,#F5F7FA)', border: '1px solid #E8ECF0', borderRadius: 14 }}
+      style={{ marginTop: 10, padding: '12px 14px', background: 'linear-gradient(180deg,#FDFDFE,#F5F7FA)', border: '1px solid #E8ECF0', borderRadius: 14 }}
     >
-      {/* 横排（≥640px） */}
-      <div className="hidden sm:flex" style={{ alignItems: 'center' }}>
+      {/* 横排（卡宽足够时；窄卡由 container query 切纵排） */}
+      <div className="rt-h hidden sm:flex" style={{ alignItems: 'center' }}>
         {nodes.map((name, i) => {
           const tone = nodeTone(i, list)
           const segTone = i < nodes.length - 1 ? trackTone(list[i] && list[i].status) : null
@@ -473,8 +474,8 @@ function RelayTrack({ parts, marks, label, meta, off }) {
         })}
         {metaBlock}
       </div>
-      {/* 纵排（<640px）：入口在上、落地在下，连线竖排 */}
-      <div className="flex sm:hidden" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+      {/* 纵排（<640px 或窄卡）：入口在上、落地在下，连线竖排 */}
+      <div className="rt-v flex sm:hidden" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
         {nodes.map((name, i) => {
           const tone = nodeTone(i, list)
           const segTone = i < nodes.length - 1 ? trackTone(list[i] && list[i].status) : null
@@ -561,6 +562,7 @@ function ForwardsPanel() {
   const [avail, setAvail] = useState({})
   const [formReach, setFormReach] = useState({})
   const ops = useRef(createOpLock())
+  const listSeq = useRef(0)
 
   const loadAvail = async (signal) => {
     try {
@@ -576,24 +578,30 @@ function ForwardsPanel() {
     }
   }
 
+  // FE-01：load/轮询带 listSeq 序号守卫（同 Users/Servers），旧响应不得覆盖新数据。
   const load = async () => {
+    const seq = ++listSeq.current
     loadAvail()
     try {
       const g = cacheGen()
       const [a, b, c, d, e] = await Promise.all([
         api.get('/servers'), api.get('/inbounds'), api.get('/certs'), api.get('/profiles'), api.get('/traffic-forwards'),
       ])
+      if (seq !== listSeq.current) return
       setServers(putList('servers', asArray(a.servers), g))
       setList(putList('inbounds', asArray(b.inbounds), g))
       setCerts(putList('certs', asArray(c.certs), g))
       setProfiles(putList('profiles', asArray(d.profiles), g))
       setTraffic(asArray(e.forwards))
-    } catch (e) { toast(e.message, 'error') }
-    finally { setReady(true) }
+    } catch (e) {
+      if (seq !== listSeq.current) return
+      toast(e.message, 'error')
+    } finally { if (seq === listSeq.current) setReady(true) }
   }
   useEffect(() => {
     load()
     return startPoll(async (signal) => {
+      const seq = ++listSeq.current
       const g = cacheGen()
       try {
         const [a, b, e] = await Promise.all([
@@ -601,6 +609,7 @@ function ForwardsPanel() {
           api.get('/inbounds', signal),
           api.get('/traffic-forwards', signal),
         ])
+        if (seq !== listSeq.current) return
         setServers(putList('servers', asArray(a.servers), g))
         setList(putList('inbounds', asArray(b.inbounds), g))
         setTraffic(asArray(e.forwards))
@@ -608,6 +617,7 @@ function ForwardsPanel() {
         setPollErr('')
       } catch (e) {
         if (isAbort(e)) return
+        if (seq !== listSeq.current) return
         setPollErr('实时刷新失败，显示的是上次成功数据')
         throw e
       }
@@ -1206,7 +1216,7 @@ function ForwardsPanel() {
           <Empty title="没有匹配的中转" hint="换个关键词或类型。" />
         </div>
       ) : (
-        <div>
+        <div className="fwd-grid">
           {trafficRows.map(fw => {
             const stale = trafficNeedsAgent(fw, serversByID)
             const title = fw.name || '流量中转'
@@ -1224,7 +1234,7 @@ function ForwardsPanel() {
             const on = fw.enabled !== false
             const pill = reachPill(on, reach, fail, '')
             return (
-              <article key={`tf-${fw.id}`} className="card" style={{ padding: '18px 20px', marginBottom: 16, background: on ? undefined : '#FAFAFB' }}>
+              <article key={`tf-${fw.id}`} className="card fwd-card" style={{ padding: '14px 16px', background: on ? undefined : '#FAFAFB' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <span className="machine-name truncate" style={{ fontSize: 'var(--fs-card-title)', minWidth: 0 }} title={title}>{title}</span>
                   <FwdPill tone="info">流量中转</FwdPill>
@@ -1270,7 +1280,7 @@ function ForwardsPanel() {
             const reachDetail = asArray(reach?.hops).map(h => h.error || h.note).filter(Boolean).join(' · ')
             const pill = reachPill(on, reach, fail, st)
             return (
-              <article key={inb.id} className="card" style={{ padding: '18px 20px', marginBottom: 16, background: on ? undefined : '#FAFAFB' }}>
+              <article key={inb.id} className="card fwd-card" style={{ padding: '14px 16px', background: on ? undefined : '#FAFAFB' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <span className="machine-name truncate" style={{ fontSize: 'var(--fs-card-title)', minWidth: 0 }} title={title}>{title}</span>
                   <FwdPill tone="orange">{kindLabel(k)}</FwdPill>

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
-import QRCode from 'qrcode'
 import { api } from '../lib/api'
 import { useToast, useDialog, useUser } from '../components/Layout'
 import { Badge, Empty, Field, Icon, Modal, MoreMenu, PageHead, SearchInput, fmtBytes, fmtDate, fmtDateShort } from '../components/ui'
@@ -48,7 +47,12 @@ function TotpBox() {
 
   useEffect(() => {
     if (!uri) { setQr(''); return }
-    QRCode.toDataURL(uri, { width: 200, margin: 1 }).then(setQr).catch(() => setQr(''))
+    // O-F2：qrcode 改动态 import，仅在生成 TOTP 二维码时按需加载。
+    let live = true
+    import('qrcode').then(m => (m.default || m).toDataURL(uri, { width: 200, margin: 1 }))
+      .then(url => { if (live) setQr(url) })
+      .catch(() => { if (live) setQr('') })
+    return () => { live = false }
   }, [uri])
 
   const begin = async () => {

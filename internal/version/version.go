@@ -1,7 +1,7 @@
 package version
 
 // Version is the panel/agent release string. Install and hello frames report it.
-const Version = "0.8.0"
+const Version = "0.8.1"
 
 // VersionMarkerPrefix is searched for in the agent file. A bare version is not
 // enough: the linker glues adjacent rodata, so v0.3.0's only copy of "0.3.0"
@@ -11,7 +11,7 @@ const VersionMarkerPrefix = "liking-version="
 
 // VersionMarker is one string literal. A const concatenation can be split, and
 // then the agent file would not contain the bytes the panel looks for.
-const VersionMarker = "liking-version=0.8.0"
+const VersionMarker = "liking-version=0.8.1"
 
 // linkedMarker is read at init so the linker keeps VersionMarker in every
 // binary that imports this package. A const-only use can be folded away.
@@ -31,3 +31,12 @@ func init() {
 // fixes (cmdk focus ring, Esc handling, aria-sort), the network page
 // regains its sync-all / upgrade-all header actions, and RELEASING.md
 // codifies the release process. No backend or schema changes.
+//
+// v0.8.1: audit-fix release — all 15 P1 findings from the v0.8.0
+// full-repo audit fixed (WG reset under-billing, stats-ack traffic
+// cursor, transactional multi-writes, settings save errors, todo
+// deep-link/avg/staleness, frontend races), top-5 optimizations
+// (font splitting, route lazy-loading, settings cache, enforce
+// de-duplication, probe-todo cache), compact 4-up cards with charcoal
+// borders on all card pages, sidebar instance/node entries restored,
+// and dismissible duty-desk todos (migration 0033, add-only).

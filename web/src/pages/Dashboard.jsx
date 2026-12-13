@@ -31,6 +31,35 @@ export default function Dashboard() {
   const [range, setRange] = useState('24h')
   const [showAllAlerts, setShowAllAlerts] = useState(false)
   const [health, setHealth] = useState(null)
+  // 待办「标记已处理」：服务端按指纹消音（多设备一致），本地集合只做即时隐藏，
+  // 下一轮轮询由服务端过滤结果为准。已处理列表从 /api/todos/dismissals 拉当天记录。
+  const [dismissedLocal, setDismissedLocal] = useState(() => new Set())
+  const [showDismissed, setShowDismissed] = useState(false)
+  const [dismissedList, setDismissedList] = useState([])
+  const dismissTodo = async (t) => {
+    if (!t.fingerprint) return
+    try {
+      await api.post('/todos/dismiss', { key: t.key, fingerprint: t.fingerprint, title: t.title, text: t.text })
+      setDismissedLocal(prev => new Set(prev).add(t.fingerprint))
+    } catch { /* 标记失败不隐藏，下一轮轮询仍会显示 */ }
+  }
+  const toggleDismissed = async () => {
+    const next = !showDismissed
+    setShowDismissed(next)
+    if (next) {
+      try {
+        const res = await api.get('/todos/dismissals')
+        setDismissedList(asArray(res.dismissals))
+      } catch { setDismissedList([]) }
+    }
+  }
+  const restoreTodo = async (it) => {
+    try {
+      await api.post('/todos/restore', { key: it.rule_key, fingerprint: it.fingerprint })
+      setDismissedList(prev => prev.filter(x => x.fingerprint !== it.fingerprint))
+      setDismissedLocal(prev => { const s = new Set(prev); s.delete(it.fingerprint); return s })
+    } catch { /* 恢复失败保持列表不变 */ }
+  }
   useEffect(() => {
     let live = true
     Promise.allSettled([api.get('/certs'), api.get('/backup/summary'), api.get('/settings')]).then(([c, b, st]) => {
@@ -117,7 +146,8 @@ export default function Dashboard() {
         text: t.text || t.title || '',
         to: t.to || '/',
         names: asArray(t.names).map(String),
-      }))
+        fingerprint: t.fingerprint || '',
+      })).filter(t => !t.fingerprint || !dismissedLocal.has(t.fingerprint))
     }
     return todoGroups.map((g, i) => ({
       key: `fb-${i}`,
@@ -143,19 +173,36 @@ export default function Dashboard() {
         <div className="dash-panel-head">
           <div className="dash-panel-title">待处理事项</div>
           <span className="dash-panel-note">{todoItems.length ? `${todoItems.length} 项待处理` : '一切正常'}</span>
+          <button type="button" className="row-act" style={{ marginLeft: 10 }} onClick={toggleDismissed}>{showDismissed ? '收起已处理' : '已处理'}</button>
         </div>
+        {showDismissed ? (
+          <div className="todo-rows" style={{ marginBottom: 8 }}>
+            {dismissedList.length ? dismissedList.map(it => (
+              <div key={it.fingerprint} className="todo-row">
+                <span className="pill pill-mute">已处理</span>
+                <span className="todo-text">{it.text || it.title}</span>
+                <button type="button" className="row-act" onClick={() => restoreTodo(it)}>恢复</button>
+              </div>
+            )) : <div className="dash-empty">今天还没有标记已处理的事项。</div>}
+          </div>
+        ) : null}
         {todoItems.length ? (
           <div className="todo-rows">
             {todoByLevel.map(g => (
               <div key={g.level}>
                 {g.items.map(t => (
-                  <Link key={t.key} to={t.to} className="todo-row"
+                  <div key={t.key} className="todo-row"
                     style={g.level === 'p0' ? { boxShadow: 'inset 4px 0 0 #DC2626', background: '#FEF2F2', paddingLeft: 14, borderRadius: 6 } : undefined}>
-                    <span className={`pill ${g.pill}`}>{g.label}{t.title ? ` · ${t.title}` : ''}</span>
-                    <span className="todo-text">{t.text}{t.names.length ? <span className="text-ink-mut">（{t.names.join('、')}）</span> : null}</span>
-                    {t.count != null && t.count !== '' ? <span className="health-num">{t.count}</span> : null}
-                    <span className="todo-chev">›</span>
-                  </Link>
+                    <Link to={t.to} style={{ display: 'flex', alignItems: 'center', gap: 14, flex: 1, minWidth: 0, textDecoration: 'none', color: 'inherit' }}>
+                      <span className={`pill ${g.pill}`}>{g.label}{t.title ? ` · ${t.title}` : ''}</span>
+                      <span className="todo-text">{t.text}{t.names.length ? <span className="text-ink-mut">（{t.names.join('、')}）</span> : null}</span>
+                      {t.count != null && t.count !== '' ? <span className="health-num">{t.count}</span> : null}
+                      <span className="todo-chev">›</span>
+                    </Link>
+                    {t.fingerprint ? (
+                      <button type="button" className="row-act" title="标记后本条不再显示；有新对象命中同一规则时会重新出现" onClick={() => dismissTodo(t)}>标记已处理</button>
+                    ) : null}
+                  </div>
                 ))}
               </div>
             ))}

@@ -10,6 +10,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,6 +70,33 @@ type Hub struct {
 	wgMu     sync.Mutex
 	wgCursor map[string]wgCursor // serverID:clientID -> last kernel reading
 	wgReport map[int64]wgReport
+
+	// O-B8: traffic persistence failures used to be a lone log line
+	// while the bytes were silently lost (BUG-02). They are counted
+	// here so the loss is at least visible and queryable.
+	trafficFailCount   atomic.Int64
+	trafficFailLogUnix atomic.Int64
+}
+
+// TrafficWriteFailures is the number of traffic batches that failed to
+// persist since this process started.
+func (h *Hub) TrafficWriteFailures() int64 {
+	if h == nil {
+		return 0
+	}
+	return h.trafficFailCount.Load()
+}
+
+// noteTrafficWriteFailure counts one failed traffic write and logs it
+// at most once a minute (with the running total) so a wedged database
+// is visible without flooding the log at stats-frame rate.
+func (h *Hub) noteTrafficWriteFailure(where string, err error) {
+	n := h.trafficFailCount.Add(1)
+	now := time.Now().Unix()
+	last := h.trafficFailLogUnix.Load()
+	if now-last >= 60 && h.trafficFailLogUnix.CompareAndSwap(last, now) {
+		log.Printf("hub: traffic write failed (%s, %d total since start): %v", where, n, err)
+	}
 }
 
 // wgReport is the last WireGuard stats frame from one agent. The user card
@@ -144,8 +172,28 @@ func (h *Hub) IsOnline(id int64) bool {
 	return ok
 }
 
+// wsAcceptOptions builds the handshake options for the agent socket
+// (BUG-07). Dropping InsecureSkipVerify turns on coder/websocket's
+// origin check, which is exactly the policy wanted here: a request
+// WITH an Origin header (i.e. a browser) is accepted only when the
+// Origin host matches the request Host; a request WITHOUT an Origin
+// header (the agent, CLI tools) is untouched. The panel's configured
+// public host (panel_url) is allowed as an extra origin pattern for
+// deployments where a proxy rewrites Host.
+func (h *Hub) wsAcceptOptions(r *http.Request) *websocket.AcceptOptions {
+	opts := &websocket.AcceptOptions{}
+	if h != nil && h.DB != nil {
+		if raw, err := db.GetSetting(h.DB, "panel_url"); err == nil {
+			if u, err := url.Parse(strings.TrimSpace(raw)); err == nil && u.Host != "" && !strings.EqualFold(u.Host, r.Host) {
+				opts.OriginPatterns = []string{u.Host}
+			}
+		}
+	}
+	return opts
+}
+
 func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	ws, err := websocket.Accept(w, r, h.wsAcceptOptions(r))
 	if err != nil {
 		log.Printf("hub: accept: %v", err)
 		return
@@ -330,7 +378,20 @@ func (h *Hub) readerLoop(parent context.Context, ac *agentConn) {
 			h.noteLive(ac, st)
 			h.noteMetrics(ac, st)
 			h.notePorts(ac.serverID, st)
-			h.consumeStats(ac.serverID, st)
+			statsErr := h.consumeStats(ac.serverID, st)
+			// BUG-02: agents that tag their stats frame with an ID
+			// wait for this ack before advancing their sample
+			// cursors, so a failed batch is re-reported instead of
+			// silently lost. Untagged frames (old agents) keep the
+			// historical fire-and-forget behaviour.
+			if env.ID != "" {
+				ack := wsproto.StatsAck{OK: statsErr == nil}
+				if statsErr != nil {
+					ack.Error = statsErr.Error()
+				}
+				p, _ := json.Marshal(ack)
+				ac.enqueueWrite(wsproto.Envelope{Type: wsproto.TypeStatsAck, ID: env.ID, Payload: p})
+			}
 		case wsproto.TypeApplyAck, wsproto.TypeHelloAck, wsproto.TypeUpgradeAck, wsproto.TypeUninstallAck, wsproto.TypeEnsureCoreAck, wsproto.TypeRemoveCoreAck, wsproto.TypeProbeAck, wsproto.TypeKickAck, wsproto.TypeEnsureNFTAck, wsproto.TypeEnsureWGAck, wsproto.TypeRemoveWGAck, wsproto.TypeAllowPortAck, wsproto.TypeSyncTimeAck, wsproto.TypeTuneBBRAck:
 			ac.dispatchAck(env)
 		default:
@@ -676,14 +737,27 @@ func billBytes(n int64, mult float64) (int64, bool) {
 	return int64(prod), true
 }
 
-func (h *Hub) consumeStats(serverID int64, st wsproto.Stats) {
+// consumeStats persists one stats frame's traffic. The returned error
+// reports whether the billing writes landed; the caller turns it into
+// a stats_ack so the agent only advances its sample cursors after the
+// panel has the bytes (BUG-02). A nil error with nothing to write is
+// a success.
+func (h *Hub) consumeStats(serverID int64, st wsproto.Stats) error {
 	reported := st.HasWGPeers && len(st.WGPeers) > 0
 	var skipWGEmail map[string]struct{}
+	var firstErr error
 	if reported {
-		skipWGEmail = h.applyWGPeers(serverID, st.WGPeers)
+		var err error
+		skipWGEmail, err = h.applyWGPeers(serverID, st.WGPeers)
+		if err != nil {
+			firstErr = err
+		}
 	}
 	h.noteWGReport(serverID, reported, st.WGPeers, len(skipWGEmail))
-	h.applySamples(serverID, st.Samples, skipWGEmail)
+	if err := h.applySamples(serverID, st.Samples, skipWGEmail); err != nil && firstErr == nil {
+		firstErr = err
+	}
+	return firstErr
 }
 
 func (h *Hub) noteWGReport(serverID int64, reported bool, peers []wsproto.WGPeerStat, matched int) {
@@ -724,10 +798,13 @@ func (h *Hub) WGStats(serverID int64) string {
 }
 
 func (h *Hub) applyStats(serverID int64, samples []wsproto.Sample) {
-	h.applySamples(serverID, samples, nil)
+	_ = h.applySamples(serverID, samples, nil)
 }
 
-func (h *Hub) applySamples(serverID int64, samples []wsproto.Sample, skipWGEmail map[string]struct{}) {
+// applySamples bills one batch of per-user samples. It returns the
+// AddTrafficBatch error (nil when there was nothing to write) so the
+// stats path can tell the agent whether its cursors may advance.
+func (h *Hub) applySamples(serverID int64, samples []wsproto.Sample, skipWGEmail map[string]struct{}) error {
 	day := db.ClockDay(h.DB)
 	touched := map[int64]struct{}{}
 	live := map[int64]map[int64]liveBytes{}
@@ -802,15 +879,18 @@ func (h *Hub) applySamples(serverID int64, samples []wsproto.Sample, skipWGEmail
 		touched[u.ID] = struct{}{}
 	}
 	h.noteUserLive(serverID, live)
-	if err := db.AddTrafficBatch(h.DB, day, items); err != nil {
-		log.Printf("hub: traffic batch: %v", err)
-		return
+	if len(items) > 0 {
+		if err := db.AddTrafficBatch(h.DB, day, items); err != nil {
+			h.noteTrafficWriteFailure("samples", err)
+			return err
+		}
 	}
 	if h.OnTrafficUpdate != nil {
 		for uid := range touched {
 			h.OnTrafficUpdate(uid)
 		}
 	}
+	return nil
 }
 
 func (h *Hub) noteUserLive(serverID int64, live map[int64]map[int64]liveBytes) {

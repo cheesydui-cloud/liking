@@ -29,6 +29,12 @@ var (
 
 const agentMaxReadBytes = 16 << 20
 
+// statsAckTimeout bounds how long a stats frame waits for the panel's
+// stats_ack before the interval is re-collected uncommitted. The panel
+// answers synchronously after persisting, so this only fires when the
+// ack is lost or the panel predates stats_ack.
+const statsAckTimeout = 15 * time.Second
+
 type Config struct {
 	ConnectURL string
 	Token      string
@@ -157,6 +163,26 @@ func (a *Agent) session(ctx context.Context) error {
 	stats := time.NewTicker(5 * time.Second)
 	defer stats.Stop()
 
+	// BUG-02: a stats frame that carries traffic is committed only
+	// when the panel acks that the batch was persisted (stats_ack).
+	// Until then the collect stays open and its cursors un-advanced;
+	// a failure ack, a missing ack (statsAckTimeout, e.g. an older
+	// panel) or a dropped connection finishes it uncommitted, and the
+	// next collect re-reads the same interval from the old cursors.
+	// pendingStats is owned by this goroutine: sends, ack handling
+	// and the timeout sweep all happen in the loop below.
+	type pendingStat struct {
+		finish func(bool)
+		at     time.Time
+	}
+	pendingStats := map[string]pendingStat{}
+	var statsSeq uint64
+	defer func() {
+		for _, p := range pendingStats {
+			p.finish(false)
+		}
+	}()
+
 	envCh := make(chan wsproto.Envelope, 8)
 	errCh := make(chan error, 1)
 	go func() {
@@ -184,6 +210,22 @@ func (a *Agent) session(ctx context.Context) error {
 		case err := <-errCh:
 			return err
 		case env := <-envCh:
+			if env.Type == wsproto.TypeStatsAck {
+				if p, ok := pendingStats[env.ID]; ok {
+					delete(pendingStats, env.ID)
+					var ack wsproto.StatsAck
+					if err := json.Unmarshal(env.Payload, &ack); err != nil || !ack.OK {
+						if err == nil {
+							err = fmt.Errorf("面板落库失败: %s", ack.Error)
+						}
+						log.Printf("agent: 流量上报未落库，本区间将在下个周期重报: %v", err)
+						p.finish(false)
+					} else {
+						p.finish(true)
+					}
+				}
+				continue
+			}
 			if env.Type == wsproto.TypeApply || env.Type == wsproto.TypeEnsureCore || env.Type == wsproto.TypeRemoveCore || env.Type == wsproto.TypeProbe || env.Type == wsproto.TypeKick || env.Type == wsproto.TypeEnsureNFT || env.Type == wsproto.TypeEnsureWG || env.Type == wsproto.TypeRemoveWG || env.Type == wsproto.TypeAllowPort || env.Type == wsproto.TypeSyncTime || env.Type == wsproto.TypeTuneBBR {
 				go func(env wsproto.Envelope) {
 					var err error
@@ -247,6 +289,17 @@ func (a *Agent) session(ctx context.Context) error {
 				return err
 			}
 		case <-stats.C:
+			// Expire stats frames whose ack never arrived (older
+			// panel, or the ack was lost): finish uncommitted so
+			// the interval is re-collected below from the old
+			// cursors instead of being dropped.
+			for id, p := range pendingStats {
+				if time.Since(p.at) > statsAckTimeout {
+					log.Printf("agent: 流量上报 %s 未收到面板确认，本区间将重报", id)
+					delete(pendingStats, id)
+					p.finish(false)
+				}
+			}
 			samples, finishStats := a.cores.BeginCollect()
 			ports, hasPorts := a.cores.TakePorts()
 			wgPeers, hasWG := a.cores.TakeWGPeers()
@@ -285,11 +338,24 @@ func (a *Agent) session(ctx context.Context) error {
 				CPUCores:     snapshotCPUCores(),
 				UptimeSec:    uptimeSec,
 			})
-			if err := a.writeEnv(ctx, ws, wsproto.Envelope{Type: wsproto.TypeStats, Payload: st}); err != nil {
+			// Frames with nothing billable keep the old
+			// fire-and-forget commit; frames carrying traffic
+			// wait for the panel's stats_ack (BUG-02).
+			billable := len(samples) > 0 || hasWG || hasPorts
+			envOut := wsproto.Envelope{Type: wsproto.TypeStats, Payload: st}
+			if billable {
+				statsSeq++
+				envOut.ID = "stats-" + strconv.FormatUint(statsSeq, 10)
+			}
+			if err := a.writeEnv(ctx, ws, envOut); err != nil {
 				finishStats(false)
 				return err
 			}
-			finishStats(true)
+			if billable {
+				pendingStats[envOut.ID] = pendingStat{finish: finishStats, at: time.Now()}
+			} else {
+				finishStats(true)
+			}
 		}
 	}
 }

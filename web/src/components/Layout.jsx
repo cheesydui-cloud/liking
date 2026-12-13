@@ -153,10 +153,12 @@ export function UserProvider({ children }) {
   )
 }
 
-function SideLink({ to, end, icon, children }) {
+function SideLink({ to, end, icon, active, children }) {
+  // active 显式传入时以它为准（/network?section=… 三项同 pathname，NavLink 自带的
+  // isActive 只看 pathname 会三项同时亮）；未传时沿用 NavLink 的 isActive。
   return (
     <NavLink to={to} end={end}
-      className={({ isActive }) => `sidebar-link${isActive ? ' is-active' : ''}`}>
+      className={({ isActive }) => `sidebar-link${(active !== undefined ? active : isActive) ? ' is-active' : ''}`}>
       <Icon name={icon} size={20} />
       <span>{children}</span>
     </NavLink>
@@ -216,7 +218,7 @@ export function Layout({ children }) {
     mainRef.current?.focus({ preventScroll: true })
     const u = userRef.current
     if (u && u.role !== 'admin') refreshUser()
-  }, [loc.pathname, refreshUser])
+  }, [loc.pathname, loc.search, refreshUser])
 
   useEffect(() => {
     if (!user || user.role === 'admin') return
@@ -306,12 +308,23 @@ export function Layout({ children }) {
     if (meta) meta.setAttribute('content', next ? '#141414' : '#F7F8FA')
   }
 
+  // 侧栏「网络」分组高亮口径：三项同为 /network pathname、只差 query，必须按当前
+  // section 区分，只亮一项——section=instances 亮「实例」、section=nodes 亮「节点」、
+  // 无 section（总览）亮「网络」；⌘K 的 focus-server/focus-node 落点分别按实例/节点算。
+  // 不在 /network 时三项都不亮（active=false 覆盖 NavLink 的 pathname 匹配）。
+  const netParams = loc.pathname === '/network' ? new URLSearchParams(loc.search) : null
+  const netSection = !netParams ? null
+    : netParams.get('section') === 'instances' || netParams.get('focus-server') ? 'instances'
+    : netParams.get('section') === 'nodes' || netParams.get('focus-node') ? 'nodes'
+    : ''
   const groups = isAdmin && !userView ? [
     { items: [{ to: '/', end: true, icon: 'home', label: '总览' }] },
     {
       label: '网络',
       items: [
-        { to: '/network', icon: 'nodes', label: '网络' },
+        { to: '/network', icon: 'nodes', label: '网络', active: netSection === '' },
+        { to: '/network?section=instances', icon: 'servers', label: '实例', active: netSection === 'instances' },
+        { to: '/network?section=nodes', icon: 'nodes', label: '节点', active: netSection === 'nodes' },
       ],
     },
     {
@@ -416,7 +429,7 @@ export function Layout({ children }) {
               {g.label && <div className="sidebar-group px-2.5 mb-1">{g.label}</div>}
               <div className="space-y-0.5">
                 {g.items.map(n => (
-                  <SideLink key={n.to} to={n.to} end={n.end} icon={n.icon}>{n.label}</SideLink>
+                  <SideLink key={n.to} to={n.to} end={n.end} icon={n.icon} active={n.active}>{n.label}</SideLink>
                 ))}
               </div>
             </div>

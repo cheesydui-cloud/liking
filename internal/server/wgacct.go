@@ -11,8 +11,10 @@ import (
 )
 
 // wgCursor is the last kernel reading billed for one client on one agent.
-// A drop is ignored once. Two low readings confirm a wg-quick reset and move
-// the cursor without billing the absolute value.
+// A drop is ignored once. A second consecutive low reading confirms a
+// wg-quick reset: the first low reading was the restarted counter's early
+// value, so growth since it is billed and the current reading becomes the
+// new baseline.
 type wgCursor struct {
 	rx, tx       int64
 	have         bool
@@ -54,8 +56,31 @@ func wgStep(cur wgCursor, rx, tx, catchUp, catchDown int64) (wgCursor, int64, in
 	rxDrop := rx < cur.rx
 	txDrop := tx < cur.tx
 	if rxDrop || txDrop {
-		if cur.pendingReset && rx <= cur.pendingRx && tx <= cur.pendingTx {
-			return wgCursor{rx: rx, tx: tx, have: true}, 0, 0, false
+		if cur.pendingReset {
+			// Second consecutive low reading: the reset is real, it was
+			// not a one-frame glitch. For a dropped direction the first
+			// low reading is the restarted counter's early value, so
+			// bill the growth since it; for a direction that did not
+			// drop, bill the growth since the cursor as usual. Either
+			// way the current reading is the new baseline — waiting
+			// for the counter to climb back past the pre-reset cursor
+			// would silently drop every byte in between (BUG-01).
+			var up, down int64
+			if rxDrop {
+				if rx > cur.pendingRx {
+					up = rx - cur.pendingRx
+				}
+			} else if rx > cur.rx {
+				up = rx - cur.rx
+			}
+			if txDrop {
+				if tx > cur.pendingTx {
+					down = tx - cur.pendingTx
+				}
+			} else if tx > cur.tx {
+				down = tx - cur.tx
+			}
+			return wgCursor{rx: rx, tx: tx, have: true}, up, down, up > 0 || down > 0
 		}
 		next := cur
 		next.pendingReset = true
@@ -108,7 +133,12 @@ func wgPeerUnbilled(allowed string) bool {
 	return false
 }
 
-func (h *Hub) applyWGPeers(serverID int64, peers []wsproto.WGPeerStat) map[string]struct{} {
+// applyWGPeers bills kernel peer counters. The error return reports a
+// failed traffic write (nil when nothing needed writing) so the stats
+// ack can hold the agent's cursors (BUG-02); the matched set is
+// returned either way because the email samples were already skipped
+// or not based on it.
+func (h *Hub) applyWGPeers(serverID int64, peers []wsproto.WGPeerStat) (map[string]struct{}, error) {
 	type resolved struct {
 		peer   wsproto.WGPeerStat
 		client *db.Client
@@ -145,7 +175,7 @@ func (h *Hub) applyWGPeers(serverID int64, peers []wsproto.WGPeerStat) map[strin
 		}
 	}
 	if len(found) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	type bill struct {
@@ -183,7 +213,7 @@ func (h *Hub) applyWGPeers(serverID int64, peers []wsproto.WGPeerStat) map[strin
 		})
 	}
 	if len(bills) == 0 {
-		return matched
+		return matched, nil
 	}
 
 	day := db.ClockDay(h.DB)
@@ -245,8 +275,11 @@ func (h *Hub) applyWGPeers(serverID int64, peers []wsproto.WGPeerStat) map[strin
 	}
 	if len(items) > 0 {
 		if err := db.AddTrafficBatch(h.DB, day, items); err != nil {
-			log.Printf("hub: wireguard traffic: %v", err)
-			return matched
+			// Cursors are deliberately NOT saved on this path, so
+			// the same kernel deltas are recomputed next frame;
+			// the failure is also counted for O-B8 visibility.
+			h.noteTrafficWriteFailure("wireguard", err)
+			return matched, err
 		}
 	}
 	h.wgMu.Lock()
@@ -263,7 +296,7 @@ func (h *Hub) applyWGPeers(serverID int64, peers []wsproto.WGPeerStat) map[strin
 			h.OnTrafficUpdate(uid)
 		}
 	}
-	return matched
+	return matched, nil
 }
 
 func (h *Hub) wgCatchUp(c *db.Client, rx, tx int64) (int64, int64) {

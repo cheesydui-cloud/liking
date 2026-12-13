@@ -160,18 +160,54 @@ const (
 	todoToNetworkNodes = "/network?section=nodes"
 )
 
+// hopStateMaxAge bounds how old a hop's latest sample may be before the
+// "chain broken" P0 stops trusting it (NEW-03). Probes are on-demand —
+// there is no scheduler re-testing chains — so a down sample from days
+// ago says nothing about the chain now; without a bound it stayed on
+// the duty desk until the 7-day raw retention expired. 24h matches the
+// other duty-desk windows.
+const hopStateMaxAge = 24 * time.Hour
+
+// probeTodosTTL is the O-N2 result cache lifetime. The dashboard polls
+// every 5s and probeTodos runs a self-join over the 7-day raw probe
+// table plus two latency queries per node; a ≤1 minute stale to-do
+// list is acceptable for a duty desk.
+const probeTodosTTL = 45 * time.Second
+
 func (s *Server) probeTodos() []dashTodo {
 	if s == nil || s.DB == nil {
 		return nil
 	}
+	s.probeTodosMu.Lock()
+	defer s.probeTodosMu.Unlock()
+	if s.probeTodosCache != nil && time.Since(s.probeTodosAt) < probeTodosTTL {
+		return s.probeTodosCache
+	}
+	out := s.probeTodosFresh()
+	s.probeTodosCache = out
+	s.probeTodosAt = time.Now()
+	return out
+}
+
+func (s *Server) probeTodosFresh() []dashTodo {
 	var out []dashTodo
 
 	// P0: transit chain broken.
 	if states, err := db.LatestHopStates(s.DB); err == nil {
+		freshAfter := time.Now().Add(-hopStateMaxAge).Unix()
 		broken := map[string]int64{} // "type:id" -> id for name lookup
 		types := map[string]string{}
 		for _, hs := range states {
 			if hs.OK {
+				continue
+			}
+			// NEW-03: a stale latest sample is not evidence about
+			// the chain now, and a chain that no longer exists must
+			// not alarm at all.
+			if hs.TS < freshAfter {
+				continue
+			}
+			if _, exists := s.probeTargetLookup(hs.TargetType, hs.TargetID); !exists {
 				continue
 			}
 			k := fmt.Sprintf("%s:%d", hs.TargetType, hs.TargetID)
@@ -187,7 +223,8 @@ func (s *Server) probeTodos() []dashTodo {
 			}
 			sort.Strings(keys)
 			for _, k := range keys {
-				b.hit(s.probeTargetName(types[k], broken[k]))
+				name, _ := s.probeTargetLookup(types[k], broken[k])
+				b.hit(name, broken[k])
 			}
 			if td, ok := b.todo(); ok {
 				out = append(out, td)
@@ -201,6 +238,12 @@ func (s *Server) probeTodos() []dashTodo {
 		b := &todoBucket{key: "node_latency_degraded", level: "p2", title: "节点延迟劣化", to: todoToNetworkNodes,
 			textFmt: "%d 个节点 24h 平均延迟较此前 7 天劣化 50%% 以上"}
 		for _, id := range ids {
+			// NEW-03: a deleted node keeps its probe history but
+			// must not keep alarming.
+			in, err := db.GetInbound(s.DB, id)
+			if err != nil || in == nil {
+				continue
+			}
 			avg24, n24, err := db.ProbeLatencyAvg(s.DB, db.ProbeTargetNode, id, now-24*3600, now)
 			if err != nil || n24 < latDegradeMinN {
 				continue
@@ -210,11 +253,7 @@ func (s *Server) probeTodos() []dashTodo {
 				continue
 			}
 			if avg24 >= base*latDegradeFactor {
-				name := ""
-				if in, err := db.GetInbound(s.DB, id); err == nil && in != nil {
-					name = in.Name
-				}
-				b.hit(name)
+				b.hit(in.Name, id)
 			}
 		}
 		if td, ok := b.todo(); ok {
@@ -224,18 +263,25 @@ func (s *Server) probeTodos() []dashTodo {
 	return out
 }
 
-func (s *Server) probeTargetName(targetType string, id int64) string {
+// probeTargetLookup resolves a probe target to its display name and
+// whether the target still exists.
+func (s *Server) probeTargetLookup(targetType string, id int64) (string, bool) {
 	switch targetType {
 	case db.ProbeTargetHopTraffic:
 		if fw, err := db.GetTrafficForward(s.DB, id); err == nil && fw != nil {
-			return fw.Name
+			return fw.Name, true
 		}
 	case db.ProbeTargetHopInbound:
 		if in, err := db.GetInbound(s.DB, id); err == nil && in != nil {
-			return in.Name
+			return in.Name, true
 		}
 	}
-	return ""
+	return "", false
+}
+
+func (s *Server) probeTargetName(targetType string, id int64) string {
+	name, _ := s.probeTargetLookup(targetType, id)
+	return name
 }
 
 // mergeTodos appends probe-driven to-dos to the base list and re-sorts

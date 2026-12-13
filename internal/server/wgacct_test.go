@@ -45,6 +45,42 @@ func TestWGStepCatchUpResetAndLive(t *testing.T) {
 	}
 }
 
+// BUG-01 regression: after a real reset, an active peer's counter keeps
+// growing past the first low reading. The old confirm condition
+// (rx <= pendingRx && tx <= pendingTx) never fired for such a peer, so
+// frames billed 0 until the counter climbed back over the pre-reset
+// cursor. Sequence from the audit: {1000,1000} -> (10,10) -> (20,20)
+// -> (30,30) must bill the post-reset growth, not three zero frames.
+func TestWGStepResetActivePeerBillsGrowth(t *testing.T) {
+	cur := wgCursor{rx: 1000, tx: 1000, have: true}
+	next, up, down, _ := wgStep(cur, 10, 10, 0, 0)
+	if up != 0 || down != 0 || !next.pendingReset {
+		t.Fatalf("first low frame: %+v up=%d down=%d, want pending reset, 0 billed", next, up, down)
+	}
+	next, up, down, live := wgStep(next, 20, 20, 0, 0)
+	if next.pendingReset || next.rx != 20 || next.tx != 20 {
+		t.Fatalf("confirm frame: %+v, want baseline at (20,20), reset confirmed", next)
+	}
+	if up != 10 || down != 10 || !live {
+		t.Fatalf("confirm frame billed up=%d down=%d live=%v, want 10/10 growth since first low reading", up, down, live)
+	}
+	next, up, down, live = wgStep(next, 30, 30, 0, 0)
+	if up != 10 || down != 10 || !live || next.rx != 30 {
+		t.Fatalf("post-reset frame: %+v up=%d down=%d live=%v, want 10/10 from the new baseline", next, up, down, live)
+	}
+	// A one-frame glitch must still not be treated as a reset: the next
+	// normal reading bills from the pre-glitch cursor.
+	cur = wgCursor{rx: 1000, tx: 1000, have: true}
+	g, up, down, _ := wgStep(cur, 10, 10, 0, 0)
+	if up != 0 || down != 0 || !g.pendingReset {
+		t.Fatalf("glitch frame: %+v up=%d down=%d", g, up, down)
+	}
+	back, up, down, _ := wgStep(g, 1500, 1200, 0, 0)
+	if up != 500 || down != 200 || back.pendingReset {
+		t.Fatalf("glitch recovery: %+v up=%d down=%d, want 500/200 from old cursor, no reset", back, up, down)
+	}
+}
+
 func TestWGPeerAccounting(t *testing.T) {
 	d, err := db.Open(":memory:")
 	if err != nil {

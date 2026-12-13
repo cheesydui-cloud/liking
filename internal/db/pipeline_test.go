@@ -5,6 +5,60 @@ import (
 	"time"
 )
 
+// NEW-02 regression: rollup avg_ms is a mean over successful samples,
+// so availability must weight hours by ok_count. Audit example —
+// hour A: 100 ok x 10ms; hour B: 1 ok x 1000ms + 99 failures. The true
+// mean is (100*10 + 1000)/101 ≈ 19.8ms; weighting by total gave 505ms.
+func TestProbeAvailabilitiesAvgWeightedByOKCount(t *testing.T) {
+	d, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	now := time.Now().Unix()
+	hourA := now - now%3600 - 2*3600
+	hourB := now - now%3600 - 3600
+	for i := 0; i < 100; i++ {
+		if err := InsertProbeResult(d, ProbeSample{TargetType: ProbeTargetNode, TargetID: 42, TS: hourA + int64(i), OK: true, LatencyMS: 10}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := InsertProbeResult(d, ProbeSample{TargetType: ProbeTargetNode, TargetID: 42, TS: hourB, OK: true, LatencyMS: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 99; i++ {
+		if err := InsertProbeResult(d, ProbeSample{TargetType: ProbeTargetNode, TargetID: 42, TS: hourB + 1 + int64(i), OK: false, Err: "不通"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RollupProbeHour(d, hourA); err != nil {
+		t.Fatal(err)
+	}
+	if err := RollupProbeHour(d, hourB); err != nil {
+		t.Fatal(err)
+	}
+	avs, err := ProbeAvailabilities(d, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *ProbeAvailability
+	for i := range avs {
+		if avs[i].TargetType == ProbeTargetNode && avs[i].TargetID == 42 {
+			got = &avs[i]
+		}
+	}
+	if got == nil {
+		t.Fatal("availability missing node 42")
+	}
+	if got.OK != 101 || got.Total != 200 {
+		t.Fatalf("counts = ok %d total %d, want 101/200", got.OK, got.Total)
+	}
+	want := 2000.0 / 101.0 // ≈19.8ms
+	if diff := got.AvgMS - want; diff > 0.01 || diff < -0.01 {
+		t.Fatalf("avg_ms = %v, want ≈%v (ok-count weighted)", got.AvgMS, want)
+	}
+}
+
 func TestPipelineProbeRollupCleanup(t *testing.T) {
 	d, err := Open(":memory:")
 	if err != nil {

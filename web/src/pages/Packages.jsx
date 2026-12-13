@@ -192,12 +192,24 @@ export default function Packages() {
   const [previewData, setPreviewData] = useState(null)
   const [previewErr, setPreviewErr] = useState('')
   const [previewLoading, setPreviewLoading] = useState(false)
+  const previewSeq = useRef(0)
   const [ruleCatalog, setRuleCatalog] = useState([])
   const [denyCatalog, setDenyCatalog] = useState([])
   const [globalCats, setGlobalCats] = useState([])
   const [loadErr, setLoadErr] = useState('')
   const loadRef = useRef(() => {})
   const order = useCardOrder('packages', () => loadRef.current())
+
+  // FE-03：已停留在本页时再跳 ?q=<套餐名>（⌘K 套餐直达）要同步搜索词；
+  // 参数缺席时不覆盖手动输入。
+  const pkgQParamSeen = useRef(searchParams.get('q'))
+  useEffect(() => {
+    const qv = searchParams.get('q')
+    if (qv !== pkgQParamSeen.current) {
+      pkgQParamSeen.current = qv
+      if (qv != null) setPkgQ(qv)
+    }
+  }, [searchParams])
 
   const load = async () => {
     const started = order.generation()
@@ -383,18 +395,28 @@ export default function Packages() {
     } catch (e) { toast(e.message, 'error') }
   }
 
+  const closePreview = () => {
+    previewSeq.current += 1
+    setPreviewPkg(null)
+    setPreviewLoading(false)
+  }
+
+  // FE-05：预览请求带序号守卫，快速连点 A、B 时 A 的迟到响应不得覆盖 B。
   const openPreview = async (p) => {
+    const seq = ++previewSeq.current
     setPreviewPkg(p)
     setPreviewData(null)
     setPreviewErr('')
     setPreviewLoading(true)
     try {
       const d = await api.get(`/packages/${p.id}/nodes`)
+      if (seq !== previewSeq.current) return
       setPreviewData(d)
     } catch (e) {
+      if (seq !== previewSeq.current) return
       setPreviewErr(e.message || '加载失败')
     } finally {
-      setPreviewLoading(false)
+      if (seq === previewSeq.current) setPreviewLoading(false)
     }
   }
 
@@ -473,7 +495,7 @@ export default function Packages() {
           const shown = list.filter(p => (!billFilter || (p.direction || 'oneway') === billFilter) && (!needle || `${p.name} ${p.remark || ''}`.toLowerCase().includes(needle)))
           if (shown.length === 0) return <div className="card overflow-hidden"><EmptyState title="没有匹配的套餐" hint="换个关键词或计费筛选。" /></div>
           if (view === 'card') return (
-            <div className="pkg-grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(min(330px,100%),1fr))' }}>
+            <div className="pkg-grid">
               {shown.map(p => {
                 const meta = packageNodes(p, ins, servers)
                 const n = packageUserList(users, p.id).length
@@ -906,8 +928,8 @@ export default function Packages() {
           </div>
         </form>
       </Modal>
-      <Modal open={!!previewPkg} title={previewPkg ? `${previewPkg.name} 的节点` : '预览'} onClose={() => setPreviewPkg(null)} size="lg" footer={
-        <button type="button" className="btn-ghost" onClick={() => setPreviewPkg(null)}>关闭</button>
+      <Modal open={!!previewPkg} title={previewPkg ? `${previewPkg.name} 的节点` : '预览'} onClose={closePreview} size="lg" footer={
+        <button type="button" className="btn-ghost" onClick={closePreview}>关闭</button>
       }>
         <p className="text-[12px] text-ink-mut mb-3">只读预览这个套餐进订阅的节点，不是管理员自己的订阅。</p>
         <NodePreviewList data={previewData} error={previewErr} loading={previewLoading} />

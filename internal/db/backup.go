@@ -557,5 +557,12 @@ func Import(d *sql.DB, snap *Snapshot) error {
 			return fmt.Errorf("序号 %s：%w", t, err)
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// Import rewrote the settings table behind SetSetting's back; the
+	// process-local settings cache must not keep serving pre-restore
+	// values (O-B5).
+	InvalidateSettingsCache(d)
+	return nil
 }

@@ -441,8 +441,15 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		*req.BackupPassword = pw
 	}
+	// BUG-05: validate and collect every setting first, then write.
+	// The old code wrote each value as it went and dropped every
+	// SetSetting error, so a failed write still answered ok:true (an
+	// admin IP whitelist or backup password that never took effect),
+	// and a late validation error left the earlier writes half-applied.
+	type settingWrite struct{ key, value string }
+	var writes []settingWrite
 	if req.PanelName != nil {
-		_ = db.SetSetting(s.DB, "panel_name", strings.TrimSpace(*req.PanelName))
+		writes = append(writes, settingWrite{"panel_name", strings.TrimSpace(*req.PanelName)})
 	}
 	if req.PanelURL != nil {
 		panelURL, err := normalizePanelURL(*req.PanelURL)
@@ -450,19 +457,19 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			jsonErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		_ = db.SetSetting(s.DB, "panel_url", panelURL)
+		writes = append(writes, settingWrite{"panel_url", panelURL})
 	}
 	if req.AcmeEmail != nil {
-		_ = db.SetSetting(s.DB, "acme_email", strings.TrimSpace(*req.AcmeEmail))
+		writes = append(writes, settingWrite{"acme_email", strings.TrimSpace(*req.AcmeEmail)})
 	}
 	if req.CFToken != nil && strings.TrimSpace(*req.CFToken) != "" {
-		_ = db.SetSetting(s.DB, "cf_api_token", strings.TrimSpace(*req.CFToken))
+		writes = append(writes, settingWrite{"cf_api_token", strings.TrimSpace(*req.CFToken)})
 	}
 	if req.Announce != nil {
-		_ = db.SetSetting(s.DB, "announce", strings.TrimSpace(*req.Announce))
+		writes = append(writes, settingWrite{"announce", strings.TrimSpace(*req.Announce)})
 	}
 	if req.AdminCIDRs != nil {
-		_ = db.SetSetting(s.DB, "admin_cidrs", strings.TrimSpace(*req.AdminCIDRs))
+		writes = append(writes, settingWrite{"admin_cidrs", strings.TrimSpace(*req.AdminCIDRs)})
 	}
 	if req.Timezone != nil {
 		tz := strings.TrimSpace(*req.Timezone)
@@ -473,10 +480,10 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			jsonErr(w, http.StatusBadRequest, "时区无效")
 			return
 		}
-		_ = db.SetSetting(s.DB, "timezone", tz)
+		writes = append(writes, settingWrite{"timezone", tz})
 	}
 	if req.PanelTLSCertID != nil {
-		_ = db.SetSetting(s.DB, "panel_tls_cert_id", strings.TrimSpace(*req.PanelTLSCertID))
+		writes = append(writes, settingWrite{"panel_tls_cert_id", strings.TrimSpace(*req.PanelTLSCertID)})
 	}
 	if req.BackupHour != nil {
 		h := strings.TrimSpace(*req.BackupHour)
@@ -487,7 +494,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		_ = db.SetSetting(s.DB, "backup_hour", h)
+		writes = append(writes, settingWrite{"backup_hour", h})
 	}
 	if req.BackupKeep != nil {
 		n := *req.BackupKeep
@@ -497,23 +504,33 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		if n > 30 {
 			n = 30
 		}
-		_ = db.SetSetting(s.DB, "backup_keep", strconv.Itoa(n))
+		writes = append(writes, settingWrite{"backup_keep", strconv.Itoa(n)})
 	}
 	if req.BackupPassword != nil {
-		_ = db.SetSetting(s.DB, "backup_password", *req.BackupPassword)
+		writes = append(writes, settingWrite{"backup_password", *req.BackupPassword})
 	}
 	if req.SubRulePreset != nil {
 		if !corecfg.ValidSubRulePreset(*req.SubRulePreset) {
 			jsonErr(w, http.StatusBadRequest, "规则模式无效")
 			return
 		}
-		_ = db.SetSetting(s.DB, "sub_rule_preset", corecfg.NormalizeSubRulePreset(*req.SubRulePreset))
+		writes = append(writes, settingWrite{"sub_rule_preset", corecfg.NormalizeSubRulePreset(*req.SubRulePreset)})
 	}
 	if req.SubRuleCategories != nil {
 		names := corecfg.NormalizeCategoryNames(*req.SubRuleCategories)
 		raw, _ := json.Marshal(names)
-		_ = db.SetSetting(s.DB, "sub_rule_categories", string(raw))
+		writes = append(writes, settingWrite{"sub_rule_categories", string(raw)})
 	}
+	for _, wr := range writes {
+		if err := db.SetSetting(s.DB, wr.key, wr.value); err != nil {
+			jsonErr(w, http.StatusInternalServerError, "保存设置 "+wr.key+" 失败: "+err.Error())
+			return
+		}
+	}
+	// Telegram settings are saved after the plain settings above; if a
+	// Telegram save fails the request errors out, but the plain settings
+	// already written stay written (they are independent keys, and the
+	// error tells the admin the save did not fully succeed).
 	if err := s.saveTGUserPrefs(req.TGUserNodes, req.TGUserWeek, req.TGUserPushExpire, req.TGUserPushTraffic, req.TGTemplates); err != nil {
 		jsonErr(w, http.StatusBadRequest, err.Error())
 		return
