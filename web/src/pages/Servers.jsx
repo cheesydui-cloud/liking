@@ -124,26 +124,14 @@ export default function Servers({ embedded = false } = {}) {
   const [loadErr, setLoadErr] = useState('')
   const [upgradeBusy, setUpgradeBusy] = useState(false)
   const [upgradeReport, setUpgradeReport] = useState(null)
+  const [upgradeNote, setUpgradeNote] = useState('')
   const [syncBusy, setSyncBusy] = useState(false)
   const [syncReport, setSyncReport] = useState(null)
-  // 近 24h 历史序列（GET /api/servers/metrics?hours=24）：键为 server_id 字符串。
-  // 接口失败/未上线时保留上次数据（初始为空对象 → 卡片不渲染曲线），不拖垮列表加载。
-  const [metrics, setMetrics] = useState({})
   const listSeq = useRef(0)
   const loadRef = useRef(() => {})
   const order = useCardOrder('servers', () => loadRef.current())
 
-  const loadMetrics = async (signal) => {
-    try {
-      const d = await api.get('/servers/metrics?hours=24', signal)
-      if (d && d.series && typeof d.series === 'object') setMetrics(d.series)
-    } catch (e) {
-      if (isAbort(e)) return
-    }
-  }
-
   const load = async () => {
-    loadMetrics()
     const seq = ++listSeq.current
     const started = order.generation()
     try {
@@ -740,13 +728,44 @@ export default function Servers({ embedded = false } = {}) {
     }))) return
     setUpgradeBusy(true)
     setUpgradeReport(null)
+    setUpgradeNote('')
     try {
+      // v0.8.2: the POST only accepts the job — the batch itself runs in
+      // the panel background and can take minutes, far past any proxy
+      // timeout on the access path. Poll the job status for the real
+      // outcome instead of holding one request open (that used to end
+      // in a bogus 网络错误 for upgrades that had all succeeded).
       const d = await api.post('/servers/upgrade-agents')
-      setUpgradeReport(d)
+      if (!d.async) {
+        setUpgradeReport(d)
+      } else {
+        let fails = 0
+        for (;;) {
+          await new Promise(r => setTimeout(r, 2000))
+          try {
+            const st = await api.get('/servers/upgrade-agents/status')
+            fails = 0
+            if (st.job?.done) {
+              setUpgradeReport(st.job.report)
+              break
+            }
+            if (!st.job) {
+              setUpgradeNote('面板可能已重启，升级结果无法确认。请刷新页面，按各实例的 Agent 版本确认。')
+              break
+            }
+          } catch {
+            fails += 1
+            if (fails >= 15) {
+              setUpgradeNote('连接中断，无法确认升级结果。升级在面板后台执行，不受影响；请稍后刷新页面，按各实例的 Agent 版本确认。')
+              break
+            }
+          }
+        }
+      }
       if (reloadTimer.current) clearTimeout(reloadTimer.current)
       reloadTimer.current = setTimeout(load, 2500)
     } catch (e) {
-      toast(e.message, 'error')
+      toast(e.code === 'network' ? '网络中断，升级请求结果未知，请刷新确认' : e.message, 'error')
     } finally {
       setUpgradeBusy(false)
     }
@@ -781,12 +800,16 @@ export default function Servers({ embedded = false } = {}) {
     }))) return
     setBusyId(s.id)
     try {
+      // Accepted immediately; the download + self-swap runs in the panel
+      // background (v0.8.2) so a slow link can't sever the request and
+      // fake a 网络错误. The card's Agent version flips once it reconnects.
       const d = await api.post(`/servers/${s.id}/upgrade-agent`)
-      toast(`已升级到 ${d.version || '当前版本'}，Agent 正在重启`)
+      toast(`升级已受理，${s.name} 正在后台升到 ${d.version || '当前版本'}，完成后自动刷新`)
       if (reloadTimer.current) clearTimeout(reloadTimer.current)
       reloadTimer.current = setTimeout(load, 2500)
+      setTimeout(load, 40000)
     } catch (e) {
-      toast(e.message, 'error')
+      toast(e.code === 'network' ? '网络中断，升级请求结果未知，请刷新确认' : e.message, 'error')
       if (e.code === 'agent_too_old') showInstall(s.id)
     } finally { setBusyId(0) }
   }
@@ -1027,7 +1050,7 @@ export default function Servers({ embedded = false } = {}) {
                 </div>
                 <AlertBand band={band} />
                 <div className="lk-c-body">
-                  {!fresh && s.online ? <ServerDataPanel s={s} used={used} quotaPct={quotaPct} history={metrics[String(s.id)]} /> : null}
+                  {!fresh && s.online ? <ServerDataPanel s={s} used={used} quotaPct={quotaPct} /> : null}
                   {!fresh && !s.online ? (
                     <div className="lk-usage">
                       <div className="lk-meter-line">
@@ -1038,12 +1061,12 @@ export default function Servers({ embedded = false } = {}) {
                     </div>
                   ) : null}
                   <div className="lk-c-row">
-                    <span className="lk-ric is-green"><Icon name="nodes" size={17} /></span>节点 / 用户
+                    <span className="lk-ric is-green"><Icon name="nodes" size={17} /></span><span className="lk-rl">节点 / 用户</span>
                     <span className="lk-v"><button type="button" className="lk-anchor-link" title="跳到下方该实例的节点分组" onClick={() => document.getElementById(`node-group-${s.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{n} 节点</button>{userCount != null && Number.isFinite(userCount) ? ` · ${userCount} 人` : ''}</span>
                   </div>
                   {!fresh ? (
                   <div className="lk-c-row">
-                    <span className="lk-ric is-blue"><Icon name="chart" size={17} /></span>实时速率
+                    <span className="lk-ric is-blue"><Icon name="chart" size={17} /></span><span className="lk-rl">实时速率</span>
                     {s.online ? (
                       <span className="lk-v">↑ {fmtBps(s.net_up_bps)} · ↓ {fmtBps(s.net_down_bps)}</span>
                     ) : (
@@ -1053,7 +1076,7 @@ export default function Servers({ embedded = false } = {}) {
                   ) : null}
                   {cores.length ? (
                     <div className="lk-c-row">
-                      <span className="lk-ric is-beige"><Icon name="package" size={17} /></span>核心
+                      <span className="lk-ric is-beige"><Icon name="package" size={17} /></span><span className="lk-rl">核心</span>
                       <span className="lk-v">
                         {cores.map(c => (
                           c === 'wireguard' ? (
@@ -1068,7 +1091,7 @@ export default function Servers({ embedded = false } = {}) {
                     </div>
                   ) : null}
                   <div className="lk-c-row">
-                    <span className="lk-ric is-amber"><Icon name="clock" size={17} /></span>Agent / 到期
+                    <span className="lk-ric is-amber"><Icon name="clock" size={17} /></span><span className="lk-rl">Agent / 到期</span>
                     <span className="lk-v is-mut">{s.agent_ver || '未安装'} · {fmtExpires(s.expires_at)}{s.traffic_reset_day ? ` · ${fmtResetDay(s.traffic_reset_day)}清零` : ''}</span>
                   </div>
                 </div>
@@ -1414,10 +1437,10 @@ export default function Servers({ embedded = false } = {}) {
         )}
       </Modal>
       <Modal
-        open={upgradeBusy || !!upgradeReport}
-        title={upgradeReport ? '升级结果' : '正在升级'}
-        onClose={() => { if (!upgradeBusy) setUpgradeReport(null) }}
-        footer={upgradeReport ? <button type="button" className="btn-ghost" onClick={() => setUpgradeReport(null)}>关闭</button> : null}
+        open={upgradeBusy || !!upgradeReport || !!upgradeNote}
+        title={upgradeReport || upgradeNote ? '升级结果' : '正在升级'}
+        onClose={() => { if (!upgradeBusy) { setUpgradeReport(null); setUpgradeNote('') } }}
+        footer={upgradeReport || upgradeNote ? <button type="button" className="btn-ghost" onClick={() => { setUpgradeReport(null); setUpgradeNote('') }}>关闭</button> : null}
       >
         {upgradeReport ? (
           <>
@@ -1428,8 +1451,10 @@ export default function Servers({ embedded = false } = {}) {
             </p>
             <UpgradeReportList report={upgradeReport} />
           </>
+        ) : upgradeNote ? (
+          <p className="text-[13px] leading-relaxed">{upgradeNote}</p>
         ) : (
-          <p className="text-[13px] text-ink-mut leading-relaxed">正在把在线实例升到面板版本。请不要关闭页面。升级后 Agent 会自动重启，线路会断几十秒。</p>
+          <p className="text-[13px] text-ink-mut leading-relaxed">升级已在面板后台执行，几台一起升，升级后 Agent 会自动重启，线路会断几十秒。结果出来后会显示在这里。</p>
         )}
       </Modal>
     </div>
@@ -1445,7 +1470,7 @@ function UpgradeReportList({ report }) {
         <div key={row.id} className="flex items-baseline gap-2 py-2 border-b border-[var(--color-line-soft)] min-w-0">
           <span className="text-[13px] font-medium shrink-0">{row.name}</span>
           <span className={`text-[12px] truncate ${row.status === 'failed' ? 'text-[var(--color-danger)]' : 'text-ink-mut'}`}>
-            {row.status === 'upgraded' ? '已升级，正在重启' : row.status === 'synced' ? '已下发' : (row.error || row.status)}
+            {row.status === 'upgraded' ? '已升级，正在重启' : row.status === 'synced' ? '已下发' : row.status === 'running' ? '升级中…' : row.status === 'pending' ? '排队中' : (row.error || row.status)}
           </span>
         </div>
       ))}

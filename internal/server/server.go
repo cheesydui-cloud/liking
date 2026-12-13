@@ -35,6 +35,9 @@ type Server struct {
 	metricsMin   map[int64]int64
 	pipelineHour int64 // last hour CleanupPipeline ran for
 
+	upgMu  sync.Mutex // latest batch agent-upgrade job (v0.8.2 async upgrades)
+	upgJob *agentUpgradeJob
+
 	probeTodosMu    sync.Mutex // O-N2 probeTodos result cache
 	probeTodosAt    time.Time
 	probeTodosCache []dashTodo
@@ -167,6 +170,7 @@ func (s *Server) Router() http.Handler {
 			r.Post("/api/servers/sync-all", s.handleSyncAllServers)
 			r.Get("/api/servers/{id}/install", s.handleServerInstall)
 			r.Post("/api/servers/upgrade-agents", s.handleUpgradeAgents)
+			r.Get("/api/servers/upgrade-agents/status", s.handleUpgradeAgentsStatus)
 			r.Post("/api/servers/{id}/upgrade-agent", s.handleUpgradeAgent)
 			r.Post("/api/servers/{id}/uninstall-agent", s.handleUninstallAgent)
 			r.Post("/api/servers/{id}/push-core", s.handlePushCore)

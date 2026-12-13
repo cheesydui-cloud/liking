@@ -1491,20 +1491,17 @@ export default function Users() {
                     {status}
                   </span>
                 </div>
+                {/* 警示胶囊并入套餐行：独立占行会把深色面板顶低、同行不对齐（v0.8.1 截图验收） */}
                 <div className="uc-pkg">
                   <span className="uc-pkg-ic"><Icon name="package" size={15} /></span>
                   <b title={u.package_name || '未绑定套餐'}>{u.package_name || '未绑定套餐'}</b>
+                  {u.traffic_cap > 0 && used >= u.traffic_cap ? <Badge tone="danger">超量</Badge> : u.quota_ratio >= 80 && u.quota_ratio < 100 ? <Badge tone="warn">{u.quota_ratio}%</Badge> : null}
+                  {u.speed_limit > 0 ? <Badge tone="muted">{formatSpeedLimit(u.speed_limit)}</Badge> : null}
+                  {u.sub_rule_preset ? <Badge tone="muted">独立规则</Badge> : null}
+                  {deny ? <Badge tone="muted">{deny}</Badge> : null}
+                  {Array.isArray(u.allow_ips) && u.allow_ips.length ? <Badge tone="muted">IP 白名单</Badge> : null}
                   {pkg ? <span className="uc-pkg-tag">{cycleTag(pkg)}</span> : null}
                 </div>
-                {(u.traffic_cap > 0 && used >= u.traffic_cap) || u.quota_ratio >= 80 || u.speed_limit > 0 || u.sub_rule_preset || deny || (Array.isArray(u.allow_ips) && u.allow_ips.length) ? (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 10 }}>
-                    {u.traffic_cap > 0 && used >= u.traffic_cap ? <Badge tone="danger">超量</Badge> : u.quota_ratio >= 80 && u.quota_ratio < 100 ? <Badge tone="warn">{u.quota_ratio}%</Badge> : null}
-                    {u.speed_limit > 0 ? <Badge tone="muted">{formatSpeedLimit(u.speed_limit)}</Badge> : null}
-                    {u.sub_rule_preset ? <Badge tone="muted">独立规则</Badge> : null}
-                    {deny ? <Badge tone="muted">{deny}</Badge> : null}
-                    {Array.isArray(u.allow_ips) && u.allow_ips.length ? <Badge tone="muted">IP 白名单</Badge> : null}
-                  </div>
-                ) : null}
                 <UserDataPanel used={used} cap={cap} pct={pct} disabled={disabled} daily={daily7Of(u)} />
                 {hint ? <div className="truncate" style={{ fontSize: 'var(--fs-label)', color: 'var(--color-warn)', marginTop: 10 }} title={hint}>{hint}</div> : null}
                 <div className="uc-rows">
@@ -1515,7 +1512,7 @@ export default function Users() {
                       {pkg ? <><DotMatrix count={nodeCount} /><b>{nodeCount} 个</b></> : <b>暂无</b>}
                     </span>
                   </div>
-                  <div className="uc-row">
+                  <div className="uc-row uc-row-exp">
                     <span className="uc-ric" style={{ background: '#FAF3E3', color: '#A8741C' }}><Icon name="clock" size={17} /></span>
                     <span className="uc-rl">到期</span>
                     <span className="uc-rv2">

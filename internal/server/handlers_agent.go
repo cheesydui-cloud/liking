@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"sort"
@@ -59,12 +60,26 @@ func (s *Server) handleUpgradeAgent(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusNotFound, "服务器不存在")
 		return
 	}
-	u := userFromCtx(r.Context())
-	if err := s.upgradeOnlineAgent(&u.ID, srv); err != nil {
+	// Eligibility is checked synchronously (all local, fast) so a request
+	// that can never work still fails with the precise reason. The slow
+	// part — pushing the binary and waiting for the ack, up to the 3-minute
+	// RPC timeout — runs in the background: v0.8.1 waited on the HTTP
+	// request, any proxy on the access path cut the connection after
+	// ~60s, and the UI reported 网络错误 for upgrades that had in fact
+	// succeeded (see runUpgradeJob).
+	prep, err := s.prepareAgentUpgrade(srv)
+	if err != nil {
 		writeUpgradeErr(w, err)
 		return
 	}
-	jsonOK(w, map[string]any{"ok": true, "version": version.Version})
+	u := userFromCtx(r.Context())
+	actorID := u.ID
+	go func() {
+		if err := s.deliverAgentUpgrade(&actorID, srv, prep); err != nil {
+			log.Printf("agent upgrade %s: %v", srv.Name, err)
+		}
+	}()
+	jsonOK(w, map[string]any{"ok": true, "accepted": true, "version": version.Version})
 }
 
 func writeUpgradeErr(w http.ResponseWriter, err error) {
@@ -80,15 +95,25 @@ func writeUpgradeErr(w http.ResponseWriter, err error) {
 	jsonErr(w, op.status, op.msg)
 }
 
-// upgradeOnlineAgent pushes the panel's agent binary and waits for the ack.
-// It audits a successful upgrade. Callers decide which machines are eligible.
-func (s *Server) upgradeOnlineAgent(actorID *int64, srv *db.Server) error {
+// preparedUpgrade carries everything deliverAgentUpgrade needs so the
+// eligibility checks can run synchronously (fast, local) while the slow
+// RPC runs wherever the caller wants it.
+type preparedUpgrade struct {
+	sum         string
+	url         string
+	fallbackURL string
+}
+
+// prepareAgentUpgrade runs the local eligibility checks for a remote
+// upgrade: agent online and new enough, matching binary beside the panel,
+// checksum computed. No network waits beyond reading a local file.
+func (s *Server) prepareAgentUpgrade(srv *db.Server) (*preparedUpgrade, error) {
 	osName, arch, ok := s.Hub.ConnMeta(srv.ID)
 	if !ok {
-		return failUpgrade(http.StatusBadRequest, "Agent 不在线，无法远程升级", "offline")
+		return nil, failUpgrade(http.StatusBadRequest, "Agent 不在线，无法远程升级", "offline")
 	}
 	if !version.CanRemoteUpgrade(srv.AgentVer) {
-		return failUpgrade(http.StatusBadRequest, "该 Agent 版本太旧，不支持远程升级。请复制安装命令在机器上执行一次", "agent_too_old")
+		return nil, failUpgrade(http.StatusBadRequest, "该 Agent 版本太旧，不支持远程升级。请复制安装命令在机器上执行一次", "agent_too_old")
 	}
 	if osName == "" {
 		osName = srv.OS
@@ -102,24 +127,35 @@ func (s *Server) upgradeOnlineAgent(actorID *int64, srv *db.Server) error {
 	arch = normalizeArch(arch)
 	p := locateAgentBinary(osName, arch)
 	if p == "" {
-		return failUpgrade(http.StatusBadRequest, "面板没有对应架构的 agent 二进制。请在面板机再执行 liking-upgrade，确认有 sha256: OK (liking-agent-linux-"+arch+")", "")
+		return nil, failUpgrade(http.StatusBadRequest, "面板没有对应架构的 agent 二进制。请在面板机再执行 liking-upgrade，确认有 sha256: OK (liking-agent-linux-"+arch+")", "")
 	}
 	match, err := agentBinaryHasVersion(p, version.Version)
 	if err != nil {
-		return failUpgrade(http.StatusInternalServerError, "读取 agent 失败", "")
+		return nil, failUpgrade(http.StatusInternalServerError, "读取 agent 失败", "")
 	}
 	if !match {
-		return failUpgrade(http.StatusBadRequest, "面板旁边的 agent 文件不是 "+version.Version+"。请在面板机再执行 liking-upgrade，确认有 sha256: OK (liking-agent-linux-"+arch+") 后再点一键升级", "")
+		return nil, failUpgrade(http.StatusBadRequest, "面板旁边的 agent 文件不是 "+version.Version+"。请在面板机再执行 liking-upgrade，确认有 sha256: OK (liking-agent-linux-"+arch+") 后再点一键升级", "")
 	}
 	sum, err := sha256Path(p)
 	if err != nil {
-		return failUpgrade(http.StatusInternalServerError, "计算校验失败", "")
+		return nil, failUpgrade(http.StatusInternalServerError, "计算校验失败", "")
 	}
+	return &preparedUpgrade{
+		sum:         sum,
+		url:         agentBinDownloadURL(osName, arch),
+		fallbackURL: agentFallbackURL(arch),
+	}, nil
+}
+
+// deliverAgentUpgrade pushes the binary and waits for the ack (up to the
+// 3-minute RPC timeout while the agent downloads and swaps itself). It
+// audits a successful upgrade.
+func (s *Server) deliverAgentUpgrade(actorID *int64, srv *db.Server, prep *preparedUpgrade) error {
 	raw, err := s.Hub.SendRPC(srv.ID, wsproto.TypeUpgrade, wsproto.Upgrade{
 		Version:     version.Version,
-		SHA256:      sum,
-		URL:         agentBinDownloadURL(osName, arch),
-		FallbackURL: agentFallbackURL(arch),
+		SHA256:      prep.sum,
+		URL:         prep.url,
+		FallbackURL: prep.fallbackURL,
 	}, 3*time.Minute)
 	if err != nil {
 		return failUpgrade(http.StatusBadRequest, err.Error(), "")
@@ -135,6 +171,98 @@ func (s *Server) upgradeOnlineAgent(actorID *int64, srv *db.Server) error {
 	}
 	db.AddAudit(s.DB, actorID, "agent.upgrade", srv.Name+" -> "+version.Version)
 	return nil
+}
+
+// upgradeOnlineAgent prepares and delivers in one call. The batch job
+// uses it inside its own goroutines; the single-upgrade handler splits
+// the two so it can answer before the slow delivery starts.
+func (s *Server) upgradeOnlineAgent(actorID *int64, srv *db.Server) error {
+	prep, err := s.prepareAgentUpgrade(srv)
+	if err != nil {
+		return err
+	}
+	return s.deliverAgentUpgrade(actorID, srv, prep)
+}
+
+// agentUpgradeJob is one batch upgrade run. v0.8.1 executed the whole
+// batch inside the POST request: each agent can take up to the 3-minute
+// RPC timeout (download + self-swap), four run in parallel, so a fleet
+// routinely held the response for minutes. The panel's own HTTP server
+// sets no WriteTimeout and the browser fetch has no timeout either, but
+// the reverse proxies on the access path cut idle-looking responses at
+// ~60s — the browser then reported 网络错误 while the handler, whose
+// RPCs never watched the request context, finished every upgrade in the
+// background. The job model removes the lie: the POST only accepts the
+// work, the batch runs detached, and the UI polls the real outcome.
+type agentUpgradeJob struct {
+	ID         string
+	StartedAt  int64 // unix seconds
+	FinishedAt int64
+
+	mu   sync.Mutex
+	done bool
+	rows []agentUpgradeRow
+}
+
+func (j *agentUpgradeJob) setRow(i int, row agentUpgradeRow) {
+	j.mu.Lock()
+	j.rows[i] = row
+	j.mu.Unlock()
+}
+
+func (j *agentUpgradeJob) finish() {
+	j.mu.Lock()
+	j.done = true
+	j.mu.Unlock()
+	j.FinishedAt = time.Now().Unix()
+}
+
+func (j *agentUpgradeJob) isDone() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.done
+}
+
+// report snapshots the job in the shape the synchronous endpoint used to
+// return, so the result UI renders live progress and the final tally
+// identically. Pending/running rows count as neither upgraded nor failed.
+func (j *agentUpgradeJob) report() map[string]any {
+	j.mu.Lock()
+	rows := make([]agentUpgradeRow, len(j.rows))
+	copy(rows, j.rows)
+	done := j.done
+	j.mu.Unlock()
+	sort.SliceStable(rows, func(a, b int) bool { return rows[a].ID < rows[b].ID })
+	upgraded, failed, skipped := 0, 0, 0
+	for _, row := range rows {
+		switch row.Status {
+		case "upgraded":
+			upgraded++
+		case "failed":
+			failed++
+		case "skipped":
+			skipped++
+		}
+	}
+	return map[string]any{
+		"ok":       true,
+		"version":  version.Version,
+		"upgraded": upgraded,
+		"failed":   failed,
+		"skipped":  skipped,
+		"results":  rows,
+		"done":     done,
+	}
+}
+
+func (j *agentUpgradeJob) snapshot() map[string]any {
+	return map[string]any{
+		"job_id":      j.ID,
+		"done":        j.isDone(),
+		"started_at":  j.StartedAt,
+		"finished_at": j.FinishedAt,
+		"report":      j.report(),
+	}
 }
 
 func (s *Server) handleUpgradeAgents(w http.ResponseWriter, r *http.Request) {
@@ -159,10 +287,35 @@ func (s *Server) handleUpgradeAgents(w http.ResponseWriter, r *http.Request) {
 			rows[i].Error = "已是当前版本"
 			rows[i].Code = "current"
 		default:
+			rows[i].Status = "pending"
 			jobs = append(jobs, i)
 		}
 	}
 	u := userFromCtx(r.Context())
+
+	s.upgMu.Lock()
+	if s.upgJob != nil && !s.upgJob.isDone() {
+		job := s.upgJob
+		s.upgMu.Unlock()
+		// A batch is already running; re-accepting would double-push the
+		// same agents. Point the caller at the running job instead.
+		jsonOK(w, map[string]any{"ok": true, "async": true, "running": true, "job_id": job.ID, "version": version.Version})
+		return
+	}
+	job := &agentUpgradeJob{
+		ID:        fmt.Sprintf("upg-%d", time.Now().UnixNano()),
+		StartedAt: time.Now().Unix(),
+		rows:      rows,
+	}
+	s.upgJob = job
+	s.upgMu.Unlock()
+
+	actorID := u.ID
+	go s.runUpgradeJob(job, list, jobs, &actorID)
+	jsonOK(w, map[string]any{"ok": true, "async": true, "job_id": job.ID, "version": version.Version, "total": len(jobs)})
+}
+
+func (s *Server) runUpgradeJob(job *agentUpgradeJob, list []*db.Server, jobs []int, actorID *int64) {
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, upgradeAllParallel)
 	for _, i := range jobs {
@@ -172,38 +325,31 @@ func (s *Server) handleUpgradeAgents(w http.ResponseWriter, r *http.Request) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			srv := list[i]
+			job.setRow(i, agentUpgradeRow{ID: srv.ID, Name: srv.Name, Status: "running"})
 			row := agentUpgradeRow{ID: srv.ID, Name: srv.Name, Status: "upgraded"}
-			if err := s.upgradeOnlineAgent(&u.ID, srv); err != nil {
+			if err := s.upgradeOnlineAgent(actorID, srv); err != nil {
 				row.Status = "failed"
 				row.Error = err.Error()
 				if op, ok := err.(*agentUpgradeError); ok {
 					row.Code = op.code
 				}
 			}
-			rows[i] = row
+			job.setRow(i, row)
 		}(i)
 	}
 	wg.Wait()
-	upgraded, failed, skipped := 0, 0, 0
-	for _, row := range rows {
-		switch row.Status {
-		case "upgraded":
-			upgraded++
-		case "failed":
-			failed++
-		default:
-			skipped++
-		}
+	job.finish()
+}
+
+func (s *Server) handleUpgradeAgentsStatus(w http.ResponseWriter, r *http.Request) {
+	s.upgMu.Lock()
+	job := s.upgJob
+	s.upgMu.Unlock()
+	if job == nil {
+		jsonOK(w, map[string]any{"ok": true, "job": nil})
+		return
 	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
-	jsonOK(w, map[string]any{
-		"ok":       true,
-		"version":  version.Version,
-		"upgraded": upgraded,
-		"failed":   failed,
-		"skipped":  skipped,
-		"results":  rows,
-	})
+	jsonOK(w, map[string]any{"ok": true, "job": job.snapshot()})
 }
 
 func (s *Server) handleUninstallAgent(w http.ResponseWriter, r *http.Request) {

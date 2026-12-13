@@ -5,7 +5,7 @@ function DarkRing({ pct, color }) {
   const clamped = Math.min(100, Math.max(0, pct))
   return (
     <span className="uc-ring" aria-hidden="true">
-      <svg width="80" height="80">
+      <svg width="80" height="80" viewBox="0 0 80 80">
         <circle cx="40" cy="40" r={r} fill="none" stroke="rgba(255,255,255,.09)" strokeWidth="6" />
         <circle cx="40" cy="40" r={r} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - clamped / 100)} />
       </svg>

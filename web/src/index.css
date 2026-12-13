@@ -4797,29 +4797,11 @@ html.dark .lk-c-foot .more-menu .icon-btn{background:var(--color-surface);border
 .svp-pct{margin-left:auto;font-size: var(--fs-card-title);font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .svp-bar{height:6px;border-radius:99px;background:rgba(255,255,255,.11);margin-top:9px;box-shadow:inset 0 1px 2px rgba(0,0,0,.45);overflow:hidden}
 .svp-bar i{display:block;height:100%;border-radius:99px;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
-.svp-hw{display:flex;align-items:center;gap:14px;margin-top:14px;flex-wrap:wrap}
-.svp-hw-it{display:inline-flex;align-items:center;gap:8px}
-.svp .lk-r-bg{stroke:rgba(255,255,255,.13)}
-.svp .lk-ring-tx{color:#EDEFF2;font-size: var(--fs-caption)}
-.svp-hw-lab{display:flex;flex-direction:column;line-height:1.25}
-.svp-hw-lab span{font-size: var(--fs-micro);color:#878D96;letter-spacing:.5px}
-.svp-hw-lab b{font-size: var(--fs-label);font-weight:600;color:#EDEFF2;font-variant-numeric:tabular-nums;white-space:nowrap}
-.svp-up{margin-left:auto;text-align:right;line-height:1.35}
-.svp-up b{display:block;font-size: var(--fs-label);font-weight:700;font-variant-numeric:tabular-nums}
-.svp-up span{font-size: var(--fs-micro);color:#878D96}
 .svp-daily{display:flex;align-items:center;gap:10px;margin-top:13px}
 .svp-daily .lk-bars7 i{background:linear-gradient(180deg,#DCA96F,#C08A45)}
 .svp-daily .lk-bars7 i.is-dim{background:rgba(255,255,255,.18)}
 .svp-today{margin-left:auto;font-size: var(--fs-caption);color:#878D96;font-variant-numeric:tabular-nums;white-space:nowrap}
 .svp-today b{color:#EDEFF2;font-weight:700}
-.svp-hist{margin-top:13px;border-top:1px solid rgba(255,255,255,.08);padding-top:10px}
-.svp-hist-head{display:flex;align-items:center;gap:10px;font-size: var(--fs-micro);color:#878D96}
-.svp-hist-key{display:inline-flex;align-items:center;gap:5px}
-.svp-hist-key i{width:12px;height:2px;border-radius:1px;display:block;flex:none}
-.svp-hist-key.is-cpu i{background:var(--color-accent-fill)}
-.svp-hist-key.is-mem i{background:var(--lk-info)}
-.svp-hist-when{margin-left:auto;white-space:nowrap}
-.svp-hist svg{display:block;width:100%;height:56px;margin-top:6px}
 /* 节点三格深色面板 */
 .lk-mini-stats{background:linear-gradient(150deg,#23262C,#17191D 55%,#121317);border:0;border-radius:14px;padding:13px 15px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),inset 0 0 0 1px rgba(255,255,255,.03),0 10px 20px -12px rgba(15,15,20,.5)}
 .lk-ms-k{color:#878D96}
@@ -4923,4 +4905,51 @@ html.dark .fwd-card{border:2px solid #2F333A;box-shadow:none}
 @container (max-width:480px){
   .rt-box .rt-h{display:none!important}
   .rt-box .rt-v{display:flex!important}
+}
+
+/* ===== v0.8.1 截图验收窄卡修复（1440 一行 4 张，卡内宽约 230px） =====
+   根因：深色面板右列约 110px，环比胶囊/迷你柱 flex:none 不换行被卡 overflow:hidden 裁切；
+   到期行倒计时+状态胶囊同理；实例行标签是裸文本 flex 子项，被挤到 min-content 逐字竖排；
+   手机顶栏固定宽子项总宽超 390px 且不收缩，头像被推出屏幕。
+   修法：换行兜底（全宽生效、宽卡无变化）+ 窄卡容器查询紧凑一档（不看视口，折叠侧栏同样成立）。 */
+.uc-card{container-type:inline-size}
+.uc-p-foot{flex-wrap:wrap;row-gap:8px}
+.uc-rv2{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
+.uc-pkg{flex-wrap:wrap;row-gap:6px}
+.uc-pkg b{min-width:0}
+.uc-pkg .badge{flex:none}
+.lk-ecard{container-type:inline-size}
+.lk-c-row{flex-wrap:wrap;row-gap:4px}
+.lk-rl{flex:none;white-space:nowrap}
+@container (max-width:300px){
+  .uc-panel{padding:12px;gap:10px}
+  .uc-ring{width:68px;height:68px}
+  .uc-ring svg{width:100%;height:100%}
+  .uc-nums{gap:6px 8px}
+  .uc-nums div b{font-size:var(--fs-label)}
+  .uc-mini{gap:2.5px}
+  .uc-mini i{width:5.5px}
+  .uc-row{gap:7px}
+  .uc-ric{width:26px;height:26px}
+  .uc-cd b{font-size:var(--fs-card-title)}
+  .uc-cdpill{padding:2px 8px}
+  /* 到期胶囊窄卡必然换行：整行预留两行高，同行卡的最近活跃行对齐 */
+  .uc-row-exp{min-height:60px;align-content:center}
+  .lk-c-row{gap:7px;font-size:var(--fs-label)}
+  .lk-ric{width:26px;height:26px}
+}
+/* 手机顶栏：隐藏管理员名/箭头（头像入口保留），品牌文字可截断，右侧按钮不收缩不被推出 */
+@media (max-width:767px){
+  .brandbar{gap:5px;padding-right:10px}
+  .brandbar .brand-mark{width:36px;height:36px}
+  .brandbar .btn-ghost{width:38px;height:38px;min-width:38px}
+  .brandbar .sidebar-head{gap:8px}
+  .brandbar .sidebar-brand{font-size:16px}
+  .brandbar>*{flex:none}
+  .brandbar>.flex-1{flex:1 1 0;min-width:0}
+  /* 顶栏页标题与页面大标题重复，手机端隐藏，保品牌名完整 */
+  .brandbar>div.truncate{display:none}
+  .brandbar .sidebar-head{flex:0 1 auto;min-width:0}
+  .brandbar .admin-name,.brandbar .admin-chev{display:none}
+  .brandbar .admin-capsule{padding:4px 6px}
 }

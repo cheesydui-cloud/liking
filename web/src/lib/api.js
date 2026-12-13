@@ -39,7 +39,13 @@ async function request(method, path, body, signal) {
     res = await fetch(BASE + path, opts)
   } catch (e) {
     if (isAbort(e)) throw e
-    throw new Error('网络错误')
+    // The request never got a response (proxy cut, connection reset):
+    // whether the server acted on it is unknown. Callers that mutate
+    // state must not present this as a definite failure — they branch
+    // on err.code === 'network' for a "result unknown" message.
+    const err = new Error('网络错误')
+    err.code = 'network'
+    throw err
   }
   const ct = res.headers.get('content-type') || ''
   let data = null
@@ -79,7 +85,13 @@ async function fetchOrThrow(path, opts) {
     res = await fetch(BASE + path, opts)
   } catch (e) {
     if (isAbort(e)) throw e
-    throw new Error('网络错误')
+    // The request never got a response (proxy cut, connection reset):
+    // whether the server acted on it is unknown. Callers that mutate
+    // state must not present this as a definite failure — they branch
+    // on err.code === 'network' for a "result unknown" message.
+    const err = new Error('网络错误')
+    err.code = 'network'
+    throw err
   }
   return res
 }
