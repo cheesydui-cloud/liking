@@ -26,4 +26,5 @@ func init() {
 	}
 }
 
-// v0.4.6 fullscreen fluid layout release.
+// v0.4.6: fullscreen fluid layout, unified equal-height cards, users page
+// without pagination, and the refined v2 user cards.

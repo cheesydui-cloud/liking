@@ -175,10 +175,15 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lastActive, _ := db.UserLastActiveDays(s.DB)
+	from7, to7 := dayRangeDB(s.DB, 7)
+	daily7, _ := db.TrafficDailyByUser(s.DB, from7, to7)
 	out := make([]any, 0, len(list))
 	for _, u := range list {
 		if day, ok := lastActive[u.ID]; ok {
 			u.LastActiveDay = &day
+		}
+		if pts, ok := daily7[u.ID]; ok {
+			u.Daily7 = db.FillTrafficDays(from7, to7, pts)
 		}
 		if up, down, ok := s.Hub.UserLive(u.ID); ok {
 			u.NetUpBps = up

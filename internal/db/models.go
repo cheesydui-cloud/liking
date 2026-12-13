@@ -38,6 +38,9 @@ type User struct {
 	// LastActiveDay is the newest traffic_daily day (YYYY-MM-DD) for this
 	// user. It is only filled by the admin user list; nil marshals as null.
 	LastActiveDay *string `json:"last_active_day"`
+	// Daily7 is this user's per-day traffic over the last 7 days, filled by
+	// the admin user list from traffic_daily (same source as LastActiveDay).
+	Daily7 []TrafficPoint `json:"daily7,omitempty"`
 }
 
 type Server struct {

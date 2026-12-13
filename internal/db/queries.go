@@ -1740,6 +1740,28 @@ func TrafficDailyByInbound(d *sql.DB, from, to string) (map[int64][]TrafficPoint
 	return out, rows.Err()
 }
 
+// TrafficDailyByUser is TrafficDailyByInbound grouped by user.
+func TrafficDailyByUser(d *sql.DB, from, to string) (map[int64][]TrafficPoint, error) {
+	rows, err := d.Query(`SELECT user_id, day, COALESCE(SUM(up),0), COALESCE(SUM(down),0)
+		FROM traffic_daily
+		WHERE day>=? AND day<=?
+		GROUP BY user_id, day ORDER BY day`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]TrafficPoint{}
+	for rows.Next() {
+		var id int64
+		var p TrafficPoint
+		if err := rows.Scan(&id, &p.Day, &p.Up, &p.Down); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], p)
+	}
+	return out, rows.Err()
+}
+
 // UserLastActiveDays maps each user to the newest traffic_daily day
 // (YYYY-MM-DD) on which they had any recorded traffic row. Users with no
 // traffic rows are absent from the map.

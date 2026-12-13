@@ -36,6 +36,7 @@ export function Icon({ name, size = 18, className = '' }) {
     'eye-off': <><path d="M4 5l16 14M9.9 9.9A3 3 0 0 0 12 15a3 3 0 0 0 2.9-2.2M6.1 7.4C4 9 2.8 12 2.8 12S6.4 17.5 12 17.5c1.4 0 2.7-.3 3.8-.8M17.6 14.7C20 13 21.2 12 21.2 12S17.6 6.5 12 6.5c-.6 0-1.1 0-1.7.1" /></>,
     wifi: <><path d="M5 12.5a10 10 0 0 1 14 0M8.2 15.4a5.5 5.5 0 0 1 7.6 0" /><circle cx="12" cy="18.2" r="1" fill="currentColor" stroke="none" /></>,
     spark: <><path d="M12 3.5 13.6 9 19 10.5 13.6 12 12 17.5 10.4 12 5 10.5 10.4 9z" /></>,
+    bolt: <><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z" /></>,
     warning: <><path d="M12 4 21 19H3L12 4z" /><path d="M12 10v4M12 16.5v.5" /></>,
     search: <><circle cx="11" cy="11" r="6.2" /><path d="M16 16.5 20.5 21" /></>,
     calendar: <><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3.5V7M16 3.5V7M4 10h16" /></>,

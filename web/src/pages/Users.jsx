@@ -10,6 +10,7 @@ import { copyText } from '../lib/copy'
 import { useToast, useDialog, useUser } from '../components/Layout'
 import { Badge, CopyText, DayBars, Drawer, DrawerSection, Empty, Field, FilterTabs, Icon, Kv, Meter, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, Tip, billedBytes, fmtBps, fmtBytes, fmtDate, fmtDateShort } from '../components/ui'
 import { useSearchParams } from 'react-router-dom'
+import { daily7Of } from '../lib/cardBits'
 import { SubPanel, panelBase } from '../components/SubPanel'
 import { NodePreviewList } from '../components/NodePreview'
 import { catsForPreset, presetLabel, SubRulePicker, userRulePresets } from '../components/SubRules'
@@ -672,28 +673,88 @@ function lastActiveText(u) {
   if (diff === 1) return '昨天'
   return `${diff} 天前`
 }
-function UsageRing({ pct, tone }) {
-  const r = 22
+// 用户卡精修 v2（users-redesign 定版）：深色低饱和头像渐变，按用户 id 稳定取色。
+const AV_GRADS = [
+  'linear-gradient(135deg,#3E5C50,#2A4238)',
+  'linear-gradient(135deg,#6E443E,#472B26)',
+  'linear-gradient(135deg,#5A6068,#3C4148)',
+  'linear-gradient(135deg,#71553C,#48351F)',
+  'linear-gradient(135deg,#44586E,#2C3A4A)',
+  'linear-gradient(135deg,#55496E,#372E4C)',
+]
+// 套餐周期标签：只按套餐真实 cycle_days 推导，不编造计费档位。
+function cycleTag(pkg) {
+  const d = Number(pkg?.cycle_days) || 0
+  if (d >= 360) return '年付'
+  if (d >= 28 && d <= 31) return '月付'
+  if (d === 7) return '周付'
+  if (d > 0) return `${d} 天`
+  return '周期'
+}
+function DarkRing({ pct, color }) {
+  const r = 40
   const c = 2 * Math.PI * r
-  const color = tone === 'bad' ? '#E06565' : tone === 'warn' ? '#DDA53C' : tone === 'gray' ? '#C3CAD2' : '#43B96F'
   const clamped = Math.min(100, Math.max(0, pct))
   return (
-    <span style={{ position: 'relative', flex: 'none', width: 52, height: 52, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} aria-hidden="true">
-      <svg width="52" height="52" style={{ transform: 'rotate(-90deg)', display: 'block' }}>
-        <circle cx="26" cy="26" r={r} fill="none" stroke="#E7EBEF" strokeWidth="5.5" />
-        <circle cx="26" cy="26" r={r} fill="none" stroke={color} strokeWidth="5.5" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - clamped / 100)} />
+    <span className="uc-ring" aria-hidden="true">
+      <svg width="96" height="96">
+        <circle cx="48" cy="48" r={r} fill="none" stroke="rgba(255,255,255,.09)" strokeWidth="6.5" />
+        <circle cx="48" cy="48" r={r} fill="none" stroke={color} strokeWidth="6.5" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - clamped / 100)} />
       </svg>
-      <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{pct}%</span>
+      <span className="uc-rv"><b>{Math.round(clamped)}%</b><span>已用</span></span>
     </span>
+  )
+}
+// 深炭数据面板：环 + 已用/总量/剩余 + 进度条 + 环比 + 近 7 日迷你柱。
+// 数据口径：daily 来自后端 traffic_daily 逐日聚合（daily7Of 归一），无记录就明说无记录，不编数。
+function DarkUsagePanel({ used, cap, pct, disabled, daily }) {
+  const gib = 1073741824
+  const unit = cap >= gib || used >= gib ? { d: gib, label: 'GB', dec: 2 } : { d: 1048576, label: 'MB', dec: 1 }
+  const f = b => (Math.max(0, b) / unit.d).toFixed(unit.dec)
+  const ringColor = disabled ? '#878D96' : pct >= 90 ? '#D4705F' : pct >= 70 ? '#DFAF5E' : '#45A869'
+  const barGrad = disabled ? '#878D96' : pct >= 90 ? 'linear-gradient(90deg,#D4705F,#BE4F40)' : pct >= 70 ? 'linear-gradient(90deg,#E0B45E,#CE9A3E)' : 'linear-gradient(90deg,#45A869,#2F8F57)'
+  const vals = daily ? daily.values : [0, 0, 0, 0, 0, 0, 0]
+  const max = Math.max(...vals, 1)
+  return (
+    <div className="uc-panel">
+      {cap > 0 ? (
+        <DarkRing pct={pct} color={ringColor} />
+      ) : (
+        <span className="uc-ring" aria-hidden="true">
+          <span className="uc-rv"><b style={{ fontSize: 17 }}>不限</b><span>流量</span></span>
+        </span>
+      )}
+      <div className="uc-p-right">
+        <div className="uc-nums">
+          <div><span>已用</span><b>{f(used)} {unit.label}</b></div>
+          <div><span>总量</span><b>{cap > 0 ? f(cap) : '不限'}</b></div>
+          <div><span>剩余</span><b>{cap > 0 ? f(cap - used) : '不限'}</b></div>
+        </div>
+        {cap > 0 ? <div className="uc-bar"><i style={{ width: `${Math.min(100, Math.max(0, pct))}%`, background: barGrad }} /></div> : null}
+        <div className="uc-p-foot">
+          {daily && daily.trendPct != null ? (
+            <span className={`uc-trend ${daily.trendPct >= 0 ? 'is-up' : 'is-dn'}`}>{daily.trendPct >= 0 ? '↑' : '↓'} 环比 {Math.abs(daily.trendPct)}%</span>
+          ) : (
+            <span className="uc-trend is-none">{daily ? '环比 —' : '近 7 日无记录'}</span>
+          )}
+          <span className="uc-mini-wrap">
+            <span className="uc-mini" aria-hidden="true">
+              {vals.map((v, i) => (
+                <i key={i} className={v > 0 ? '' : 'is-dim'} style={{ height: `${Math.max(15, Math.round((v / max) * 100))}%` }} />
+              ))}
+            </span>
+            <span className="uc-mini-lab">近 7 日用量</span>
+          </span>
+        </div>
+      </div>
+    </div>
   )
 }
 function NodeDots({ count }) {
   const shown = Math.min(count, 8)
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} aria-hidden="true">
-      {Array.from({ length: shown }, (_, i) => (
-        <i key={i} style={{ width: 8, height: 8, borderRadius: 3, background: 'linear-gradient(180deg,#43B96F,#2E9E5B)', display: 'block' }} />
-      ))}
+    <span className="uc-dots" aria-hidden="true">
+      {Array.from({ length: shown }, (_, i) => <i key={i} />)}
     </span>
   )
 }
@@ -1068,6 +1129,15 @@ export default function Users() {
     }
   }
 
+  const copySub = async (u) => {
+    if (!u.sub_token) { toast('暂无订阅令牌', 'error'); return }
+    try {
+      await copyText(`${window.location.origin}/api/sub/${u.sub_token}`)
+      toast('订阅链接已复制')
+    } catch {
+      toast('复制失败', 'error')
+    }
+  }
   const copyCard = async (u) => {
     try {
       const d = await api.get(`/users/${u.id}/card`)
@@ -1337,92 +1407,98 @@ export default function Users() {
               u.created_at ? `开通 ${fmtDateShort(u.created_at)}` : '',
               u.remark ? `备注：${u.remark}` : '',
             ].filter(Boolean).join(' · ')
+            // 精修 v2 卡派生：到期倒计时大数字/胶囊、状态色、顶部 accent、头像渐变
+            const expDays = expTs ? Math.ceil((expTs * 1000 - Date.now()) / 86400000) : null
+            const cdBig = expDays === null ? '∞' : expDays < 0 ? `${-expDays}` : `${expDays}`
+            const cdSmall = expDays === null ? '不限期' : expDays < 0 ? `天前到期 · ${fmtDateShort(expTs)}` : expDays === 0 ? `今天到期 · ${fmtDateShort(expTs)}` : `天后 · ${fmtDateShort(expTs)}`
+            const cdPillText = ep.tone === 'ok' ? '充裕' : ep.tone === 'warn' ? '注意续费' : ep.tone === 'bad' ? (expDays !== null && expDays < 0 ? '已到期' : '即将到期') : '不限期'
+            const stColor = status === '在线' && !disabled ? '#2F7D4F' : '#6E747C'
+            const accColor = disabled ? '#C6CAD0' : (expired || pct >= 90) ? '#DE8A80' : (pct >= 70 || soon) ? '#D9B36A' : '#57B87E'
+            const avGrad = disabled ? AV_GRADS[2] : AV_GRADS[Math.abs(Number(u.id) || 0) % AV_GRADS.length]
             return (
               <article
                 key={u.id}
-                className="card"
+                className="card uc-card"
                 style={{
-                  display: 'flex', flexDirection: 'column', overflow: 'hidden',
+                  '--acc': accColor,
                   background: disabled ? '#FAFAFB' : undefined,
                   ...(isSel ? { borderColor: '#F0853A', boxShadow: '0 0 0 3px rgba(249,115,22,.20), 0 14px 30px -12px rgba(234,88,12,.28)' } : null),
                   ...(drag.dragging ? { opacity: 0.6 } : null),
                 }}
                 {...drag.itemProps}
               >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '16px 18px 0' }}>
+                <div className="uc-head">
                   <button
                     type="button"
                     className={`node-check ${isSel ? 'is-on' : ''}`}
-                    style={{ marginTop: 2 }}
+                    style={{ flex: 'none' }}
                     aria-pressed={isSel}
                     aria-label={isSel ? '取消选择' : '选择'}
                     onClick={() => toggleSelect(u.id)}
                   >
                     {isSel ? '✓' : ''}
                   </button>
-                  <span style={{ width: 39, height: 39, flex: 'none', borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 800, ...avTone }} aria-hidden="true">
+                  <span className="uc-avatar" style={{ background: avGrad }} aria-hidden="true">
                     {String(u.id).padStart(2, '0').slice(-2)}
                   </span>
                   <div className="min-w-0" style={{ flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                      <button type="button" className="machine-name truncate text-left" title={`${u.username}（查看详情）`} onClick={() => openDetail(u)}>{u.username}</button>
+                      <button type="button" className="uc-name" title={`${u.username}（查看详情）`} onClick={() => openDetail(u)}>{u.username}</button>
                       {u.tg_bound ? <TGMark /> : null}
                     </div>
-                    {subBits ? <div className="truncate" style={{ fontSize: 12.5, color: 'var(--color-ink-mut)', marginTop: 2 }} title={subBits}>{subBits}</div> : null}
+                    {subBits ? <div className="uc-sub" title={subBits}>{subBits}</div> : null}
                   </div>
-                  <span style={{ marginLeft: 'auto', flex: 'none', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6, paddingTop: 2 }}>
-                    <CardPill tone={statusTone}>● {status}</CardPill>
-                    {soon ? <CardPill tone="warn">即将到期</CardPill> : null}
+                  <span className="uc-status" style={{ '--stc': stColor }}>
+                    <span className={`uc-dot${status === '在线' ? ' is-live' : ''}`} />
+                    {status}
                   </span>
                 </div>
-                <div style={{ padding: '12px 18px 12px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 14, minWidth: 0 }}>
-                    <span style={{ color: 'var(--color-ink-mut)', flex: 'none' }}>套餐</span>
-                    <span className="truncate" style={{ marginLeft: 'auto', fontWeight: 650, maxWidth: '72%' }} title={u.package_name || '未绑定'}>{u.package_name || '未绑定'}</span>
-                  </div>
-                  <div style={{ background: 'var(--color-fill)', borderRadius: 12, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <div className="min-w-0" style={{ flex: 1 }}>
-                      <Meter value={used} max={cap} />
-                    </div>
-                    {cap > 0 ? <UsageRing pct={pct} tone={ringTone} /> : null}
-                  </div>
-                  {(u.traffic_cap > 0 && used >= u.traffic_cap) || u.quota_ratio >= 80 || u.speed_limit > 0 || u.sub_rule_preset || deny || (Array.isArray(u.allow_ips) && u.allow_ips.length) ? (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                      {u.traffic_cap > 0 && used >= u.traffic_cap ? <Badge tone="danger">超量</Badge> : u.quota_ratio >= 80 && u.quota_ratio < 100 ? <Badge tone="warn">{u.quota_ratio}%</Badge> : null}
-                      {u.speed_limit > 0 ? <Badge tone="muted">{formatSpeedLimit(u.speed_limit)}</Badge> : null}
-                      {u.sub_rule_preset ? <Badge tone="muted">独立规则</Badge> : null}
-                      {deny ? <Badge tone="muted">{deny}</Badge> : null}
-                      {Array.isArray(u.allow_ips) && u.allow_ips.length ? <Badge tone="muted">IP 白名单</Badge> : null}
-                    </div>
-                  ) : null}
-                  {hint ? <div className="truncate" style={{ fontSize: 12.5, color: 'var(--color-warn)' }} title={hint}>{hint}</div> : null}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 14 }}>
-                    <span style={{ color: 'var(--color-ink-mut)' }}>可用节点</span>
-                    <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 650 }}>
-                      {pkg ? <><NodeDots count={nodeCount} />{nodeCount} 个</> : '暂无'}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 14 }}>
-                    <span style={{ color: 'var(--color-ink-mut)' }}>到期</span>
-                    <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 650, fontVariantNumeric: 'tabular-nums' }}>
-                      {expTs ? fmtDateShort(expTs) : null}
-                      <CdPill tone={ep.tone}>{ep.text}</CdPill>
-                    </span>
-                  </div>
-                  {active ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 14 }}>
-                      <span style={{ color: 'var(--color-ink-mut)' }}>最近活跃</span>
-                      <span style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 600, color: 'var(--color-ink-mut)', background: 'var(--color-fill)', borderRadius: 999, padding: '2px 9px' }}>{active}</span>
-                    </div>
-                  ) : null}
+                <div className="uc-pkg">
+                  <span className="uc-pkg-ic"><Icon name="package" size={15} /></span>
+                  <b title={u.package_name || '未绑定套餐'}>{u.package_name || '未绑定套餐'}</b>
+                  {pkg ? <span className="uc-pkg-tag">{cycleTag(pkg)}</span> : null}
                 </div>
-                <div style={{ marginTop: 'auto', borderTop: '1px solid var(--color-line-soft)', display: 'flex', alignItems: 'center', padding: '8px 10px', gap: 2 }}>
-                  <button type="button" className="row-act" style={{ flex: 1, justifyContent: 'center' }} onClick={() => openDetail(u)}>详情</button>
-                  <span style={{ width: 1, height: 18, background: 'var(--color-line)', flex: 'none' }} />
-                  <button type="button" className="row-act" style={{ flex: 1, justifyContent: 'center' }} onClick={() => setSubUser(u)}>订阅</button>
-                  <span style={{ width: 1, height: 18, background: 'var(--color-line)', flex: 'none' }} />
-                  <span style={{ flex: 1, display: 'flex', justifyContent: 'center' }}>
-                    <MoreMenu label="更多" items={[
+                {(u.traffic_cap > 0 && used >= u.traffic_cap) || u.quota_ratio >= 80 || u.speed_limit > 0 || u.sub_rule_preset || deny || (Array.isArray(u.allow_ips) && u.allow_ips.length) ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 10 }}>
+                    {u.traffic_cap > 0 && used >= u.traffic_cap ? <Badge tone="danger">超量</Badge> : u.quota_ratio >= 80 && u.quota_ratio < 100 ? <Badge tone="warn">{u.quota_ratio}%</Badge> : null}
+                    {u.speed_limit > 0 ? <Badge tone="muted">{formatSpeedLimit(u.speed_limit)}</Badge> : null}
+                    {u.sub_rule_preset ? <Badge tone="muted">独立规则</Badge> : null}
+                    {deny ? <Badge tone="muted">{deny}</Badge> : null}
+                    {Array.isArray(u.allow_ips) && u.allow_ips.length ? <Badge tone="muted">IP 白名单</Badge> : null}
+                  </div>
+                ) : null}
+                <DarkUsagePanel used={used} cap={cap} pct={pct} disabled={disabled} daily={daily7Of(u)} />
+                {hint ? <div className="truncate" style={{ fontSize: 12.5, color: 'var(--color-warn)', marginTop: 10 }} title={hint}>{hint}</div> : null}
+                <div className="uc-rows">
+                  <div className="uc-row">
+                    <span className="uc-ric" style={{ background: '#EDF4EE', color: '#3D8B5F' }}><Icon name="nodes" size={17} /></span>
+                    <span className="uc-rl">可用节点</span>
+                    <span className="uc-rv2">
+                      {pkg ? <><NodeDots count={nodeCount} /><b>{nodeCount} 个</b></> : <b>暂无</b>}
+                    </span>
+                  </div>
+                  <div className="uc-row">
+                    <span className="uc-ric" style={{ background: '#FAF3E3', color: '#A8741C' }}><Icon name="clock" size={17} /></span>
+                    <span className="uc-rl">到期</span>
+                    <span className="uc-rv2">
+                      <span className="uc-cd"><b>{cdBig}</b><small>{cdSmall}</small></span>
+                      <span className={`uc-cdpill is-${ep.tone}`}>{cdPillText}</span>
+                    </span>
+                  </div>
+                  <div className="uc-row">
+                    <span className="uc-ric" style={{ background: '#F0EDF5', color: '#7A6BA8' }}><Icon name="bolt" size={17} /></span>
+                    <span className="uc-rl">最近活跃</span>
+                    <span className="uc-rv2"><span className="uc-rtag">{active || '暂无记录'}</span></span>
+                  </div>
+                </div>
+                <div className="uc-foot">
+                  <button type="button" className="uc-f-main" onClick={() => openDetail(u)}>详情</button>
+                  <button type="button" className="uc-f-sec" onClick={() => setSubUser(u)}>订阅</button>
+                  <button type="button" className="uc-f-ic" title="复制订阅链接" aria-label="复制订阅链接" onClick={() => copySub(u)}>
+                    <Icon name="copy" size={17} />
+                  </button>
+                  <span className="uc-f-ic uc-f-menu">
+                    <MoreMenu iconOnly label="更多" items={[
                       { label: '编辑', onSelect: () => openEdit(u) },
                       { label: '复制名片', onSelect: () => copyCard(u) },
                       ...(liveCount ? [{ label: '踢下线', onSelect: () => kickUser(u) }] : []),

@@ -4725,3 +4725,91 @@ html.dark .lk-empty-card{background:var(--color-surface);border-color:var(--colo
   html.ux-admin .modal-frame{right:0;width:auto}
   html.ux-admin .toast-stack{right:1rem}
 }
+
+/* ===== v0.4.6 用户卡精修 v2（users-redesign 定版，uc- 前缀作用域，仅用户页） =====
+   克制高级感：降饱和、细线条、拉开留白；用户名 800 近黑成锚点，深炭数据面板，
+   到期倒计时大数字 + 细描边分级胶囊，卡脚详情橙主钮。 */
+.uc-card{border-radius:18px;padding:22px 22px 0;position:relative;display:flex;flex-direction:column;overflow:hidden}
+.uc-card::before{content:"";position:absolute;top:0;left:0;right:0;height:2px;background:var(--acc,#57B87E);opacity:.55;z-index:1}
+.uc-head{display:flex;gap:12px;align-items:center;min-width:0}
+.uc-avatar{width:52px;height:52px;border-radius:14px;color:#fff;font-size:19px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none;box-shadow:0 4px 10px rgba(30,35,40,.28),inset 0 1px 0 rgba(255,255,255,.2)}
+.uc-name{font-size:20px;font-weight:800;color:#111418;letter-spacing:-.01em;background:none;border:0;padding:0;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;text-align:left;font-family:inherit}
+.uc-name:hover{color:#C2410C}
+html.dark .uc-name{color:#F2F4F7}
+.uc-sub{font-size:12.5px;color:#A8ADB5;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.uc-status{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:6px;background:#FCFCFB;border:1px solid color-mix(in srgb,var(--stc) 32%,#fff);color:var(--stc);font-weight:600;font-size:12px;padding:4px 10px;border-radius:999px}
+html.dark .uc-status{background:var(--color-surface)}
+.uc-dot{width:7px;height:7px;border-radius:50%;background:var(--stc);flex:none}
+.uc-dot.is-live{animation:uc-pulse 2s ease-out infinite}
+@keyframes uc-pulse{0%{box-shadow:0 0 0 0 rgba(47,125,79,.30)}70%{box-shadow:0 0 0 5px rgba(47,125,79,0)}100%{box-shadow:0 0 0 0 rgba(47,125,79,0)}}
+.uc-pkg{display:flex;align-items:center;gap:8px;margin-top:16px;background:#FBFAF7;border:1px solid #EFEAE0;border-radius:11px;padding:8px 12px;min-width:0}
+html.dark .uc-pkg{background:var(--color-fill);border-color:var(--color-line)}
+.uc-pkg-ic{width:24px;height:24px;border-radius:8px;background:#F7EEE0;color:#B07E2E;display:flex;align-items:center;justify-content:center;flex:none}
+html.dark .uc-pkg-ic{background:var(--color-accent-soft);color:var(--color-accent-hover)}
+.uc-pkg b{font-size:14px;font-weight:600;color:#2B2F36;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.dark .uc-pkg b{color:var(--color-ink)}
+.uc-pkg-tag{margin-left:auto;font-size:11px;color:#A06823;background:#FBF4E6;border:1px solid #EFE0C2;border-radius:99px;padding:2px 8px;font-weight:600;flex:none}
+html.dark .uc-pkg-tag{background:var(--color-fill);border-color:var(--color-line);color:var(--color-ink-soft)}
+.uc-panel{margin-top:16px;border-radius:16px;background:linear-gradient(150deg,#23262C,#17191D 55%,#121317);color:#EDEFF2;padding:18px;display:flex;gap:18px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),inset 0 0 0 1px rgba(255,255,255,.03),inset 0 -14px 24px -18px rgba(0,0,0,.55),0 14px 28px -14px rgba(15,15,20,.45);min-width:0}
+.uc-ring{position:relative;width:96px;height:96px;flex:none;display:block}
+.uc-ring svg{transform:rotate(-90deg);display:block}
+.uc-rv{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.uc-rv b{font-size:23px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.1}
+.uc-rv span{font-size:10.5px;color:#878D96;letter-spacing:1px}
+.uc-p-right{flex:1;min-width:0;display:flex;flex-direction:column}
+.uc-nums{display:flex;gap:11px;flex-wrap:wrap}
+.uc-nums div span{display:block;font-size:11px;color:#878D96;letter-spacing:.5px}
+.uc-nums div b{font-size:15px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.uc-bar{height:7px;border-radius:99px;background:rgba(255,255,255,.11);margin-top:13px;box-shadow:inset 0 1px 2px rgba(0,0,0,.45);overflow:hidden}
+.uc-bar i{display:block;height:100%;border-radius:99px;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+.uc-p-foot{display:flex;align-items:flex-start;gap:10px;margin-top:13px}
+.uc-trend{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:99px;color:#EFA87E;background:rgba(249,115,22,.12);white-space:nowrap;flex:none}
+.uc-trend.is-dn{color:#82C79D;background:rgba(46,158,91,.12)}
+.uc-trend.is-none{color:#878D96;background:rgba(255,255,255,.07)}
+.uc-mini-wrap{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;flex:none}
+.uc-mini{display:flex;align-items:flex-end;gap:3.5px;height:26px}
+.uc-mini i{width:7px;border-radius:3px 3px 1px 1px;background:linear-gradient(180deg,#DCA96F,#C08A45);display:block}
+.uc-mini i.is-dim{background:rgba(255,255,255,.18)}
+.uc-mini-lab{font-size:10.5px;color:#878D96;margin-top:4px;white-space:nowrap}
+.uc-rows{margin-top:10px}
+.uc-row{display:flex;align-items:center;gap:11px;padding:13px 2px;border-bottom:1px dashed #F0EDE6;min-width:0}
+.uc-row:last-child{border-bottom:0}
+html.dark .uc-row{border-color:var(--color-line)}
+.uc-ric{width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none}
+.uc-rl{color:#9BA0A8;font-size:14px;flex:none}
+.uc-rv2{margin-left:auto;display:flex;align-items:center;gap:9px;min-width:0}
+.uc-rv2 b{font-weight:600;color:#2B2F36}
+html.dark .uc-rv2 b{color:var(--color-ink)}
+.uc-dots{display:inline-flex;gap:4.5px}
+.uc-dots i{width:11px;height:11px;border-radius:4px;background:#3DA46A;display:block}
+.uc-cd{display:flex;align-items:baseline;gap:5px;white-space:nowrap}
+.uc-cd b{font-size:21px;font-weight:800;letter-spacing:-.02em;color:#1B1E23;font-variant-numeric:tabular-nums}
+html.dark .uc-cd b{color:var(--color-ink)}
+.uc-cd small{color:#9BA0A8;font-size:12px}
+.uc-cdpill{font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid transparent;white-space:nowrap;flex:none}
+.uc-cdpill.is-ok{color:#2F7D4F;background:#F7FAF7;border-color:#CFE6D6}
+.uc-cdpill.is-warn{color:#A8741C;background:#FCF8F0;border-color:#EBD9B2}
+.uc-cdpill.is-bad{color:#B4483F;background:#FBF5F4;border-color:#EFC9C4}
+.uc-cdpill.is-gray{color:#6E747C;background:#F7F7F8;border-color:#E2E4E7}
+.uc-rtag{font-size:12px;font-weight:500;color:#5B6068;background:#F5F3EF;border:1px solid #ECE8DF;border-radius:99px;padding:3px 10px;white-space:nowrap}
+html.dark .uc-rtag{background:var(--color-fill);border-color:var(--color-line);color:var(--color-ink-soft)}
+.uc-foot{display:flex;align-items:center;gap:9px;padding:15px 0 18px;margin-top:auto;border-top:1px solid #F2EFE8}
+html.dark .uc-foot{border-color:var(--color-line)}
+.uc-f-main{flex:1;height:40px;border:0;border-radius:11px;background:linear-gradient(135deg,#F0731C,#E05E0B);color:#fff;font-size:14.5px;font-weight:600;cursor:pointer;box-shadow:0 4px 10px rgba(234,88,12,.2);font-family:inherit}
+.uc-f-main:hover{filter:brightness(1.05)}
+.uc-f-sec{flex:1;height:40px;border-radius:11px;background:#FAF8F4;border:1px solid #EDE9DF;font-size:14.5px;font-weight:600;color:#3C4149;cursor:pointer;font-family:inherit}
+.uc-f-sec:hover{background:#FFF7ED;color:#C2410C}
+html.dark .uc-f-sec{background:var(--color-fill);border-color:var(--color-line);color:var(--color-ink)}
+.uc-f-ic{width:40px;height:40px;border-radius:11px;background:#fff;border:1px solid #ECE8DF;display:inline-flex;align-items:center;justify-content:center;color:#5B6068;flex:none;cursor:pointer;padding:0;font-family:inherit}
+html.dark .uc-f-ic{background:var(--color-surface);border-color:var(--color-line);color:var(--color-ink-soft)}
+.uc-f-menu{cursor:default}
+.uc-f-menu .more-menu{display:flex;width:100%;height:100%}
+.uc-f-menu .more-menu .icon-btn{flex:1;display:flex;align-items:center;justify-content:center;background:none;border:0;color:inherit;cursor:pointer;border-radius:11px;padding:0}
+@media (max-width:640px){
+  .uc-card{padding:16px 16px 0}
+  .uc-avatar{width:46px;height:46px;font-size:17px}
+  .uc-name{font-size:18px}
+  .uc-panel{gap:12px;padding:14px}
+  .uc-nums div b{font-size:13.5px}
+  .uc-cd b{font-size:18px}
+}
