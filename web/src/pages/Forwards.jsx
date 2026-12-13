@@ -1,3 +1,10 @@
+// ChainTrack 迁移保留点（v0.5.0 阶段一）：
+// 本页链路轨道为页面内自绘的 RelayTrack（入口/落地 HopPill + 逐跳延迟钮 + 右侧 meta
+// 总延迟块 + 横排/纵排双布局 + off 停用态），与 kit 的 ChainTrack
+// （= components/RelayDiagram 的 SVG 实现，props 仅 parts/marks/label）不等价：
+// ChainTrack 无 meta / off / HopPill 胶囊与逐跳延迟钮，强行替换会改变渲染结果。
+// 故按蓝图保留自绘实现，HopPill / segLatencyText / segLineStyle 等小函数原样保留；
+// 待 ChainTrack 支持 meta/off/响应式双布局后再迁移 RelayTrack 的调用点。
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { noteApply } from '../lib/applyNote'
@@ -329,7 +336,7 @@ const fwdPillTones = {
 }
 function FwdPill({ tone = 'gray', children }) {
   return (
-    <span style={{ flex: 'none', height: 24, padding: '0 11px', fontSize: 12, fontWeight: 600, borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 5, ...fwdPillTones[tone] }}>{children}</span>
+    <span style={{ flex: 'none', height: 24, padding: '0 11px', fontSize: 'var(--fs-caption)', fontWeight: 600, borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 5, ...fwdPillTones[tone] }}>{children}</span>
   )
 }
 function reachPill(on, reach, fail, fallbackStatus) {
@@ -379,7 +386,7 @@ function HopPill({ name, kind, tone, off }) {
       ? { background: 'linear-gradient(180deg,#F3FBF5,#EAF7EE)', border: '1px solid #BFE3CC', color: '#1E4630' }
       : { background: '#fff', border: '1px solid #E0E5EB', color: 'var(--color-ink)' }
   return (
-    <span style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 999, fontSize: 14, fontWeight: 650, maxWidth: '100%', boxShadow: '0 3px 8px -2px rgba(16,24,40,.13)', ...style }}>
+    <span style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 999, fontSize: 'var(--fs-label)', fontWeight: 650, maxWidth: '100%', boxShadow: '0 3px 8px -2px rgba(16,24,40,.13)', ...style }}>
       <span style={{ width: 8, height: 8, borderRadius: '50%', background: dotColor, flex: 'none' }} />
       <span className="truncate" title={name}>{name}</span>
     </span>
@@ -403,8 +410,8 @@ function RelayTrack({ parts, marks, label, meta, off }) {
   const metaColor = !meta ? undefined : meta.tone === 'is-ok' ? '#257A47' : meta.tone === 'is-bad' ? '#B23636' : 'var(--color-ink-mut)'
   const metaBlock = meta ? (
     <span style={{ marginLeft: 18, flex: 'none', textAlign: 'right' }}>
-      <span style={{ display: 'block', fontSize: 17.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: metaColor }}>{meta.text}</span>
-      {meta.caption ? <span style={{ display: 'block', fontSize: 12, color: 'var(--color-ink-mut)', marginTop: 2 }}>{meta.caption}</span> : null}
+      <span style={{ display: 'block', fontSize: 'var(--fs-card-title)', fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: metaColor }}>{meta.text}</span>
+      {meta.caption ? <span style={{ display: 'block', fontSize: 'var(--fs-caption)', color: 'var(--color-ink-mut)', marginTop: 2 }}>{meta.caption}</span> : null}
     </span>
   ) : null
   return (
@@ -425,8 +432,8 @@ function RelayTrack({ parts, marks, label, meta, off }) {
                 <span style={{ flex: 1, minWidth: 44, display: 'flex', alignItems: 'center' }} aria-hidden="true">
                   <i style={{ flex: 1, ...segLineStyle(segTone, false) }} />
                   <span style={{ flex: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5, margin: '0 3px' }}>
-                    <b style={{ width: 22, height: 22, borderRadius: '50%', background: '#fff', border: `1.5px solid ${segColor(segTone)}`, color: segKnobColor(segTone), fontSize: 14, fontWeight: 800, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>›</b>
-                    <em style={{ fontStyle: 'normal', fontSize: 10.5, fontWeight: 700, color: segKnobColor(segTone), fontVariantNumeric: 'tabular-nums', background: '#fff', padding: '0.5px 5px', borderRadius: 5, boxShadow: '0 0 0 1px rgba(16,24,40,.05)', lineHeight: 1.35, whiteSpace: 'nowrap' }}>{segLatencyText(list[i])}</em>
+                    <b style={{ width: 22, height: 22, borderRadius: '50%', background: '#fff', border: `1.5px solid ${segColor(segTone)}`, color: segKnobColor(segTone), fontSize: 'var(--fs-label)', fontWeight: 800, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>›</b>
+                    <em style={{ fontStyle: 'normal', fontSize: 'var(--fs-micro)', fontWeight: 700, color: segKnobColor(segTone), fontVariantNumeric: 'tabular-nums', background: '#fff', padding: '0.5px 5px', borderRadius: 5, boxShadow: '0 0 0 1px rgba(16,24,40,.05)', lineHeight: 1.35, whiteSpace: 'nowrap' }}>{segLatencyText(list[i])}</em>
                   </span>
                   <i style={{ flex: 1, ...segLineStyle(segTone, false) }} />
                 </span>
@@ -450,8 +457,8 @@ function RelayTrack({ parts, marks, label, meta, off }) {
                 <span style={{ display: 'flex', alignItems: 'center', height: 40, paddingLeft: 27 }} aria-hidden="true">
                   <i style={{ alignSelf: 'stretch', ...segLineStyle(segTone, true) }} />
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, marginLeft: 12 }}>
-                    <b style={{ width: 22, height: 22, flex: 'none', borderRadius: '50%', background: '#fff', border: `1.5px solid ${segColor(segTone)}`, color: segKnobColor(segTone), fontSize: 14, fontWeight: 800, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: 'rotate(90deg)' }}>›</b>
-                    <em style={{ fontStyle: 'normal', fontSize: 11, fontWeight: 700, color: segKnobColor(segTone), fontVariantNumeric: 'tabular-nums', background: '#fff', padding: '1px 6px', borderRadius: 5, boxShadow: '0 0 0 1px rgba(16,24,40,.05)', whiteSpace: 'nowrap' }}>{segLatencyText(list[i])}</em>
+                    <b style={{ width: 22, height: 22, flex: 'none', borderRadius: '50%', background: '#fff', border: `1.5px solid ${segColor(segTone)}`, color: segKnobColor(segTone), fontSize: 'var(--fs-label)', fontWeight: 800, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: 'rotate(90deg)' }}>›</b>
+                    <em style={{ fontStyle: 'normal', fontSize: 'var(--fs-micro)', fontWeight: 700, color: segKnobColor(segTone), fontVariantNumeric: 'tabular-nums', background: '#fff', padding: '1px 6px', borderRadius: 5, boxShadow: '0 0 0 1px rgba(16,24,40,.05)', whiteSpace: 'nowrap' }}>{segLatencyText(list[i])}</em>
                   </span>
                 </span>
               ) : null}
@@ -460,8 +467,8 @@ function RelayTrack({ parts, marks, label, meta, off }) {
         })}
         {meta ? (
           <span style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
-            {meta.caption ? <span style={{ fontSize: 12, color: 'var(--color-ink-mut)' }}>{meta.caption}</span> : null}
-            <span style={{ fontSize: 17.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: metaColor }}>{meta.text}</span>
+            {meta.caption ? <span style={{ fontSize: 'var(--fs-caption)', color: 'var(--color-ink-mut)' }}>{meta.caption}</span> : null}
+            <span style={{ fontSize: 'var(--fs-card-title)', fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: metaColor }}>{meta.text}</span>
           </span>
         ) : null}
       </div>
@@ -1171,7 +1178,7 @@ function ForwardsPanel() {
             return (
               <article key={`tf-${fw.id}`} className="card" style={{ padding: '18px 20px', marginBottom: 16, background: on ? undefined : '#FAFAFB' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <span className="machine-name truncate" style={{ fontSize: 17.5, minWidth: 0 }} title={title}>{title}</span>
+                  <span className="machine-name truncate" style={{ fontSize: 'var(--fs-card-title)', minWidth: 0 }} title={title}>{title}</span>
                   <FwdPill tone="info">流量中转</FwdPill>
                   <FwdPill tone={pill.tone}>● {pill.text}</FwdPill>
                   <span style={{ marginLeft: 'auto', flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1187,7 +1194,7 @@ function ForwardsPanel() {
                     ]} />
                   </span>
                 </div>
-                <div style={{ fontSize: 13, marginTop: 4, color: fail ? 'var(--color-danger)' : 'var(--color-ink-mut)' }} title={fail || (stale ? '入口或中间机器的 Agent 还不能转发' : sub)}>{stale && !fail ? `${sub} · 入口或中间机器的 Agent 还不能转发` : sub}</div>
+                <div style={{ fontSize: 'var(--fs-label)', marginTop: 4, color: fail ? 'var(--color-danger)' : 'var(--color-ink-mut)' }} title={fail || (stale ? '入口或中间机器的 Agent 还不能转发' : sub)}>{stale && !fail ? `${sub} · 入口或中间机器的 Agent 还不能转发` : sub}</div>
                 <div style={on ? undefined : { opacity: 0.55 }}>
                   <RelayTrack parts={trafficParts(fw)} marks={on ? reach?.hops : null} label={`${title} 链路`} off={!on} meta={{ text: on ? lat.text : '—', tone: lat.tone, caption: on ? reachCaption(reach, fail) : '停用中' }} />
                 </div>
@@ -1216,7 +1223,7 @@ function ForwardsPanel() {
             return (
               <article key={inb.id} className="card" style={{ padding: '18px 20px', marginBottom: 16, background: on ? undefined : '#FAFAFB' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <span className="machine-name truncate" style={{ fontSize: 17.5, minWidth: 0 }} title={title}>{title}</span>
+                  <span className="machine-name truncate" style={{ fontSize: 'var(--fs-card-title)', minWidth: 0 }} title={title}>{title}</span>
                   <FwdPill tone="orange">{kindLabel(k)}</FwdPill>
                   <FwdPill tone={pill.tone}>● {pill.text}</FwdPill>
                   <span style={{ marginLeft: 'auto', flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1233,7 +1240,7 @@ function ForwardsPanel() {
                     ]} />
                   </span>
                 </div>
-                <div style={{ fontSize: 13, marginTop: 4, color: fail ? 'var(--color-danger)' : 'var(--color-ink-mut)' }} title={reachDetail || sub}>{sub}</div>
+                <div style={{ fontSize: 'var(--fs-label)', marginTop: 4, color: fail ? 'var(--color-danger)' : 'var(--color-ink-mut)' }} title={reachDetail || sub}>{sub}</div>
                 <div style={on ? undefined : { opacity: 0.55 }} title={row?.state === 'ok' ? `${row.host}:${row.port}` : undefined}>
                   <RelayTrack parts={inboundParts(inb, byID)} marks={on ? reach?.hops : null} label={`${title} 链路`} off={!on} meta={{ text: on ? lat.text : '—', tone: lat.tone, caption: on ? reachCaption(reach, fail) : '停用中' }} />
                 </div>

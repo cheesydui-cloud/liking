@@ -12,7 +12,10 @@ import { isPanelNode, serverStatus } from '../lib/status'
 import { useToast, useDialog } from '../components/Layout'
 import { Badge, Empty, Field, FilterTabs, Icon, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, fmtAgo, fmtBps, fmtBytes } from '../components/ui'
 import Flag, { REGIONS, regionName, regionOf } from '../components/Flag'
-import { Bars7, Ring, coresText, daily7Of, fmtUptime, ringTone } from '../lib/cardBits'
+import { daily7Of } from '../lib/cardBits'
+import { ServerDataPanel } from '../components/kit/DataPanel'
+import { StatCard } from '../components/kit/Card'
+import { AlertBand } from '../components/kit/AlertBand'
 import { CORE_OPTIONS, coreLabel, fmtExpires, fmtResetDay, isExpired, parseCores, ymd, ymdToUnix } from '../lib/display'
 import { DEFAULT_PORT_MAX, DEFAULT_PORT_MIN, formatPortRange, parsePort } from '../lib/ports'
 import { cnAgentInstallCommand } from '../lib/installCmd'
@@ -43,58 +46,6 @@ function bbrOn(s) {
 // 精修版深色数据面板（servers-premium 定版）：用量大数字 + 细条、CPU/内存双环、
 // 在线时长/同步时间、近 7 日金柱 + 环比 + 今日，整体收进一块深炭面板。
 // 字段缺失就整段不渲染（Agent 未上报硬件时只剩用量区），绝不编数；离线卡不用此面板。
-function ServerPanel({ s, used, quotaPct }) {
-  const cpuPct = s.cpu_percent != null && s.cpu_percent !== '' ? Number(s.cpu_percent) : null
-  const memTotal = Number(s.mem_total) || 0
-  const memUsed = memTotal > 0 ? Math.max(0, memTotal - (Number(s.mem_avail) || 0)) : 0
-  const memPct = memTotal > 0 ? Math.round(memUsed * 100 / memTotal) : null
-  const load = s.load_milli ? (Number(s.load_milli) / 1000).toFixed(2) : null
-  const uptime = fmtUptime(s.uptime_sec)
-  const daily = daily7Of(s)
-  const lim = Number(s.traffic_limit) || 0
-  const barColor = quotaPct >= 90 ? 'linear-gradient(90deg,#D4705F,#BE4F40)' : quotaPct >= 70 ? 'linear-gradient(90deg,#E0B45E,#CE9A3E)' : 'linear-gradient(90deg,#45A869,#2F8F57)'
-  return (
-    <div className="svp">
-      <div className="svp-use">
-        <span className="svp-use-lab">用量</span>
-        <b className="svp-use-v">{fmtBytes(used)}</b>
-        {lim > 0 ? <span className="svp-use-cap">/ {fmtBytes(lim)}</span> : null}
-        <b className="svp-pct">{lim > 0 ? `${quotaPct}%` : '不限'}</b>
-      </div>
-      {lim > 0 ? <div className="svp-bar"><i style={{ width: `${Math.max(quotaPct, used ? 3 : 0)}%`, background: barColor }} /></div> : null}
-      {cpuPct != null || memPct != null || uptime || load ? (
-        <div className="svp-hw">
-          {cpuPct != null && Number.isFinite(cpuPct) ? (
-            <span className="svp-hw-it">
-              <Ring pct={cpuPct} size={46} tone={ringTone(cpuPct)} />
-              <span className="svp-hw-lab"><span>CPU</span><b>{coresText(s.cpu_cores) || '—'}</b></span>
-            </span>
-          ) : null}
-          {memPct != null ? (
-            <span className="svp-hw-it">
-              <Ring pct={memPct} size={46} tone={ringTone(memPct)} />
-              <span className="svp-hw-lab"><span>内存</span><b>{fmtBytes(memUsed)} / {fmtBytes(memTotal)}</b></span>
-            </span>
-          ) : null}
-          <span className="svp-up">
-            {uptime ? <b>{uptime}</b> : load ? <b>负载 {load}</b> : null}
-            <span>{uptime && load ? `负载 ${load} · ` : ''}同步于 {fmtAgo(s.last_seen)}</span>
-          </span>
-        </div>
-      ) : null}
-      {daily ? (
-        <div className="svp-daily">
-          <Bars7 values={daily.values} />
-          {daily.trendPct != null ? (
-            <span className={`lk-trend ${daily.trendPct >= 0 ? 'is-up' : 'is-dn'}`}>{daily.trendPct >= 0 ? '↑' : '↓'} {Math.abs(daily.trendPct)}% 环比</span>
-          ) : null}
-          <span className="svp-today">今日 <b>{fmtBytes(daily.today)}</b></span>
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
 const DEFAULT_GH_PROXY = 'https://gh-proxy.com/'
 
 function loadGhProxyPref() {
@@ -841,21 +792,9 @@ export default function Servers() {
       {pollErr ? <div className="alert-row is-warn mb-4">{pollErr}</div> : null}
       {list.length > 0 && (
         <div className="lk-stats">
-          <div className="lk-stat">
-            <div className="lk-stat-top"><span className="lk-stat-k">实例总数</span><span className="lk-stat-ico is-ink"><Icon name="servers" size={19} /></span></div>
-            <div className="lk-stat-v">{list.length}</div>
-            <div className="lk-stat-s">{list.filter(x => serverStatus(x) === '未安装').length ? `含未安装 ${list.filter(x => serverStatus(x) === '未安装').length} 台` : '全部已安装 Agent'}</div>
-          </div>
-          <div className="lk-stat">
-            <div className="lk-stat-top"><span className="lk-stat-k">在线</span><span className="lk-stat-ico is-ok"><Icon name="chart" size={19} /></span></div>
-            <div className="lk-stat-v is-ok">{online}</div>
-            <div className="lk-stat-s">在线率 {list.length ? Math.round(online * 100 / list.length) : 0}%</div>
-          </div>
-          <div className="lk-stat">
-            <div className="lk-stat-top"><span className="lk-stat-k">离线</span><span className="lk-stat-ico is-bad"><Icon name="warning" size={19} /></span></div>
-            <div className="lk-stat-v is-bad">{list.length - online}</div>
-            <div className="lk-stat-s">{list.length - online ? '需跟进处理' : '全部在线'}</div>
-          </div>
+          <StatCard label="实例总数" icon="servers" iconTone="is-ink" value={list.length} sub={list.filter(x => serverStatus(x) === '未安装').length ? `含未安装 ${list.filter(x => serverStatus(x) === '未安装').length} 台` : '全部已安装 Agent'} />
+          <StatCard label="在线" icon="chart" iconTone="is-ok" value={online} valueTone="is-ok" sub={`在线率 ${list.length ? Math.round(online * 100 / list.length) : 0}%`} />
+          <StatCard label="离线" icon="warning" iconTone="is-bad" value={list.length - online} valueTone="is-bad" sub={list.length - online ? '需跟进处理' : '全部在线'} />
         </div>
       )}
       {list.length > 0 && (
@@ -1008,22 +947,9 @@ export default function Servers() {
                     )}
                   </span>
                 </div>
-                {band ? (
-                  <div className={`lk-band is-${band.tone}`}>
-                    <Icon name={band.tone === 'info' ? 'spark' : 'warning'} size={15} />
-                    <span className="lk-band-msg" title={band.msg}>{band.msg}</span>
-                    {band.label ? (
-                      <button type="button" disabled={band.disabled} onClick={band.onClick}>
-                        {band.icon ? <Icon name={band.icon} size={13} /> : null}{band.label}
-                      </button>
-                    ) : null}
-                  </div>
-                ) : (
-                  /* 无告警时占同高空位，让同行卡片的数据区起点对齐 */
-                  <div className="lk-band-ph" aria-hidden="true" />
-                )}
+                <AlertBand band={band} />
                 <div className="lk-c-body">
-                  {!fresh && s.online ? <ServerPanel s={s} used={used} quotaPct={quotaPct} /> : null}
+                  {!fresh && s.online ? <ServerDataPanel s={s} used={used} quotaPct={quotaPct} /> : null}
                   {!fresh && !s.online ? (
                     <div className="lk-usage">
                       <div className="lk-meter-line">

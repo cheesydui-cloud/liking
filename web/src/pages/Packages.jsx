@@ -6,7 +6,8 @@ import { spliceById } from '../lib/cardOrder'
 import { DragHandle, SortableGrid, useCardOrder } from '../components/SortableGrid'
 import { asArray } from '../lib/safe'
 import { useToast, useDialog } from '../components/Layout'
-import { Badge, Empty, Field, FilterTabs, Icon, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, StatusWord } from '../components/ui'
+import { Field, FilterTabs, Icon, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, StatusWord } from '../components/ui'
+import { Capsule, EmptyState } from '../components/kit'
 import { NodePreviewList } from '../components/NodePreview'
 import { catsForPreset, SubRulePicker, userRulePresets } from '../components/SubRules'
 import { SpeedField } from '../components/SpeedField'
@@ -443,13 +444,13 @@ export default function Packages() {
         <div className="card overflow-hidden"><SkeletonRows /></div>
       ) : loadErr && list.length === 0 ? (
         <div className="card overflow-hidden">
-          <Empty title="套餐加载失败" hint={loadErr} action={
+          <EmptyState title="套餐加载失败" hint={loadErr} action={
             <button type="button" className="btn-primary" onClick={load}>重试</button>
           } />
         </div>
       ) : list.length === 0 ? (
         <div className="card overflow-hidden">
-          <Empty title="暂无套餐" hint="勾选节点，再把套餐绑给用户。" action={
+          <EmptyState title="暂无套餐" hint="勾选节点，再把套餐绑给用户。" action={
             <button type="button" className="btn-primary" onClick={openCreate}><Icon name="plus" size={15} /> 新建套餐</button>
           } />
         </div>
@@ -470,7 +471,7 @@ export default function Packages() {
         {(() => {
           const needle = pkgQ.trim().toLowerCase()
           const shown = list.filter(p => (!billFilter || (p.direction || 'oneway') === billFilter) && (!needle || `${p.name} ${p.remark || ''}`.toLowerCase().includes(needle)))
-          if (shown.length === 0) return <div className="card overflow-hidden"><Empty title="没有匹配的套餐" hint="换个关键词或计费筛选。" /></div>
+          if (shown.length === 0) return <div className="card overflow-hidden"><EmptyState title="没有匹配的套餐" hint="换个关键词或计费筛选。" /></div>
           if (view === 'card') return (
             <div className="pkg-grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(min(330px,100%),1fr))' }}>
               {shown.map(p => {
@@ -494,7 +495,7 @@ export default function Packages() {
                         </span>
                       </span>
                     </div>
-                    <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--color-ink-mut)', lineHeight: 1.5, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+                    <div style={{ fontSize: 'var(--fs-label)', fontWeight: 500, color: 'var(--color-ink-mut)', lineHeight: 1.5, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
                       {p.price_cents ? <>价格 ¥{Number.isInteger(p.price_cents / 100) ? p.price_cents / 100 : (p.price_cents / 100).toFixed(2)}/{p.reset_mode === 'anniversary' ? '月' : '周期'}</> : '价格 未设置'}
                     </div>
                     {(() => {
@@ -731,8 +732,8 @@ export default function Packages() {
                               <span className="pkg-node-copy">
                                 <span className="pkg-node-title">
                                   <span className={`pkg-node-name truncate${n.enabled === false ? ' text-ink-mut' : ''}`}>{n.name}</span>
-                                  {n.line_kind === 'chain' ? <Badge tone="muted">链式</Badge> : null}
-                                  {n.enabled === false ? <Badge tone="muted">停用</Badge> : null}
+                                  {n.line_kind === 'chain' ? <Capsule tone="muted">链式</Capsule> : null}
+                                  {n.enabled === false ? <Capsule tone="muted">停用</Capsule> : null}
                                 </span>
                                 <span className="pkg-node-meta">
                                   <span>{protoShort(n.profile)}</span>
@@ -798,7 +799,7 @@ export default function Packages() {
                         <span className="pkg-node-copy">
                           <span className="pkg-node-title">
                             <span className="pkg-node-name truncate">{fw.name || '流量中转'}</span>
-                            {fw.enabled === false ? <Badge tone="muted">停用</Badge> : null}
+                            {fw.enabled === false ? <Capsule tone="muted">停用</Capsule> : null}
                           </span>
                           <span className="pkg-node-meta">
                             <span>{path || '流量中转'}</span>
@@ -923,7 +924,7 @@ export default function Packages() {
                 <div key={u.id} className="pkg-user-row">
                   <span className="pkg-user-name">{u.username}</span>
                   {u.remark ? <span className="pkg-user-remark">{u.remark}</span> : null}
-                  {u.enabled === false ? <Badge tone="muted">停用</Badge> : null}
+                  {u.enabled === false ? <Capsule tone="muted">停用</Capsule> : null}
                 </div>
               ))}
             </div>

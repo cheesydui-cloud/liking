@@ -15,9 +15,10 @@ import { startPoll } from '../lib/poll'
 import { createOpLock } from '../lib/opLock'
 import { asArray, isAbort } from '../lib/safe'
 import { DEST_PRESETS, destHostOf, destLabel, formatDest, serverIsOnline, sortDests } from '../lib/dest'
-import { Badge, Empty, Field, FilterTabs, Icon, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, fmtBps, fmtBytes, fmtDateShort } from '../components/ui'
+import { Field, FilterTabs, Icon, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, fmtBps, fmtBytes, fmtDateShort } from '../components/ui'
 import Flag, { regionOf } from '../components/Flag'
-import { Bars7, Ring, daily7Of } from '../lib/cardBits'
+import { daily7Of } from '../lib/cardBits'
+import { Capsule, EmptyState, Ring, SparkBars, StatCard } from '../components/kit'
 
 function DestPicker({ value, onChange, server }) {
   const toast = useToast()
@@ -786,21 +787,9 @@ export default function Nodes() {
         }
         return (
           <div className="lk-stats">
-            <div className="lk-stat">
-              <div className="lk-stat-top"><span className="lk-stat-k">节点总数</span><span className="lk-stat-ico is-ink"><Icon name="nodes" size={19} /></span></div>
-              <div className="lk-stat-v">{panel.length}</div>
-              <div className="lk-stat-s">分布在 {servers.length} 台实例上{disabled ? ` · 含停用 ${disabled} 个` : ''}</div>
-            </div>
-            <div className="lk-stat">
-              <div className="lk-stat-top"><span className="lk-stat-k">在线</span><span className="lk-stat-ico is-ok"><Icon name="chart" size={19} /></span></div>
-              <div className="lk-stat-v is-ok">{online}</div>
-              <div className="lk-stat-s">在线率 {panel.length ? Math.round(online * 100 / panel.length) : 0}%</div>
-            </div>
-            <div className="lk-stat">
-              <div className="lk-stat-top"><span className="lk-stat-k">离线</span><span className="lk-stat-ico is-bad"><Icon name="warning" size={19} /></span></div>
-              <div className="lk-stat-v is-bad">{offline}</div>
-              <div className="lk-stat-s">{offline ? '需跟进处理' : '全部在线'}</div>
-            </div>
+            <StatCard label="节点总数" icon="nodes" iconTone="is-ink" value={panel.length} sub={`分布在 ${servers.length} 台实例上${disabled ? ` · 含停用 ${disabled} 个` : ''}`} />
+            <StatCard label="在线" icon="chart" iconTone="is-ok" value={online} valueTone="is-ok" sub={`在线率 ${panel.length ? Math.round(online * 100 / panel.length) : 0}%`} />
+            <StatCard label="离线" icon="warning" iconTone="is-bad" value={offline} valueTone="is-bad" sub={offline ? '需跟进处理' : '全部在线'} />
           </div>
         )
       })()}
@@ -831,19 +820,19 @@ export default function Nodes() {
         <div className="card overflow-hidden"><SkeletonRows /></div>
       ) : servers.length === 0 ? (
         <div className="card overflow-hidden">
-          <Empty title="还没有实例" hint="先添加一台实例并装上 Agent，再来挂节点。" action={
+          <EmptyState title="还没有实例" hint="先添加一台实例并装上 Agent，再来挂节点。" action={
             <Link to="/servers" className="btn-primary">去添加实例</Link>
           } />
         </div>
       ) : serverQ && !filteredServer ? (
         <div className="card overflow-hidden">
-          <Empty title="没有这台实例" hint="回到全部节点，或去实例页。" action={
+          <EmptyState title="没有这台实例" hint="回到全部节点，或去实例页。" action={
             <button type="button" className="btn-ghost" onClick={() => setParams({})}>全部节点</button>
           } />
         </div>
       ) : groups.length === 0 ? (
         <div className="card overflow-hidden">
-          <Empty
+          <EmptyState
             title={statusFilter || q ? '没有匹配的节点' : '还没有节点'}
             hint={statusFilter || q ? '换个关键词或筛选。' : '建好节点后，这台实例会出现在这里。'}
             action={!statusFilter && !q ? (
@@ -939,7 +928,7 @@ export default function Nodes() {
                         <div className="lk-c-body">
                           <div className="lk-c-row">
                             <span className={`lk-dot ${cs.dot}`} /><span className={`lk-status-word ${cs.word}`}>{cs.text}</span>
-                            {st === '停用' ? <span className="lk-v is-mut" style={{ fontSize: 12.5 }}>手动停用，不计离线</span> : null}
+                            {st === '停用' ? <span className="lk-v is-mut" style={{ fontSize: 'var(--fs-label)' }}>手动停用，不计离线</span> : null}
                           </div>
                           <div className={`lk-mini-stats${st === '停用' ? ' is-light' : ''}`}>
                             <div className="lk-ms">
@@ -965,7 +954,7 @@ export default function Nodes() {
                           <div className="lk-today-row">
                             {daily ? (
                               <>
-                                <Bars7 values={daily.values} small />
+                                <SparkBars values={daily.values} small />
                                 <span>今日 <b>{fmtBytes(daily.today)}</b></span>
                                 {daily.trendPct != null ? (
                                   <span className={`lk-trend ${daily.trendPct >= 0 ? 'is-up' : 'is-dn'}`}>{daily.trendPct >= 0 ? '↑' : '↓'} {Math.abs(daily.trendPct)}%</span>
@@ -973,7 +962,7 @@ export default function Nodes() {
                               </>
                             ) : (
                               <>
-                                <Bars7 values={[0, 0, 0, 0, 0, 0, 0]} small />
+                                <SparkBars values={[0, 0, 0, 0, 0, 0, 0]} small />
                                 <span>今日 <b>0 B</b></span>
                                 <span>近 7 日无流量记录</span>
                               </>
@@ -1051,9 +1040,9 @@ export default function Nodes() {
                     <span className="min-w-0 flex-1 text-left">
                       <span className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-[13px] font-medium">{p.title}</span>
-                        {p.id === 'vless-reality-vision' ? <Badge tone="ok">推荐</Badge> : null}
-                        {p.need_tls ? <Badge tone="muted">需证书</Badge> : null}
-                        {p.landing === false ? <Badge tone="muted">仅入口</Badge> : null}
+                        {p.id === 'vless-reality-vision' ? <Capsule tone="ok">推荐</Capsule> : null}
+                        {p.need_tls ? <Capsule tone="muted">需证书</Capsule> : null}
+                        {p.landing === false ? <Capsule tone="muted">仅入口</Capsule> : null}
                       </span>
                       {p.desc && on ? <span className="block text-[12px] text-ink-mut mt-0.5 leading-snug">{p.desc}</span> : null}
                     </span>

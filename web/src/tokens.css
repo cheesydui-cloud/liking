@@ -1,0 +1,180 @@
+/* ============================================================
+   极狐漫客设计令牌（v0.5.0 定稿，单一变量体系）
+   蓝图第 2 章落地。页面与组件只许引用变量，不许裸字号。
+   取值原则：与 v0.4.6 实际生效值一致（只换实现不换脸）；
+   与蓝图草案不一致处（状态色取生效值 #16A34A/#DC2626/#D97706/
+   #2563EB 而非草案的 #2E9E5B/#D64545/#BE7D22/#4A7FD4）已在
+   发版汇报中列明。旧变量名在此统一别名映射，不再多处定义。
+   主题变体作用域（html.page-aliyun / html.ux-admin，优先级更高）
+   仍保留在 index.css，不属"多代变量"，不收敛。
+   ============================================================ */
+:root {
+  /* ---- 颜色：品牌与文字 ---- */
+  --color-accent: #EA580C;
+  --color-accent-hover: #C2410C;
+  --color-accent-soft: #FFF7ED;
+  --color-accent-grad: linear-gradient(135deg, #FA8A3D, #EE5E0D);
+  --color-accent-fill: #F97316;
+  --color-on-accent: #FFFFFF;
+  --color-link: #2563EB;
+  --color-ink-strong: #111418;
+  --color-ink: #242424;
+  --color-ink-soft: #3F3F3F;
+  --color-ink-2: #4B5563;
+  --color-ink-mut: #6E6E6E;
+  --color-ink-faint: #A3A3A3;
+
+  /* ---- 颜色：表面与线 ---- */
+  --color-surface: #FFFFFF;
+  --color-raised: #FAFAFA;
+  --color-app: #F6F6F4;
+  --color-bg: #EDF0F4;
+  --color-fill: #F0F0EE;
+  --color-hit: #E8E8E6;
+  --color-line: #E5E7EB;
+  --color-line-soft: #EEEEEE;
+  --color-sidebar: #2F333A;
+  --color-panel-dark: linear-gradient(180deg, #23262C, #121317);
+
+  /* ---- 颜色：状态（生效值） ---- */
+  --color-ok: #16A34A;
+  --color-warn: #D97706;
+  --color-danger: #DC2626;
+  --color-info: #2563EB;
+  --color-off: #9AA0A6;
+
+  /* ---- 字阶（锁死 10 档，禁半像素） ---- */
+  --fs-micro: 11px;
+  --fs-caption: 12px;
+  --fs-label: 13px;
+  --fs-body: 15px;
+  --fs-card-title: 18px;
+  --fs-subhead: 20px;
+  --fs-section: 24px;
+  --fs-panel-num: 30px;
+  --fs-display: 36px;
+  --fs-kpi: 40px;
+
+  /* ---- 间距（4 的倍数） ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 44px;
+
+  /* ---- 圆角 ---- */
+  --radius-card: 12px;
+  --radius-panel: 12px;
+  --radius-ctl: 8px;
+  --radius-badge: 6px;
+  --radius-pill: 999px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-2xl: 8px;
+
+  /* ---- 阴影三档 ---- */
+  --shadow-card: 0 2px 6px rgba(16, 24, 40, .07), 0 14px 34px rgba(16, 24, 40, .06);
+  --shadow-lift: inset 0 1px 0 rgba(255, 255, 255, .92), 0 2px 4px rgba(16, 24, 40, .05), 0 26px 46px -14px rgba(16, 24, 40, .21);
+  --shadow-pop: 0 18px 32px rgba(16, 24, 40, .14), 0 28px 56px rgba(16, 24, 40, .16);
+
+  /* ---- 尺寸 ---- */
+  --sidebar-w: 248px;
+  --header-h: 64px;
+  --button-h: 36px;
+  --input-h: 36px;
+  --content-max: 1280px;
+
+  /* ---- 动效两档 ---- */
+  --duration-fast: 150ms;
+  --duration-med: 200ms;
+  --ease-out: cubic-bezier(.2, .7, .3, 1);
+
+  /* ---- 层级 / 杂项 ---- */
+  --z-nav: 40;
+  --z-overlay: 80;
+  --z-toast: 90;
+  --scrim: rgba(0, 0, 0, 0.42);
+  --lh: 1.5;
+  --font-sans: "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, monospace;
+
+  /* ==========================================================
+     旧变量别名层（v0.4.x 遗留名 → 规范令牌）
+     ========================================================== */
+  --ink-0: #FFFFFF;
+  --ink-50: #F6F6F4;
+  --ink-100: #ECECEC;
+  --ink-200: #E4E4E4;
+  --ink-400: var(--color-ink-faint);
+  --ink-500: var(--color-ink-mut);
+  --ink-700: var(--color-ink-soft);
+  --ink-950: var(--color-ink);
+  --live-700: #2F9E44;
+  --warn-700: #D97706;
+  --fault-700: #E5484D;
+  --sp-1: 8px;
+  --sp-2: 16px;
+  --sp-3: 24px;
+  --sp-4: 32px;
+  --radius: 12px;
+  --radius-nav: 6px;
+  --fs-title: var(--fs-subhead);
+  --fs-aux: var(--fs-caption);
+  --app-from: #F6F6F4;
+
+  /* lk-* 组件变量（精修卡体系） */
+  --lk-shadow: inset 0 1px 0 rgba(255, 255, 255, .92), 0 1px 2px rgba(16, 24, 40, .04), 0 12px 32px -12px rgba(16, 24, 40, .13);
+  --lk-shadow-hover: var(--shadow-lift);
+  --lk-grad: var(--color-accent-grad);
+  --lk-ok: #2E9E5B;
+  --lk-ok-bg: #E4F3EA;
+  --lk-ok-fg: #257A47;
+  --lk-bad: #D64545;
+  --lk-bad-bg: #F9E8E8;
+  --lk-bad-fg: #B23636;
+  --lk-warn: #BE7D22;
+  --lk-warn-bg: #F7EDD8;
+  --lk-warn-fg: #9A6514;
+  --lk-info: #4A7FD4;
+  --lk-info-bg: #E5EDFA;
+  --lk-info-fg: #3A67B8;
+  --lk-gray-bg: #EEF0F3;
+  --lk-gray-fg: #55606E;
+  --lk-panel: linear-gradient(180deg, #FAFBFC, #F5F7FA);
+}
+
+html.dark {
+  --ink-0: #18181B;
+  --color-bg: #0F1115;
+  --color-surface: #171A21;
+  --color-raised: #2C2C31;
+  --color-fill: #323238;
+  --color-hit: #3F3F46;
+  --color-line: #262B36;
+  --color-line-soft: #323238;
+  --color-accent: #F97316;
+  --color-accent-soft: rgba(255, 133, 51, 0.22);
+  --color-ink: #F3F4F6;
+  --color-ink-soft: #D4D4D8;
+  --color-ink-2: #9CA3AF;
+  --color-ink-mut: #9CA3AF;
+  --scrim: rgba(0, 0, 0, 0.58);
+  --app-from: #18181B;
+  --ink-50: #27272A;
+  --live-700: #4ADE80;
+  --warn-700: #FBBF24;
+  --fault-700: #F87171;
+  --lk-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px -12px rgba(0, 0, 0, .5);
+  --lk-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, .06), 0 2px 4px rgba(0, 0, 0, .35), 0 26px 46px -14px rgba(0, 0, 0, .6);
+  --lk-ok-bg: rgba(46, 158, 91, .16);
+  --lk-bad-bg: rgba(214, 69, 69, .16);
+  --lk-warn-bg: rgba(190, 125, 34, .18);
+  --lk-info-bg: rgba(74, 127, 212, .18);
+  --lk-gray-bg: var(--color-fill);
+  --lk-panel: linear-gradient(180deg, var(--color-raised), var(--color-surface));
+}

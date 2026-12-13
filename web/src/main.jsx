@@ -5,6 +5,7 @@ import '@fontsource/ibm-plex-mono/500.css'
 import App from './App'
 import './fonts.css'
 import './index.css'
+import './tokens.css'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

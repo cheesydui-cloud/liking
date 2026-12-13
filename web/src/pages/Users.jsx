@@ -11,6 +11,9 @@ import { useToast, useDialog, useUser } from '../components/Layout'
 import { Badge, CopyText, DayBars, Drawer, DrawerSection, Empty, Field, FilterTabs, Icon, Kv, Meter, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, Tip, billedBytes, fmtBps, fmtBytes, fmtDate, fmtDateShort } from '../components/ui'
 import { useSearchParams } from 'react-router-dom'
 import { daily7Of } from '../lib/cardBits'
+import { UserDataPanel } from '../components/kit/UserDataPanel'
+import { DotMatrix } from '../components/kit/DotMatrix'
+import { Countdown } from '../components/kit/Countdown'
 import { SubPanel, panelBase } from '../components/SubPanel'
 import { NodePreviewList } from '../components/NodePreview'
 import { catsForPreset, presetLabel, SubRulePicker, userRulePresets } from '../components/SubRules'
@@ -690,73 +693,6 @@ function cycleTag(pkg) {
   if (d === 7) return '周付'
   if (d > 0) return `${d} 天`
   return '周期'
-}
-function DarkRing({ pct, color }) {
-  const r = 40
-  const c = 2 * Math.PI * r
-  const clamped = Math.min(100, Math.max(0, pct))
-  return (
-    <span className="uc-ring" aria-hidden="true">
-      <svg width="96" height="96">
-        <circle cx="48" cy="48" r={r} fill="none" stroke="rgba(255,255,255,.09)" strokeWidth="6.5" />
-        <circle cx="48" cy="48" r={r} fill="none" stroke={color} strokeWidth="6.5" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - clamped / 100)} />
-      </svg>
-      <span className="uc-rv"><b>{Math.round(clamped)}%</b><span>已用</span></span>
-    </span>
-  )
-}
-// 深炭数据面板：环 + 已用/总量/剩余 + 进度条 + 环比 + 近 7 日迷你柱。
-// 数据口径：daily 来自后端 traffic_daily 逐日聚合（daily7Of 归一），无记录就明说无记录，不编数。
-function DarkUsagePanel({ used, cap, pct, disabled, daily }) {
-  const gib = 1073741824
-  const unit = cap >= gib || used >= gib ? { d: gib, label: 'GB', dec: 2 } : { d: 1048576, label: 'MB', dec: 1 }
-  const f = b => (Math.max(0, b) / unit.d).toFixed(unit.dec)
-  const ringColor = disabled ? '#878D96' : pct >= 90 ? '#D4705F' : pct >= 70 ? '#DFAF5E' : '#45A869'
-  const barGrad = disabled ? '#878D96' : pct >= 90 ? 'linear-gradient(90deg,#D4705F,#BE4F40)' : pct >= 70 ? 'linear-gradient(90deg,#E0B45E,#CE9A3E)' : 'linear-gradient(90deg,#45A869,#2F8F57)'
-  const vals = daily ? daily.values : [0, 0, 0, 0, 0, 0, 0]
-  const max = Math.max(...vals, 1)
-  return (
-    <div className="uc-panel">
-      {cap > 0 ? (
-        <DarkRing pct={pct} color={ringColor} />
-      ) : (
-        <span className="uc-ring" aria-hidden="true">
-          <span className="uc-rv"><b style={{ fontSize: 17 }}>不限</b><span>流量</span></span>
-        </span>
-      )}
-      <div className="uc-p-right">
-        <div className="uc-nums">
-          <div><span>已用</span><b>{f(used)} {unit.label}</b></div>
-          <div><span>总量</span><b>{cap > 0 ? f(cap) : '不限'}</b></div>
-          <div><span>剩余</span><b>{cap > 0 ? f(cap - used) : '不限'}</b></div>
-        </div>
-        {cap > 0 ? <div className="uc-bar"><i style={{ width: `${Math.min(100, Math.max(0, pct))}%`, background: barGrad }} /></div> : null}
-        <div className="uc-p-foot">
-          {daily && daily.trendPct != null ? (
-            <span className={`uc-trend ${daily.trendPct >= 0 ? 'is-up' : 'is-dn'}`}>{daily.trendPct >= 0 ? '↑' : '↓'} 环比 {Math.abs(daily.trendPct)}%</span>
-          ) : (
-            <span className="uc-trend is-none">{daily ? '环比 —' : '近 7 日无记录'}</span>
-          )}
-          <span className="uc-mini-wrap">
-            <span className="uc-mini" aria-hidden="true">
-              {vals.map((v, i) => (
-                <i key={i} className={v > 0 ? '' : 'is-dim'} style={{ height: `${Math.max(15, Math.round((v / max) * 100))}%` }} />
-              ))}
-            </span>
-            <span className="uc-mini-lab">近 7 日用量</span>
-          </span>
-        </div>
-      </div>
-    </div>
-  )
-}
-function NodeDots({ count }) {
-  const shown = Math.min(count, 8)
-  return (
-    <span className="uc-dots" aria-hidden="true">
-      {Array.from({ length: shown }, (_, i) => <i key={i} />)}
-    </span>
-  )
 }
 
 function userBucket(u) {
@@ -1467,22 +1403,21 @@ export default function Users() {
                     {Array.isArray(u.allow_ips) && u.allow_ips.length ? <Badge tone="muted">IP 白名单</Badge> : null}
                   </div>
                 ) : null}
-                <DarkUsagePanel used={used} cap={cap} pct={pct} disabled={disabled} daily={daily7Of(u)} />
-                {hint ? <div className="truncate" style={{ fontSize: 12.5, color: 'var(--color-warn)', marginTop: 10 }} title={hint}>{hint}</div> : null}
+                <UserDataPanel used={used} cap={cap} pct={pct} disabled={disabled} daily={daily7Of(u)} />
+                {hint ? <div className="truncate" style={{ fontSize: 'var(--fs-label)', color: 'var(--color-warn)', marginTop: 10 }} title={hint}>{hint}</div> : null}
                 <div className="uc-rows">
                   <div className="uc-row">
                     <span className="uc-ric" style={{ background: '#EDF4EE', color: '#3D8B5F' }}><Icon name="nodes" size={17} /></span>
                     <span className="uc-rl">可用节点</span>
                     <span className="uc-rv2">
-                      {pkg ? <><NodeDots count={nodeCount} /><b>{nodeCount} 个</b></> : <b>暂无</b>}
+                      {pkg ? <><DotMatrix count={nodeCount} /><b>{nodeCount} 个</b></> : <b>暂无</b>}
                     </span>
                   </div>
                   <div className="uc-row">
                     <span className="uc-ric" style={{ background: '#FAF3E3', color: '#A8741C' }}><Icon name="clock" size={17} /></span>
                     <span className="uc-rl">到期</span>
                     <span className="uc-rv2">
-                      <span className="uc-cd"><b>{cdBig}</b><small>{cdSmall}</small></span>
-                      <span className={`uc-cdpill is-${ep.tone}`}>{cdPillText}</span>
+                      <Countdown big={cdBig} small={cdSmall} tone={ep.tone} pillText={cdPillText} />
                     </span>
                   </div>
                   <div className="uc-row">
