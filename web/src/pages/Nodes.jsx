@@ -941,7 +941,7 @@ export default function Nodes() {
                             <span className={`lk-dot ${cs.dot}`} /><span className={`lk-status-word ${cs.word}`}>{cs.text}</span>
                             {st === '停用' ? <span className="lk-v is-mut" style={{ fontSize: 12.5 }}>手动停用，不计离线</span> : null}
                           </div>
-                          <div className="lk-mini-stats">
+                          <div className={`lk-mini-stats${st === '停用' ? ' is-light' : ''}`}>
                             <div className="lk-ms">
                               <div className="lk-ms-k">上行</div>
                               {showRates ? <div className="lk-ms-v">{up.num} <small>{up.unit}</small></div> : <div className="lk-ms-v is-mut">—</div>}
@@ -983,13 +983,13 @@ export default function Nodes() {
                         <div className="lk-c-foot">
                           {lat === undefined && inb.enabled !== false ? (
                             <>
-                              <button type="button" className="lk-foot-btn" onClick={() => probeListen(inb)}>
-                                <Icon name="wifi" size={15} />测延迟
+                              <button type="button" className="lk-foot-btn is-primary" onClick={() => probeListen(inb)}>
+                                <Icon name="bolt" size={15} />测延迟
                               </button>
                               <span className="lk-foot-sep" />
                             </>
                           ) : null}
-                          <button type="button" className="lk-foot-btn" onClick={() => copyShare(inb)}>
+                          <button type="button" className={`lk-foot-btn${lat === undefined && inb.enabled !== false ? '' : ' is-primary'}`} onClick={() => copyShare(inb)}>
                             <Icon name="copy" size={15} />复制
                           </button>
                           <span className="lk-foot-sep" />

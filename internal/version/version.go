@@ -27,4 +27,5 @@ func init() {
 }
 
 // v0.4.6: fullscreen fluid layout, unified equal-height cards, users page
-// without pagination, and the refined v2 user cards.
+// without pagination, refined v2 user cards, and premium card passes for
+// the servers, nodes and packages pages.

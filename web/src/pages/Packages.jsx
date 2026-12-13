@@ -483,26 +483,72 @@ export default function Packages() {
                         <div className="pkg-name truncate">{p.name}</div>
                         <div className="pkg-remark truncate">{p.remark || meta.servers.join(' · ') || '暂无备注'}</div>
                       </div>
-                      <MoreMenu iconOnly items={[
-                        { label: '编辑', onSelect: () => startEdit(p) },
-                        { label: '预览', onSelect: () => openPreview(p) },
-                        { label: '删除', danger: true, onSelect: () => del(p.id) },
-                      ]} />
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flex: 'none' }}>
+                        <span className="pk-status"><i />已上架</span>
+                        <span className="uc-f-ic uc-f-menu">
+                          <MoreMenu iconOnly items={[
+                            { label: '编辑', onSelect: () => startEdit(p) },
+                            { label: '预览', onSelect: () => openPreview(p) },
+                            { label: '删除', danger: true, onSelect: () => del(p.id) },
+                          ]} />
+                        </span>
+                      </span>
                     </div>
-                    <div style={{ fontSize: 15, fontWeight: 500, color: 'var(--color-ink-mut)', lineHeight: 1.5, marginTop: 2, fontVariantNumeric: 'tabular-nums' }}>
+                    <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--color-ink-mut)', lineHeight: 1.5, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
                       {p.price_cents ? <>价格 ¥{Number.isInteger(p.price_cents / 100) ? p.price_cents / 100 : (p.price_cents / 100).toFixed(2)}/{p.reset_mode === 'anniversary' ? '月' : '周期'}</> : '价格 未设置'}
                     </div>
-                    <ul className="pkg-feat2" style={{ marginTop: 14 }}>
-                      <li><Icon name="wifi" size={17} /> 流量 {trafficLabel(p.traffic_bytes)} · {p.direction === 'twoway' ? '双向计费' : '单向计费'}</li>
-                      <li><Icon name="clock" size={17} /> {p.reset_mode === 'anniversary' ? '按开通日清零' : '不清零'} · {speedLine(p)}</li>
-                      <li><Icon name="servers" size={17} /> 可用节点 {meta.all ? '还没选节点' : meta.count}</li>
-                      <li><Icon name="users" size={17} /> 在用用户 <button type="button" className="r-linkbtn" title="查看用这个套餐的用户" onClick={() => setUserPkg(p)}>{n}</button> 人<span className="pill pill-ok pkg-on">● 已上架</span></li>
-                      <li><Icon name="forward" size={17} /> 分流 {ruleLine(p.sub_rule_preset)} · 访问 {accessLine(p)}</li>
-                    </ul>
+                    {(() => {
+                      const tParts = trafficLabel(p.traffic_bytes).split(' ')
+                      const resetTxt = p.reset_mode === 'anniversary' ? '按开通日清零' : '不清零'
+                      return (
+                        <div className="pk-hero" style={{ marginTop: 12 }}>
+                          <div>
+                            <div className="pk-hero-lab">流量</div>
+                            <div className="pk-hero-num"><b>{tParts[0]}</b>{tParts[1] ? <span>{tParts[1]}</span> : null}</div>
+                          </div>
+                          <div className="pk-hero-r">
+                            <span className="pk-bill">{p.direction === 'twoway' ? '双向计费' : '单向计费'}</span>
+                            <span className="pk-hero-sub">{resetTxt}</span>
+                          </div>
+                        </div>
+                      )
+                    })()}
+                    <div className="pk-checks" style={{ marginTop: 12 }}>
+                      <span className="pk-check"><i><Icon name="check" size={10} /></i>{p.speed_limit > 0 ? `限速 ${speedLine(p)}` : '不限速'}</span>
+                      <span className="pk-check"><i><Icon name="check" size={10} /></i>{ruleLine(p.sub_rule_preset)}</span>
+                      <span className="pk-check"><i><Icon name="check" size={10} /></i>{p.reset_mode === 'anniversary' ? '按开通日清零' : '流量不清零'}</span>
+                    </div>
+                    <div className="uc-rows">
+                      <div className="uc-row">
+                        <span className="lk-ric is-amber"><Icon name="clock" size={17} /></span>
+                        <span className="uc-rl">清零</span>
+                        <span className="uc-rv2"><b>{p.reset_mode === 'anniversary' ? '按开通日清零' : '不清零'} · {p.speed_limit > 0 ? `限速 ${speedLine(p)}` : '不限速'}</b></span>
+                      </div>
+                      <div className="uc-row">
+                        <span className="lk-ric is-green"><Icon name="nodes" size={17} /></span>
+                        <span className="uc-rl">可用节点</span>
+                        <span className="uc-rv2"><b>{meta.all ? '还没选节点' : `${meta.count} 个 · ${ruleLine(p.sub_rule_preset)}`}</b></span>
+                      </div>
+                      {accessLine(p) !== '不限制' ? (
+                        <div className="uc-row">
+                          <span className="lk-ric is-beige"><Icon name="shield" size={17} /></span>
+                          <span className="uc-rl">访问限制</span>
+                          <span className="uc-rv2"><b>{accessLine(p)}</b></span>
+                        </div>
+                      ) : null}
+                      <div className="uc-row">
+                        <span className="lk-ric is-purple"><Icon name="users" size={17} /></span>
+                        <span className="uc-rl">在用用户</span>
+                        <span className="uc-rv2">
+                          <span className="pk-heat" aria-hidden="true">{[5, 8, 11, 13].map((h, i) => <i key={i} className={i < Math.min(4, n) ? 'is-on' : ''} style={{ height: h }} />)}</span>
+                          <span className="pk-heat-lab">热度</span>
+                          <b><button type="button" className="r-linkbtn" title="查看用这个套餐的用户" onClick={() => setUserPkg(p)}>{n}</button> 人</b>
+                        </span>
+                      </div>
+                    </div>
                     <div className="pkg-card-foot">
-                      <button type="button" className="pkg-foot-btn" onClick={() => openPreview(p)}><Icon name="eye" size={16} /> 预览</button>
-                      <span className="pkg-foot-sep" />
-                      <button type="button" className="pkg-foot-btn" onClick={() => startEdit(p)}><Icon name="pencil" size={15} /> 编辑</button>
+                      <button type="button" className="uc-f-main" onClick={() => startEdit(p)}><Icon name="pencil" size={15} /> 编辑</button>
+                      <button type="button" className="uc-f-sec" onClick={() => openPreview(p)}><Icon name="eye" size={16} /> 预览</button>
                     </div>
                   </div>
                 )

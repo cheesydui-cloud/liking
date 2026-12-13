@@ -40,7 +40,10 @@ function bbrOn(s) {
   return !!(s && s.online && s.has_tcp && s.congestion === 'bbr' && s.qdisc === 'fq')
 }
 
-function ServerHw({ s }) {
+// 精修版深色数据面板（servers-premium 定版）：用量大数字 + 细条、CPU/内存双环、
+// 在线时长/同步时间、近 7 日金柱 + 环比 + 今日，整体收进一块深炭面板。
+// 字段缺失就整段不渲染（Agent 未上报硬件时只剩用量区），绝不编数；离线卡不用此面板。
+function ServerPanel({ s, used, quotaPct }) {
   const cpuPct = s.cpu_percent != null && s.cpu_percent !== '' ? Number(s.cpu_percent) : null
   const memTotal = Number(s.mem_total) || 0
   const memUsed = memTotal > 0 ? Math.max(0, memTotal - (Number(s.mem_avail) || 0)) : 0
@@ -48,36 +51,44 @@ function ServerHw({ s }) {
   const load = s.load_milli ? (Number(s.load_milli) / 1000).toFixed(2) : null
   const uptime = fmtUptime(s.uptime_sec)
   const daily = daily7Of(s)
-  if (!s.online || (cpuPct == null && memPct == null && !load && !uptime && !daily)) return null
+  const lim = Number(s.traffic_limit) || 0
+  const barColor = quotaPct >= 90 ? 'linear-gradient(90deg,#D4705F,#BE4F40)' : quotaPct >= 70 ? 'linear-gradient(90deg,#E0B45E,#CE9A3E)' : 'linear-gradient(90deg,#45A869,#2F8F57)'
   return (
-    <div className="lk-hw">
-      <div className="lk-hw-top">
-        {cpuPct != null && Number.isFinite(cpuPct) ? (
-          <span className="lk-hw-item">
-            <Ring pct={cpuPct} tone={ringTone(cpuPct)} />
-            <span className="lk-hw-lab"><span className="lk-hw-k">CPU</span><span className="lk-hw-v">{coresText(s.cpu_cores) || '—'}</span></span>
-          </span>
-        ) : null}
-        {cpuPct != null && memPct != null ? <span className="lk-hw-sep" /> : null}
-        {memPct != null ? (
-          <span className="lk-hw-item">
-            <Ring pct={memPct} tone={ringTone(memPct)} />
-            <span className="lk-hw-lab"><span className="lk-hw-k">内存</span><span className="lk-hw-v">{fmtBytes(memUsed)} / {fmtBytes(memTotal)}</span></span>
-          </span>
-        ) : null}
-        <span className="lk-hw-right">
-          {uptime ? <div className="a">{uptime}</div> : load ? <div className="a">负载 {load}</div> : null}
-          <div className="b">{uptime && load ? `负载 ${load} · ` : ''}同步于 {fmtAgo(s.last_seen)}</div>
-        </span>
+    <div className="svp">
+      <div className="svp-use">
+        <span className="svp-use-lab">用量</span>
+        <b className="svp-use-v">{fmtBytes(used)}</b>
+        {lim > 0 ? <span className="svp-use-cap">/ {fmtBytes(lim)}</span> : null}
+        <b className="svp-pct">{lim > 0 ? `${quotaPct}%` : '不限'}</b>
       </div>
+      {lim > 0 ? <div className="svp-bar"><i style={{ width: `${Math.max(quotaPct, used ? 3 : 0)}%`, background: barColor }} /></div> : null}
+      {cpuPct != null || memPct != null || uptime || load ? (
+        <div className="svp-hw">
+          {cpuPct != null && Number.isFinite(cpuPct) ? (
+            <span className="svp-hw-it">
+              <Ring pct={cpuPct} size={46} tone={ringTone(cpuPct)} />
+              <span className="svp-hw-lab"><span>CPU</span><b>{coresText(s.cpu_cores) || '—'}</b></span>
+            </span>
+          ) : null}
+          {memPct != null ? (
+            <span className="svp-hw-it">
+              <Ring pct={memPct} size={46} tone={ringTone(memPct)} />
+              <span className="svp-hw-lab"><span>内存</span><b>{fmtBytes(memUsed)} / {fmtBytes(memTotal)}</b></span>
+            </span>
+          ) : null}
+          <span className="svp-up">
+            {uptime ? <b>{uptime}</b> : load ? <b>负载 {load}</b> : null}
+            <span>{uptime && load ? `负载 ${load} · ` : ''}同步于 {fmtAgo(s.last_seen)}</span>
+          </span>
+        </div>
+      ) : null}
       {daily ? (
-        <div className="lk-hw-bars">
-          <span className="lk-bars7-lab">近 7 日流量</span>
+        <div className="svp-daily">
           <Bars7 values={daily.values} />
           {daily.trendPct != null ? (
             <span className={`lk-trend ${daily.trendPct >= 0 ? 'is-up' : 'is-dn'}`}>{daily.trendPct >= 0 ? '↑' : '↓'} {Math.abs(daily.trendPct)}% 环比</span>
           ) : null}
-          <span className="lk-reltime" style={{ marginLeft: 'auto' }}>今日 {fmtBytes(daily.today)}</span>
+          <span className="svp-today">今日 <b>{fmtBytes(daily.today)}</b></span>
         </div>
       ) : null}
     </div>
@@ -1012,7 +1023,8 @@ export default function Servers() {
                   <div className="lk-band-ph" aria-hidden="true" />
                 )}
                 <div className="lk-c-body">
-                  {!fresh ? (
+                  {!fresh && s.online ? <ServerPanel s={s} used={used} quotaPct={quotaPct} /> : null}
+                  {!fresh && !s.online ? (
                     <div className="lk-usage">
                       <div className="lk-meter-line">
                         <span>已用 <b>{fmtBytes(used)}</b>{s.traffic_limit ? <> / {fmtBytes(Number(s.traffic_limit))}</> : null}</span>
@@ -1021,22 +1033,23 @@ export default function Servers() {
                       <div className="lk-meter"><i className={quotaPct >= 90 ? 'is-bad' : quotaPct >= 70 ? 'is-warn' : ''} style={{ width: `${s.traffic_limit ? Math.max(quotaPct, used ? 3 : 0) : 8}%`, opacity: s.traffic_limit ? 1 : 0.35 }} /></div>
                     </div>
                   ) : null}
-                  <ServerHw s={s} />
                   <div className="lk-c-row">
-                    <Icon name="nodes" size={16} />节点 / 用户
+                    <span className="lk-ric is-green"><Icon name="nodes" size={17} /></span>节点 / 用户
                     <span className="lk-v">{n} 节点{userCount != null && Number.isFinite(userCount) ? ` · ${userCount} 人` : ''}</span>
                   </div>
+                  {!fresh ? (
                   <div className="lk-c-row">
-                    <Icon name="chart" size={16} />实时速率
+                    <span className="lk-ric is-blue"><Icon name="chart" size={17} /></span>实时速率
                     {s.online ? (
                       <span className="lk-v">↑ {fmtBps(s.net_up_bps)} · ↓ {fmtBps(s.net_down_bps)}</span>
                     ) : (
                       <span className="lk-v is-mut">超时{s.last_seen ? <span className="lk-reltime">最后在线 {fmtAgo(s.last_seen)}</span> : null}</span>
                     )}
                   </div>
+                  ) : null}
                   {cores.length ? (
                     <div className="lk-c-row">
-                      <Icon name="package" size={16} />核心
+                      <span className="lk-ric is-beige"><Icon name="package" size={17} /></span>核心
                       <span className="lk-v">
                         {cores.map(c => (
                           c === 'wireguard' ? (
@@ -1051,17 +1064,17 @@ export default function Servers() {
                     </div>
                   ) : null}
                   <div className="lk-c-row">
-                    <Icon name="clock" size={16} />Agent / 到期
+                    <span className="lk-ric is-amber"><Icon name="clock" size={17} /></span>Agent / 到期
                     <span className="lk-v is-mut">{s.agent_ver || '未安装'} · {fmtExpires(s.expires_at)}{s.traffic_reset_day ? ` · ${fmtResetDay(s.traffic_reset_day)}清零` : ''}</span>
                   </div>
                 </div>
                 <div className="lk-c-foot">
                   {s.online && !fresh ? (
-                    <button type="button" className="lk-foot-btn" disabled={cardBusy} onClick={() => sync(s.id)}>
+                    <button type="button" className="lk-foot-btn is-primary" disabled={cardBusy} onClick={() => sync(s.id)}>
                       <Icon name="refresh" size={15} />同步
                     </button>
                   ) : (
-                    <button type="button" className="lk-foot-btn" onClick={() => showInstall(s.id)}>
+                    <button type="button" className="lk-foot-btn is-primary" onClick={() => showInstall(s.id)}>
                       <Icon name="copy" size={15} />安装命令
                     </button>
                   )}
