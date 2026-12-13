@@ -960,15 +960,25 @@ export default function Nodes() {
                               <div className="lk-gauge"><b className={latTone} style={{ left: `${latPos}%` }} /></div>
                             </div>
                           </div>
-                          {daily ? (
-                            <div className="lk-today-row">
-                              <Bars7 values={daily.values} small />
-                              <span>今日 <b>{fmtBytes(daily.today)}</b></span>
-                              {daily.trendPct != null ? (
-                                <span className={`lk-trend ${daily.trendPct >= 0 ? 'is-up' : 'is-dn'}`}>{daily.trendPct >= 0 ? '↑' : '↓'} {Math.abs(daily.trendPct)}%</span>
-                              ) : null}
-                            </div>
-                          ) : null}
+                          {/* 今日行固定渲染：daily 为 null 表示没有逐日流量记录（字段缺失或近 7 日全为 0），
+                              按记录口径显示 0 B + 灰柱占位，保证同组卡片等高、卡脚对齐，不编造数据。 */}
+                          <div className="lk-today-row">
+                            {daily ? (
+                              <>
+                                <Bars7 values={daily.values} small />
+                                <span>今日 <b>{fmtBytes(daily.today)}</b></span>
+                                {daily.trendPct != null ? (
+                                  <span className={`lk-trend ${daily.trendPct >= 0 ? 'is-up' : 'is-dn'}`}>{daily.trendPct >= 0 ? '↑' : '↓'} {Math.abs(daily.trendPct)}%</span>
+                                ) : null}
+                              </>
+                            ) : (
+                              <>
+                                <Bars7 values={[0, 0, 0, 0, 0, 0, 0]} small />
+                                <span>今日 <b>0 B</b></span>
+                                <span>近 7 日无流量记录</span>
+                              </>
+                            )}
+                          </div>
                         </div>
                         <div className="lk-c-foot">
                           {lat === undefined && inb.enabled !== false ? (

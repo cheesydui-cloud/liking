@@ -4051,7 +4051,7 @@ html.ux-admin .card{border-radius:var(--radius-card);border:1px solid var(--colo
 .input-field{height:36px;border-radius:var(--radius-ctl);font-size:13px}
 .badge{border-radius:var(--radius-badge);font-size:12px}
 .scroll-pane{padding:24px 32px 32px}
-.scroll-pane>*{max-width:var(--content-max);margin-inline:auto}
+.scroll-pane>*{max-width:none;margin-inline:0}
 .topbar{height:var(--header-h)!important;gap:16px}
 .sidebar{width:var(--sidebar-w)}
 .sidebar-link{font-size:14px;padding:8px 12px;border-radius:var(--radius-ctl)}
@@ -4130,7 +4130,7 @@ html.ux-admin .row-srv{gap:16px;--cols:minmax(245px,1.3fr) 68px 72px 72px 52px 1
 body{font-size:15px;background:#EDF0F4}
 html.dark body{background:var(--color-bg)}
 .scroll-pane{padding:30px 38px 44px!important}
-.scroll-pane>*{max-width:1440px;margin-inline:auto}
+.scroll-pane>*{max-width:none;margin-inline:0}
 @media(max-width:900px){.scroll-pane{padding:20px 16px 32px!important}}
 html.ux-admin.page-aliyun .page-title,html.ux-admin .page-title,.page-title{font-size:34px!important;font-weight:800!important;letter-spacing:.01em;line-height:1.2}
 .page-desc{font-size:15.5px;margin-top:8px;color:var(--color-ink-2)}
@@ -4689,4 +4689,39 @@ html.dark .lk-empty-card{background:var(--color-surface);border-color:var(--colo
    specificity forced it visible at 390px and crushed its label vertically. */
 @media (max-width: 767px) {
   .brandbar .topbar-search { display: none; }
+}
+
+/* ===== v0.4.6 全屏流式布局：内容区去限宽，铺满侧栏外全部宽度 ===== */
+.scroll-pane{padding:28px 32px 44px!important;overflow-x:hidden}
+.scroll-pane>*{max-width:none!important;margin-inline:0!important;width:100%}
+/* 节点卡最小宽 300px，宽屏自动加列 */
+.lk-group-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+/* 用户卡网格（原 Tailwind xl:grid-cols-3 上限 3 列，宽屏留空） */
+.user-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:18px;align-items:start}
+@media (max-width:900px){.scroll-pane{padding:20px 16px 32px!important}}
+@media (max-width:640px){.user-card-grid{grid-template-columns:minmax(0,1fr);gap:14px}}
+
+/* ===== v0.4.6 卡片等高统一：同行等高 / 卡脚对齐 / 可选行占位不塌陷 ===== */
+/* 网格同行拉伸等高（覆盖 .lk-grid 与 .user-card-grid 的 align-items:start） */
+.lk-grid{align-items:stretch}
+.lk-ecard{height:100%}
+.user-card-grid{align-items:stretch}
+.user-card-grid>.card{height:100%}
+/* 卡脚一律沉底：卡身 flex:1 撑高 + 卡脚 margin-top:auto 兜底 */
+.lk-c-foot{margin-top:auto}
+.lk-c-body{padding-bottom:12px}
+/* 告警带统一最小高，无告警时用同尺寸占位（.lk-band-ph），数据区起点对齐 */
+.lk-band{min-height:45px;box-sizing:border-box}
+.lk-band-ph{margin:13px 20px 0;height:45px;flex:none}
+/* 套餐卡脚沉底（特性清单底部留白保底间距） */
+.pkg-card-foot{margin-top:auto}
+.pkg-feat2{padding-bottom:22px}
+@media (max-width:640px){.lk-band-ph{margin:11px 16px 0}}
+
+/* v0.4.6 全屏补完：推翻 ≥1680px 时把 .app-shell 收成 min(1600px, 16:9) 靠左留白的旧规则，
+   大屏整页自适应铺满；弹窗与 toast 位置随之恢复全视口口径。 */
+@media (min-width:1680px){
+  html.ux-admin .app-shell{width:auto;margin-right:0;border-right:0;box-shadow:none}
+  html.ux-admin .modal-frame{right:0;width:auto}
+  html.ux-admin .toast-stack{right:1rem}
 }

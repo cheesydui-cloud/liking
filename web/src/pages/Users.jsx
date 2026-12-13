@@ -736,7 +736,6 @@ export default function Users() {
   const [searchParams] = useSearchParams()
   const [q, setQ] = useState(() => searchParams.get('q') || '')
   const [detailId, setDetailId] = useState(null)
-  const [page, setPage] = useState(1)
   const [sortExpiry, setSortExpiry] = useState(false)
   const [batchPkg, setBatchPkg] = useState('')
   const [auditRows, setAuditRows] = useState(null)
@@ -1211,10 +1210,8 @@ export default function Users() {
     if (!sortExpiry) return rows
     return [...rows].sort((a, b) => (userExpiryTs(a) || Infinity) - (userExpiryTs(b) || Infinity))
   }, [rows, sortExpiry])
-  const PAGE_SIZE = 24
-  const pageCount = Math.max(1, Math.ceil(sortedRows.length / PAGE_SIZE))
-  const safePage = Math.min(page, pageCount)
-  const pageRows = sortedRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+  // v0.4.6 起用户页不分页：筛选结果一页全部渲染，往下拉即可（80 量级直接全渲染）。
+  const pageRows = sortedRows
   const detailUser = detailId != null ? list.find(u => u.id === detailId) : null
   const openDetail = (u) => {
     setDetailId(u.id)
@@ -1266,7 +1263,7 @@ export default function Users() {
         </select>
         <FilterTabs
           value={statusFilter}
-          onChange={(v) => { setStatusFilter(v); setPage(1) }}
+          onChange={setStatusFilter}
           items={[['','全部',counts.all],['online','在线',counts.online],['expiring','即将到期',counts.expiring],['warn','将满',counts.warn],['exhausted','耗尽/到期',counts.exhausted],['disabled','停用',counts.disabled]]}
         />
         <button type="button" className="row-act shrink-0" aria-pressed={sortExpiry} onClick={() => setSortExpiry(v => !v)}>
@@ -1283,9 +1280,9 @@ export default function Users() {
               else setSelected(new Set(rows.map(u => u.id)))
             }}
           >
-            {allVisibleSelected ? '取消全选' : '全选当前'}
+            {allVisibleSelected ? '取消全选' : '全选全部'}
           </button>
-          <span className="text-[12px] text-ink-mut">共 {rows.length} 个用户{selectedN ? `，已选 ${selectedN} 个` : ''}</span>
+          <span className="text-[12px] text-ink-mut">共 {rows.length} 个用户（当前筛选全部）{selectedN ? `，已选 ${selectedN} 个` : ''}</span>
         </div>
       ) : null}
 
@@ -1310,7 +1307,7 @@ export default function Users() {
       ) : (
         <SortableGrid
           items={pageRows}
-          className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-[18px]"
+          className="user-card-grid"
           onPreview={(next) => {
             order.hold()
             setList(prev => putList('users', spliceById(prev, next), cacheGen()))
@@ -1378,7 +1375,7 @@ export default function Users() {
                     {soon ? <CardPill tone="warn">即将到期</CardPill> : null}
                   </span>
                 </div>
-                <div style={{ padding: '12px 18px 4px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
+                <div style={{ padding: '12px 18px 12px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 14, minWidth: 0 }}>
                     <span style={{ color: 'var(--color-ink-mut)', flex: 'none' }}>套餐</span>
                     <span className="truncate" style={{ marginLeft: 'auto', fontWeight: 650, maxWidth: '72%' }} title={u.package_name || '未绑定'}>{u.package_name || '未绑定'}</span>
@@ -1419,7 +1416,7 @@ export default function Users() {
                     </div>
                   ) : null}
                 </div>
-                <div style={{ marginTop: 12, borderTop: '1px solid var(--color-line-soft)', display: 'flex', alignItems: 'center', padding: '8px 10px', gap: 2 }}>
+                <div style={{ marginTop: 'auto', borderTop: '1px solid var(--color-line-soft)', display: 'flex', alignItems: 'center', padding: '8px 10px', gap: 2 }}>
                   <button type="button" className="row-act" style={{ flex: 1, justifyContent: 'center' }} onClick={() => openDetail(u)}>详情</button>
                   <span style={{ width: 1, height: 18, background: 'var(--color-line)', flex: 'none' }} />
                   <button type="button" className="row-act" style={{ flex: 1, justifyContent: 'center' }} onClick={() => setSubUser(u)}>订阅</button>
@@ -1462,11 +1459,9 @@ export default function Users() {
           <button type="button" className="row-act" disabled={batchBusy} onClick={() => setSelected(new Set())}>取消选择</button>
         </div>
       ) : null}
-      {pageCount > 1 ? (
+      {sortedRows.length > 0 ? (
         <div className="pager">
-          <span>第 {safePage} / {pageCount} 页 · 共 {sortedRows.length} 个</span>
-          <button type="button" className="row-act" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>上一页</button>
-          <button type="button" className="row-act" disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)}>下一页</button>
+          <span>共 {sortedRows.length} 个用户 · 已全部显示，往下拉查看</span>
         </div>
       ) : null}
       <Drawer

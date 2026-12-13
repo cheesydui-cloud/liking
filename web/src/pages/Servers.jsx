@@ -1007,7 +1007,10 @@ export default function Servers() {
                       </button>
                     ) : null}
                   </div>
-                ) : null}
+                ) : (
+                  /* 无告警时占同高空位，让同行卡片的数据区起点对齐 */
+                  <div className="lk-band-ph" aria-hidden="true" />
+                )}
                 <div className="lk-c-body">
                   {!fresh ? (
                     <div className="lk-usage">
