@@ -296,6 +296,31 @@ func (s *Server) sessionPayload(u *db.User, r *http.Request) map[string]any {
 	return out
 }
 
+// panelInboundCount counts inbounds the way the nodes page does
+// (web/src/lib/status.js isPanelNode): port-forwards, customer
+// traffic-transit lines and user-owned inbounds are not panel nodes.
+// There is no other Go-side equivalent; keep these three rules in
+// sync with isPanelNode.
+func panelInboundCount(ins []*db.Inbound) int {
+	n := 0
+	for _, in := range ins {
+		if in == nil {
+			continue
+		}
+		if in.Profile == "port-forward" {
+			continue
+		}
+		if in.LineKind == "traffic" {
+			continue
+		}
+		if in.OwnerUserID != 0 {
+			continue
+		}
+		n++
+	}
+	return n
+}
+
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	servers, _ := db.ListServers(s.DB)
 	users, _ := db.ListUsers(s.DB)
@@ -340,27 +365,28 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	todos := filterDismissedTodos(s.DB, mergeTodos(dashboardTodos(s.DB, servers, users, s.expiredLiveUsers(users, now.Unix())), s.probeTodos()))
 	announce, _ := db.GetSetting(s.DB, "announce")
 	jsonOK(w, map[string]any{
-		"version":      version.Version,
-		"servers":      len(servers),
-		"online":       online,
-		"users":        len(users),
-		"members":      members,
-		"inbounds":     len(ins),
-		"packages":     len(pkgs),
-		"used_bytes":   used,
-		"raw_bytes":    raw,
-		"today_bytes":  today,
-		"month_bytes":  monthRaw,
-		"nic_up_bps":   nicUp,
-		"nic_down_bps": nicDown,
-		"days":         days,
-		"hours":        hours,
-		"server_list":  servers,
-		"alerts":       alerts,
-		"alert_items":  alertItems,
-		"todos":        todos,
-		"announce":     announce,
-		"timezone":     db.Timezone(s.DB),
+		"version":        version.Version,
+		"servers":        len(servers),
+		"online":         online,
+		"users":          len(users),
+		"members":        members,
+		"inbounds":       len(ins),
+		"panel_inbounds": panelInboundCount(ins),
+		"packages":       len(pkgs),
+		"used_bytes":     used,
+		"raw_bytes":      raw,
+		"today_bytes":    today,
+		"month_bytes":    monthRaw,
+		"nic_up_bps":     nicUp,
+		"nic_down_bps":   nicDown,
+		"days":           days,
+		"hours":          hours,
+		"server_list":    servers,
+		"alerts":         alerts,
+		"alert_items":    alertItems,
+		"todos":          todos,
+		"announce":       announce,
+		"timezone":       db.Timezone(s.DB),
 	})
 }
 

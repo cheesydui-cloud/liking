@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"liking/internal/db"
@@ -157,15 +158,17 @@ const (
 	latDegradeFactor   = 1.5
 	latDegradeMinN     = 5
 	todoToTransit      = "/forwards"
-	todoToNetworkNodes = "/network?section=nodes"
+	todoToNetworkNodes = "/nodes"
 )
 
 // hopStateMaxAge bounds how old a hop's latest sample may be before the
-// "chain broken" P0 stops trusting it (NEW-03). Probes are on-demand —
-// there is no scheduler re-testing chains — so a down sample from days
-// ago says nothing about the chain now; without a bound it stayed on
-// the duty desk until the 7-day raw retention expired. 24h matches the
-// other duty-desk windows.
+// "chain broken" P0 stops trusting it (NEW-03). Since v0.9.0 the probe
+// scheduler (probe_scheduler.go) re-tests chains every few minutes, so
+// in practice the latest sample is fresh; the bound remains as a
+// backstop for when automatic probing is disabled or the panel was
+// down — a down sample from days ago says nothing about the chain now,
+// and without a bound it stayed on the duty desk until the 7-day raw
+// retention expired. 24h matches the other duty-desk windows.
 const hopStateMaxAge = 24 * time.Hour
 
 // probeTodosTTL is the O-N2 result cache lifetime. The dashboard polls
@@ -257,6 +260,13 @@ func (s *Server) probeTodosFresh() []dashTodo {
 			}
 		}
 		if td, ok := b.todo(); ok {
+			// Land on the nodes page pre-filtered to exactly the
+			// degraded nodes (bucket ids are uncapped, unlike names).
+			parts := make([]string, len(b.ids))
+			for i, id := range b.ids {
+				parts[i] = strconv.FormatInt(id, 10)
+			}
+			td.To = todoToNetworkNodes + "?degraded=" + strings.Join(parts, ",")
 			out = append(out, td)
 		}
 	}

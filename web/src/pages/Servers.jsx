@@ -76,7 +76,7 @@ function installFrom(d, command) {
   }
 }
 
-export default function Servers({ embedded = false } = {}) {
+export default function Servers() {
   const toast = useToast()
   const dialog = useDialog()
   const [list, setList] = useState(() => asArray(peekList('servers')))
@@ -212,14 +212,6 @@ export default function Servers({ embedded = false } = {}) {
     setNewDisableIpv6(false)
     setFormOpen(true)
   }
-
-  // Network 页（embedded）顶部按钮通过事件打开新建实例弹窗
-  useEffect(() => {
-    if (!embedded) return undefined
-    const handler = () => openCreate()
-    window.addEventListener('lk-add-server', handler)
-    return () => window.removeEventListener('lk-add-server', handler)
-  }, [embedded])
 
   // FE-03：已停留在本页时再跳 ?q= 链接要同步搜索词（参数缺席时不覆盖手动输入）；
   // focus-server 在每次新导航（location.key 变化）时重置已定位标记，使同 id 直达可再次定位。
@@ -771,22 +763,6 @@ export default function Servers({ embedded = false } = {}) {
     }
   }
 
-  // Network 页头「同步全部 / 升级全部」通过事件触发（embedded 时本地 PageHead 不渲染，
-  // 这两个全局操作在合并页不能丢）。用 ref 持有最新函数，监听只注册一次。
-  const bulkRef = useRef(null)
-  bulkRef.current = { syncAll, upgradeAll }
-  useEffect(() => {
-    if (!embedded) return undefined
-    const onSync = () => bulkRef.current?.syncAll()
-    const onUpgrade = () => bulkRef.current?.upgradeAll()
-    window.addEventListener('lk-sync-all-servers', onSync)
-    window.addEventListener('lk-upgrade-all-servers', onUpgrade)
-    return () => {
-      window.removeEventListener('lk-sync-all-servers', onSync)
-      window.removeEventListener('lk-upgrade-all-servers', onUpgrade)
-    }
-  }, [embedded])
-
   const upgradeAgent = async (s) => {
     if (s.needs_reinstall) {
       toast('该 Agent 版本太旧，不支持远程升级。请用安装命令重装一次', 'error')
@@ -850,7 +826,14 @@ export default function Servers({ embedded = false } = {}) {
   }
 
   const nodesOf = (id) => ins.filter(x => Number(x.server_id) === Number(id) && isPanelNode(x))
-  const online = list.filter(s => s.online).length
+  // 页头与筛选 tab 的计数必须与下方 visible 的筛选谓词同口径：
+  // 在线/离线/未安装都按 serverStatus 数（离线只含离线+故障，
+  // 未安装单独计）；可升级与谓词一致含 needs_reinstall。
+  const statusCount = (st) => list.filter(x => serverStatus(x) === st).length
+  const onlineN = statusCount('在线')
+  const offlineN = statusCount('离线') + statusCount('故障')
+  const freshN = statusCount('未安装')
+  const upgradeN = list.filter(x => x.needs_upgrade || x.needs_reinstall).length
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return list.filter(s => {
@@ -868,7 +851,6 @@ export default function Servers({ embedded = false } = {}) {
 
   return (
     <div>
-      {!embedded && (
       <PageHead
         title="实例"
         actions={
@@ -889,13 +871,12 @@ export default function Servers({ embedded = false } = {}) {
           </>
         }
       />
-      )}
       {pollErr ? <div className="alert-row is-warn mb-4">{pollErr}</div> : null}
       {list.length > 0 && (
         <div className="lk-stats">
-          <StatCard label="实例总数" icon="servers" iconTone="is-ink" value={list.length} sub={list.filter(x => serverStatus(x) === '未安装').length ? `含未安装 ${list.filter(x => serverStatus(x) === '未安装').length} 台` : '全部已安装 Agent'} />
-          <StatCard label="在线" icon="chart" iconTone="is-ok" value={online} valueTone="is-ok" sub={`在线率 ${list.length ? Math.round(online * 100 / list.length) : 0}%`} />
-          <StatCard label="离线" icon="warning" iconTone="is-bad" value={list.length - online} valueTone="is-bad" sub={list.length - online ? '需跟进处理' : '全部在线'} />
+          <StatCard label="实例总数" icon="servers" iconTone="is-ink" value={list.length} sub={freshN ? `含未安装 ${freshN} 台` : '全部已安装 Agent'} />
+          <StatCard label="在线" icon="chart" iconTone="is-ok" value={onlineN} valueTone="is-ok" sub={`在线率 ${list.length ? Math.round(onlineN * 100 / list.length) : 0}%`} />
+          <StatCard label="离线" icon="warning" iconTone="is-bad" value={offlineN} valueTone="is-bad" sub={offlineN ? '需跟进处理' : (freshN ? `另有未安装 ${freshN} 台` : '全部在线')} />
         </div>
       )}
       {list.length > 0 && (
@@ -904,10 +885,10 @@ export default function Servers({ embedded = false } = {}) {
           <FilterTabs
             value={statusFilter}
             onChange={setStatusFilter}
-            items={[['','全部',list.length],['online','在线',online],['offline','离线',list.length-online],['fresh','未安装',list.filter(x=>serverStatus(x)==='未安装').length],['upgrade','可升级',list.filter(x=>x.online&&x.needs_upgrade).length]]}
+            items={[['','全部',list.length],['online','在线',onlineN],['offline','离线',offlineN],['fresh','未安装',freshN],['upgrade','可升级',upgradeN]]}
           />
           <div className="lk-tool-note text-[12px] text-ink-mut font-mono sm:ml-auto whitespace-nowrap">
-            {online} 在线 / {list.length - online} 离线
+            {onlineN} 在线 / {offlineN} 离线
           </div>
         </div>
       )}
@@ -1068,7 +1049,11 @@ export default function Servers({ embedded = false } = {}) {
                   <div className="lk-c-row">
                     <span className="lk-ric is-blue"><Icon name="chart" size={17} /></span><span className="lk-rl">实时速率</span>
                     {s.online ? (
-                      <span className="lk-v">↑ {fmtBps(s.net_up_bps)} · ↓ {fmtBps(s.net_down_bps)}</span>
+                      s.live ? (
+                        <span className="lk-v">↑ {fmtBps(s.net_up_bps)} · ↓ {fmtBps(s.net_down_bps)}</span>
+                      ) : (
+                        <span className="lk-v is-mut">—</span>
+                      )
                     ) : (
                       <span className="lk-v is-mut">超时{s.last_seen ? <span className="lk-reltime">最后在线 {fmtAgo(s.last_seen)}</span> : null}</span>
                     )}

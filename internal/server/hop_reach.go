@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"strconv"
@@ -13,6 +14,10 @@ import (
 	"liking/internal/db"
 	"liking/internal/wsproto"
 )
+
+// errReachUnsupported marks an inbound that is neither a chain nor a
+// port forward; the HTTP handler maps it to 400, other errors to 500.
+var errReachUnsupported = errors.New("只有链式和端口中转可以探测")
 
 const (
 	reachUp   = "up"
@@ -44,6 +49,55 @@ type reachSeg struct {
 	LatencyMS int64  `json:"latency_ms,omitempty"`
 }
 
+// probeInboundReach runs one full hop probe of a chain or port-forward
+// inbound: plan the segments, dial them via the agents, and record the
+// measured samples. Shared by the manual HTTP handler and the
+// automatic probe scheduler (probe_scheduler.go).
+func (s *Server) probeInboundReach(in *db.Inbound) ([]reachSeg, error) {
+	var segs []reachSeg
+	switch {
+	case in.Profile == corecfg.ProfilePortForward:
+		segs = planPortReach(in)
+	case in.LineKind == "chain" || strings.TrimSpace(in.ExitURI) != "":
+		list, err := db.ListInbounds(s.DB)
+		if err != nil {
+			return nil, err
+		}
+		byID := map[int64]*db.Inbound{}
+		for _, x := range list {
+			if x != nil {
+				byID[x.ID] = x
+			}
+		}
+		srvs, err := db.ListServers(s.DB)
+		if err != nil {
+			return nil, err
+		}
+		segs = planChainReach(in, byID, serversByID(srvs))
+	default:
+		return nil, errReachUnsupported
+	}
+	s.fillReach(segs)
+	s.recordReach(db.ProbeTargetHopInbound, in.ID, segs)
+	return segs, nil
+}
+
+// probeTrafficReach is probeInboundReach for a traffic forward.
+func (s *Server) probeTrafficReach(fw *db.TrafficForward) ([]reachSeg, error) {
+	srvs, err := db.ListServers(s.DB)
+	if err != nil {
+		return nil, err
+	}
+	var landing *db.Inbound
+	if fw.LandingInboundID > 0 {
+		landing, _ = db.GetInbound(s.DB, fw.LandingInboundID)
+	}
+	segs := planTrafficReach(fw, serversByID(srvs), landing)
+	s.fillReach(segs)
+	s.recordReach(db.ProbeTargetHopTraffic, fw.ID, segs)
+	return segs, nil
+}
+
 func (s *Server) handleInboundHopProbe(w http.ResponseWriter, r *http.Request) {
 	id, err := chiID(r, "id")
 	if err != nil {
@@ -55,34 +109,15 @@ func (s *Server) handleInboundHopProbe(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusNotFound, "入站不存在")
 		return
 	}
-	var segs []reachSeg
-	switch {
-	case in.Profile == corecfg.ProfilePortForward:
-		segs = planPortReach(in)
-	case in.LineKind == "chain" || strings.TrimSpace(in.ExitURI) != "":
-		list, err := db.ListInbounds(s.DB)
-		if err != nil {
+	segs, err := s.probeInboundReach(in)
+	if err != nil {
+		if errors.Is(err, errReachUnsupported) {
+			jsonErr(w, http.StatusBadRequest, err.Error())
+		} else {
 			jsonErr(w, http.StatusInternalServerError, "读取失败")
-			return
 		}
-		byID := map[int64]*db.Inbound{}
-		for _, x := range list {
-			if x != nil {
-				byID[x.ID] = x
-			}
-		}
-		srvs, err := db.ListServers(s.DB)
-		if err != nil {
-			jsonErr(w, http.StatusInternalServerError, "读取失败")
-			return
-		}
-		segs = planChainReach(in, byID, serversByID(srvs))
-	default:
-		jsonErr(w, http.StatusBadRequest, "只有链式和端口中转可以探测")
 		return
 	}
-	s.fillReach(segs)
-	s.recordReach(db.ProbeTargetHopInbound, in.ID, segs)
 	writeReach(w, segs)
 }
 
@@ -97,18 +132,11 @@ func (s *Server) handleTrafficHopProbe(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusNotFound, "流量中转不存在")
 		return
 	}
-	srvs, err := db.ListServers(s.DB)
+	segs, err := s.probeTrafficReach(fw)
 	if err != nil {
 		jsonErr(w, http.StatusInternalServerError, "读取失败")
 		return
 	}
-	var landing *db.Inbound
-	if fw.LandingInboundID > 0 {
-		landing, _ = db.GetInbound(s.DB, fw.LandingInboundID)
-	}
-	segs := planTrafficReach(fw, serversByID(srvs), landing)
-	s.fillReach(segs)
-	s.recordReach(db.ProbeTargetHopTraffic, fw.ID, segs)
 	writeReach(w, segs)
 }
 

@@ -98,6 +98,7 @@ func New(d *sql.DB) (*Server, error) {
 	go s.backupLoop()
 	go s.telegramPollLoop()
 	go s.telegramScanLoop()
+	go s.probeSchedulerLoop()
 	return s, nil
 }
 
@@ -161,6 +162,8 @@ func (s *Server) Router() http.Handler {
 			r.Get("/api/profiles", s.handleProfiles)
 
 			r.Get("/api/transit-availability", s.handleTransitAvailability)
+			r.Get("/api/transit-status", s.handleTransitStatus)
+			r.Get("/api/node-status", s.handleNodeStatus)
 			r.Get("/api/servers/metrics", s.handleServersMetrics)
 			r.Get("/api/servers", s.handleListServers)
 			r.Post("/api/servers", s.handleCreateServer)

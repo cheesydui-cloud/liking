@@ -69,7 +69,7 @@ func TestDashboardTodosRules(t *testing.T) {
 		return td
 	}
 	off := check("server_offline", "p0", 2)
-	if off.To != "/network?section=instances" || !strings.Contains(off.Text, "2") {
+	if off.To != "/servers" || !strings.Contains(off.Text, "2") {
 		t.Fatalf("offline todo: %+v", off)
 	}
 	if len(off.Names) != 2 || off.Names[0] != "off11" || off.Names[1] != "off60" {

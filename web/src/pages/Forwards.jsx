@@ -345,12 +345,42 @@ function reachFailText(reach) {
   return ['测通失败', where, bad.error].filter(Boolean).join('：')
 }
 
+// 自动探测合成 reach（GET /api/transit-status）：后端每 5 分钟测一轮并落库，
+// 前端把每跳最新状态拼成与手动 hop-probe 同构的 reach 对象（state='ok' + auto 标记 + 最新 ts）。
+// 没有逐跳延迟：latency_ms 一律 0，绝不编数字；延迟格改走 latCell 的 auto 分支
+// （可用率 avg_ms →「平均 X ms」，否则只显示通/不通）。
+function synthAutoReach(entry, availItem) {
+  const list = asArray(entry?.hops)
+  if (!list.length) return null
+  const hops = list.map(h => ({
+    status: h.ok ? 'up' : 'down',
+    latency_ms: 0,
+    error: h.err || '',
+    to_name: '',
+  }))
+  const avgRaw = availItem?.avg_ms
+  const avg = avgRaw != null && Number.isFinite(Number(avgRaw)) ? Math.round(Number(avgRaw)) : null
+  return { state: 'ok', hops, auto: true, ts: Number(entry?.ts) || 0, autoAvgMs: avg }
+}
+
+function autoAgeText(ts) {
+  const t = Number(ts)
+  if (!t || !Number.isFinite(t)) return '自动探测'
+  const mins = Math.max(0, Math.floor((Date.now() / 1000 - t) / 60))
+  return `自动探测 · ${mins} 分钟前`
+}
+
 function latCell(reach, probe) {
   const hops = asArray(reach?.hops)
   if (reach?.state === 'busy' || probe?.state === 'busy') return { text: '…', tone: '' }
   if (reach?.state === 'err' || hops.some(h => h.status === 'down')) return { text: '不通', tone: 'is-bad' }
   if (probe?.state === 'err') return { text: '失败', tone: 'is-bad' }
   if (probe?.state === 'ok') return { text: `${probe.ms} ms`, tone: 'is-ok' }
+  if (reach?.auto) {
+    // 自动合成没有逐跳延迟：有 24h 平均延迟就标注平均值，没有就只报通断，不编数字
+    if (reach.autoAvgMs != null) return { text: `平均 ${reach.autoAvgMs} ms`, tone: 'is-ok' }
+    return { text: '通', tone: 'is-ok' }
+  }
   const lats = hops.map(h => Number(h.latency_ms)).filter(n => n > 0)
   if (reach?.state === 'ok' && lats.length) return { text: `${lats[lats.length - 1]} ms`, tone: 'is-ok' }
   return { text: '未检测', tone: '' }
@@ -429,7 +459,7 @@ function reachCaption(reach, fail) {
     const badIdx = asArray(reach.hops).findIndex(h => h.status === 'down')
     return badIdx >= 0 ? `断点在第 ${badIdx + 1} 跳` : '测通失败'
   }
-  if (reach.state === 'ok') return '全程延迟'
+  if (reach.state === 'ok') return reach.auto ? '' : '全程延迟'
   return '还没测过'
 }
 
@@ -560,6 +590,9 @@ function ForwardsPanel() {
   const [reaches, setReaches] = useState({})
   // 24h 可用率：键为 `${target_type}:${target_id}`；接口失败/未上线时保持空对象，卡片不渲染环。
   const [avail, setAvail] = useState({})
+  // 自动探测状态（GET /api/transit-status）：键同 avail，值为按 hop_index 排序的每跳最新状态 + 最新 ts。
+  // 接口失败/为空时保持空对象，卡片回落到现有「未检测」行为，不弹窗。
+  const [autoStatus, setAutoStatus] = useState({})
   const [formReach, setFormReach] = useState({})
   const ops = useRef(createOpLock())
   const listSeq = useRef(0)
@@ -578,10 +611,37 @@ function ForwardsPanel() {
     }
   }
 
+  const loadTransitStatus = async (signal) => {
+    try {
+      const d = await api.get('/transit-status', signal)
+      const m = {}
+      for (const it of asArray(d?.items)) {
+        if (!it || !it.target_type || it.target_id == null) continue
+        const key = `${it.target_type}:${Number(it.target_id)}`
+        const hop = { hop_index: Number(it.hop_index) || 0, ok: !!it.ok, ts: Number(it.ts) || 0, err: it.err || '' }
+        if (!m[key]) m[key] = { hops: [], ts: 0 }
+        // 同一跳若有多条，只留 ts 最新的一条
+        const prev = m[key].hops.findIndex(h => h.hop_index === hop.hop_index)
+        if (prev >= 0) {
+          if (hop.ts >= m[key].hops[prev].ts) m[key].hops[prev] = hop
+        } else {
+          m[key].hops.push(hop)
+        }
+        if (hop.ts > m[key].ts) m[key].ts = hop.ts
+      }
+      for (const k of Object.keys(m)) m[k].hops.sort((a, b) => a.hop_index - b.hop_index)
+      setAutoStatus(m)
+    } catch (e) {
+      // 自动状态是附加信息：接口未上线或失败时静默，保留上次数据，卡片维持原行为
+      if (isAbort(e)) return
+    }
+  }
+
   // FE-01：load/轮询带 listSeq 序号守卫（同 Users/Servers），旧响应不得覆盖新数据。
   const load = async () => {
     const seq = ++listSeq.current
     loadAvail()
+    loadTransitStatus()
     try {
       const g = cacheGen()
       const [a, b, c, d, e] = await Promise.all([
@@ -614,6 +674,7 @@ function ForwardsPanel() {
         setList(putList('inbounds', asArray(b.inbounds), g))
         setTraffic(asArray(e.forwards))
         await loadAvail(signal)
+        await loadTransitStatus(signal)
         setPollErr('')
       } catch (e) {
         if (isAbort(e)) return
@@ -1220,7 +1281,9 @@ function ForwardsPanel() {
           {trafficRows.map(fw => {
             const stale = trafficNeedsAgent(fw, serversByID)
             const title = fw.name || '流量中转'
-            const reach = reaches[`traffic-${fw.id}`]
+            const manualReach = reaches[`traffic-${fw.id}`]
+            // 手动测通断优先；没有手动结果时用自动探测合成（target: hop_traffic + forward id）
+            const reach = manualReach || synthAutoReach(autoStatus[`hop_traffic:${fw.id}`], avail[`hop_traffic:${fw.id}`])
             const fail = reachFailText(reach)
             const hopsN = (fw.hops || []).length
             const sub = fail || [
@@ -1230,7 +1293,7 @@ function ForwardsPanel() {
               `落地 ${protoShort(fw.landing_profile) || fw.landing_name || '未设置'}`,
             ].filter(Boolean).join(' · ')
             const lat = latCell(reach, null)
-            const probed = reach?.state === 'ok' || reach?.state === 'err'
+            const probed = manualReach?.state === 'ok' || manualReach?.state === 'err'
             const on = fw.enabled !== false
             const pill = reachPill(on, reach, fail, '')
             return (
@@ -1254,6 +1317,7 @@ function ForwardsPanel() {
                   </span>
                 </div>
                 <div style={{ fontSize: 'var(--fs-label)', marginTop: 4, color: fail ? 'var(--color-danger)' : 'var(--color-ink-mut)' }} title={fail || (stale ? '入口或中间机器的 Agent 还不能转发' : sub)}>{stale && !fail ? `${sub} · 入口或中间机器的 Agent 还不能转发` : sub}</div>
+                {on && reach?.auto ? <div style={{ fontSize: 'var(--fs-micro)', color: 'var(--color-ink-mut)', marginTop: 2 }}>{autoAgeText(reach.ts)}</div> : null}
                 <div style={on ? undefined : { opacity: 0.55 }}>
                   <RelayTrack parts={trafficParts(fw)} marks={on ? reach?.hops : null} label={`${title} 链路`} off={!on} meta={{ text: on ? lat.text : '—', tone: lat.tone, caption: on ? reachCaption(reach, fail) : '停用中' }} />
                 </div>
@@ -1266,7 +1330,9 @@ function ForwardsPanel() {
             const st = forwardStatus(inb, byID, serversByID)
             const title = inb.name || (k === 'port' ? '端口中转' : '链式中转')
             const row = probes[inb.id]
-            const reach = reaches[`in-${inb.id}`]
+            const manualReach = reaches[`in-${inb.id}`]
+            // 手动测通断优先；没有手动结果时用自动探测合成（target: hop_inbound + inbound id）
+            const reach = manualReach || synthAutoReach(autoStatus[`hop_inbound:${inb.id}`], avail[`hop_inbound:${inb.id}`])
             const fail = reachFailText(reach)
             const lastHop = pathHops(inb).slice(-1)[0]
             const landProto = lastHop ? hopProto(lastHop, byID) : ''
@@ -1275,7 +1341,7 @@ function ForwardsPanel() {
               : [protoShort(inb.profile), `${n || 1} 跳`, landProto && landProto !== '未设置' && landProto !== '落地已删除' ? `落地 ${landProto}` : ''].filter(Boolean).join(' · ')
             const sub = fail || [inb.enabled === false ? '已停用' : '', st !== '正常' && st !== '停用' ? st : '', normal].filter(Boolean).join(' · ')
             const lat = latCell(reach, row)
-            const probed = reach?.state === 'ok' || reach?.state === 'err'
+            const probed = manualReach?.state === 'ok' || manualReach?.state === 'err'
             const on = inb.enabled !== false
             const reachDetail = asArray(reach?.hops).map(h => h.error || h.note).filter(Boolean).join(' · ')
             const pill = reachPill(on, reach, fail, st)
@@ -1301,6 +1367,7 @@ function ForwardsPanel() {
                   </span>
                 </div>
                 <div style={{ fontSize: 'var(--fs-label)', marginTop: 4, color: fail ? 'var(--color-danger)' : 'var(--color-ink-mut)' }} title={reachDetail || sub}>{sub}</div>
+                {on && reach?.auto ? <div style={{ fontSize: 'var(--fs-micro)', color: 'var(--color-ink-mut)', marginTop: 2 }}>{autoAgeText(reach.ts)}</div> : null}
                 <div style={on ? undefined : { opacity: 0.55 }} title={row?.state === 'ok' ? `${row.host}:${row.port}` : undefined}>
                   <RelayTrack parts={inboundParts(inb, byID)} marks={on ? reach?.hops : null} label={`${title} 链路`} off={!on} meta={{ text: on ? lat.text : '—', tone: lat.tone, caption: on ? reachCaption(reach, fail) : '停用中' }} />
                 </div>

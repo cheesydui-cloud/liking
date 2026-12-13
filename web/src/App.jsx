@@ -6,7 +6,8 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 // 各页 chunk 在导航时按需加载；加载兜底统一走下方 Loading（配合 ErrorBoundary 不白屏）。
 const Login = lazy(() => import('./pages/Login'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
-const Network = lazy(() => import('./pages/Network'))
+const Servers = lazy(() => import('./pages/Servers'))
+const Nodes = lazy(() => import('./pages/Nodes'))
 const Users = lazy(() => import('./pages/Users'))
 const Packages = lazy(() => import('./pages/Packages'))
 const Forwards = lazy(() => import('./pages/Forwards'))
@@ -53,6 +54,19 @@ function RequireAdmin() {
   return <Outlet />
 }
 
+// 旧「网络」合并页的兜底跳转：section=nodes 或带 focus-node → 节点页，
+// 其余（section=instances / focus-server / 无参）→ 实例页，焦点参数原样带过去。
+function NetworkRedirect() {
+  const loc = useLocation()
+  const params = new URLSearchParams(loc.search)
+  const focusNode = params.get('focus-node')
+  if (params.get('section') === 'nodes' || focusNode) {
+    return <Navigate to={focusNode ? `/nodes?focus-node=${encodeURIComponent(focusNode)}` : '/nodes'} replace />
+  }
+  const focusServer = params.get('focus-server')
+  return <Navigate to={focusServer ? `/servers?focus-server=${encodeURIComponent(focusServer)}` : '/servers'} replace />
+}
+
 function MySettings() {
   const { user } = useUser()
   if (user?.role === 'admin') return <Navigate to="/settings?tab=account" replace />
@@ -79,10 +93,10 @@ export default function App() {
             <Route path="/my/forwards" element={<MyTransit />} />
             <Route element={<RequireAdmin />}>
               <Route path="/" element={<Dashboard />} />
-              <Route path="/network" element={<Network />} />
-              <Route path="/nodes" element={<Navigate to="/network?section=nodes" replace />} />
-              <Route path="/servers" element={<Navigate to="/network?section=instances" replace />} />
-              <Route path="/inbounds" element={<Navigate to="/network?section=nodes" replace />} />
+              <Route path="/network" element={<NetworkRedirect />} />
+              <Route path="/nodes" element={<Nodes />} />
+              <Route path="/servers" element={<Servers />} />
+              <Route path="/inbounds" element={<Navigate to="/nodes" replace />} />
               <Route path="/users" element={<Users />} />
               <Route path="/packages" element={<Packages />} />
               <Route path="/forwards" element={<Forwards />} />

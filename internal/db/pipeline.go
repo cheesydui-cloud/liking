@@ -236,6 +236,46 @@ func LatestHopStates(d *sql.DB) ([]HopState, error) {
 	return out, rows.Err()
 }
 
+// NodeState is the most recent raw probe outcome for one node target
+// (target_type = ProbeTargetNode, hop_index 0) — the "latest latency"
+// signal the node cards render.
+type NodeState struct {
+	TargetID  int64
+	OK        bool
+	TS        int64
+	LatencyMS int64
+	Err       string
+}
+
+// LatestNodeStates returns, per node target, its most recent probe
+// sample. "Most recent" is the last row inserted for the target (ts,
+// then row id): a manual probe and a scheduler round can land in the
+// same second, and the later write is the fresher fact.
+func LatestNodeStates(d *sql.DB) ([]NodeState, error) {
+	rows, err := d.Query(`SELECT p.target_id, p.ok, p.ts, p.latency_ms, p.err
+		FROM probe_results p
+		WHERE p.target_type = ?
+		  AND p.id = (SELECT id FROM probe_results
+		              WHERE target_type = ? AND target_id = p.target_id
+		              ORDER BY ts DESC, id DESC LIMIT 1)`,
+		ProbeTargetNode, ProbeTargetNode)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []NodeState
+	for rows.Next() {
+		var ns NodeState
+		var ok int
+		if err := rows.Scan(&ns.TargetID, &ok, &ns.TS, &ns.LatencyMS, &ns.Err); err != nil {
+			return nil, err
+		}
+		ns.OK = ok == 1
+		out = append(out, ns)
+	}
+	return out, rows.Err()
+}
+
 // ServerMetric is one per-minute agent-metrics row.
 type ServerMetric struct {
 	ServerID int64    `json:"server_id"`

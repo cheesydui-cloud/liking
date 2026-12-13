@@ -40,6 +40,7 @@ func (s *Server) reconcileOnline(list []*db.Server) {
 func (s *Server) decorateServers(list []*db.Server) {
 	s.reconcileOnline(list)
 	totals, _ := db.ServerQuotaTotals(s.DB, list, db.ClockNow(s.DB))
+	userCounts, _ := db.ServerUserCounts(s.DB)
 	from7, to7 := dayRangeDB(s.DB, 7)
 	daily7, _ := db.TrafficDailyByServer(s.DB, from7, to7)
 	for _, x := range list {
@@ -56,7 +57,11 @@ func (s *Server) decorateServers(list []*db.Server) {
 			x.UsedDown = t.Down
 		}
 		x.OverQuota = db.ServerOverQuota(x, x.UsedUp+x.UsedDown)
-		x.NeedsUpgrade = x.Online == 1 && x.AgentVer != "" && x.AgentVer != version.Version
+		x.UserCount = userCounts[x.ID]
+		// Real version comparison, not string inequality: an agent
+		// NEWER than the panel (e.g. "0.10.0" vs panel "0.9.0", or a
+		// future build) must not be flagged as needing an "upgrade".
+		x.NeedsUpgrade = x.Online == 1 && x.AgentVer != "" && version.Compare(x.AgentVer, version.Version) < 0
 		x.NeedsReinstall = x.Online == 1 && !version.CanRemoteUpgrade(x.AgentVer)
 		x.CanPushCores = s.Hub.HasCap(x.ID, wsproto.CapCores)
 		x.CanPushNft = s.Hub.HasCap(x.ID, wsproto.CapNFT)
@@ -77,6 +82,7 @@ func (s *Server) decorateServers(list []*db.Server) {
 			x.NTPSynced = ntp
 		}
 		if up, down, ok := s.Hub.Live(x.ID); ok {
+			x.Live = true
 			x.NetUpBps = up
 			x.NetDownBps = down
 		}

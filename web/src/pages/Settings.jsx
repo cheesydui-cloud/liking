@@ -996,6 +996,7 @@ export default function Settings({ accountOnly = false }) {
   const [f, setF] = useState({
     panel_name: '', panel_url: '', acme_email: '', cf_api_token: '',
     announce: '', admin_cidrs: '', timezone: 'Asia/Shanghai', panel_tls_cert_id: '',
+    probe_auto_enabled: false, probe_interval_min: '5',
   })
   const [tokenSet, setTokenSet] = useState(false)
   const [tlsActive, setTlsActive] = useState(false)
@@ -1016,11 +1017,13 @@ export default function Settings({ accountOnly = false }) {
       admin_cidrs: d.admin_cidrs || '',
       timezone: d.timezone || 'Asia/Shanghai',
       panel_tls_cert_id: d.panel_tls_cert_id || '',
+      probe_auto_enabled: !!d.probe_auto_enabled,
+      probe_interval_min: String(Math.min(60, Math.max(1, Math.round(Number(d.probe_interval_min) || 5)))),
     })
     setTokenSet(!!d.cf_api_token_set)
     setTlsActive(!!d.tls_active)
     setStatusInfo(prev => ({ ...prev, telegram: !!d.tg_enabled, backupHour: d.backup_hour, backupKeep: d.backup_keep }))
-    setPanelSaved({ panel_name: d.panel_name || '', panel_url: d.panel_url || '', announce: d.announce || '', timezone: d.timezone || 'Asia/Shanghai', panel_tls_cert_id: d.panel_tls_cert_id || '' })
+    setPanelSaved({ panel_name: d.panel_name || '', panel_url: d.panel_url || '', announce: d.announce || '', timezone: d.timezone || 'Asia/Shanghai', panel_tls_cert_id: d.panel_tls_cert_id || '', probe_auto_enabled: !!d.probe_auto_enabled, probe_interval_min: String(Math.min(60, Math.max(1, Math.round(Number(d.probe_interval_min) || 5)))) })
   }).catch(e => toast(e.message, 'error'))
 
   const loadCerts = () => api.get('/certs').then(d => setCerts(d.certs || [])).catch(e => toast(e.message, 'error'))
@@ -1031,7 +1034,7 @@ export default function Settings({ accountOnly = false }) {
     loadCerts()
   }, [accountOnly])
 
-  const panelDirty = panelSaved ? ['panel_name','panel_url','announce','timezone','panel_tls_cert_id'].some(k => String(f[k] || '') !== String(panelSaved[k] || '')) : false
+  const panelDirty = panelSaved ? ['panel_name','panel_url','announce','timezone','panel_tls_cert_id','probe_auto_enabled','probe_interval_min'].some(k => String(f[k] ?? '') !== String(panelSaved[k] ?? '')) : false
   const goTab = async (id) => {
     if (tab === 'panel' && panelDirty && id !== 'panel') {
       if (!(await dialog.confirm({ title: '未保存的修改', message: '面板设置有未保存的修改，离开将丢失。确定离开？', okText: '离开' }))) return
@@ -1054,6 +1057,8 @@ export default function Settings({ accountOnly = false }) {
         announce: f.announce,
         timezone: f.timezone,
         panel_tls_cert_id: f.panel_tls_cert_id,
+        probe_auto_enabled: !!f.probe_auto_enabled,
+        probe_interval_min: Math.min(60, Math.max(1, Math.round(Number(f.probe_interval_min) || 5))),
       })
       const needTLS = !!f.panel_tls_cert_id && !data?.tls_active
       toast(needTLS ? '已保存。选择证书后请重启 liking-server 才会启用 HTTPS' : '已保存')
@@ -1188,6 +1193,25 @@ export default function Settings({ accountOnly = false }) {
         <Field label="公告" hint="登录后所有账号可见。手机在内容区显示。留空则不显示。">
           <textarea className="input-field min-h-[88px]" value={f.announce} onChange={e => setF({ ...f, announce: e.target.value })} placeholder="维护通知、套餐说明…" />
         </Field>
+        <div className="space-y-3">
+          <label className="flex items-start gap-2.5 text-[13px] leading-relaxed cursor-pointer">
+            <input type="checkbox" className="mt-1" checked={!!f.probe_auto_enabled} onChange={e => setF({ ...f, probe_auto_enabled: e.target.checked })} />
+            <span>
+              自动探测
+              <span className="block text-[12px] text-ink-mut mt-0.5">开启后每 {Math.min(60, Math.max(1, Math.round(Number(f.probe_interval_min) || 5)))} 分钟自动检测中转链与节点，状态自动更新。</span>
+              <span className="block text-[12px] text-ink-mut mt-0.5">WireGuard 节点仍为手动检测，不在自动探测范围内；纯 UDP 节点（如 Hysteria2）无法用 TCP 测活，自动探测会跳过、不记失败。</span>
+            </span>
+          </label>
+          {f.probe_auto_enabled ? (
+            <Field label="探测间隔（分钟）" hint="1–60 分钟，保存后生效。">
+              <input className="input-field" type="number" min={1} max={60} step={1} value={f.probe_interval_min}
+                onChange={e => setF({ ...f, probe_interval_min: e.target.value })}
+                onBlur={e => setF({ ...f, probe_interval_min: String(Math.min(60, Math.max(1, Math.round(Number(e.target.value) || 5)))) })} />
+            </Field>
+          ) : (
+            <p className="text-[12px] text-ink-mut leading-relaxed">关闭后中转与节点状态只靠手动检测更新。</p>
+          )}
+        </div>
         <div className="flex items-center gap-3">
           <button className="btn-primary" disabled={busy || !panelDirty}>{busy ? '保存中…' : '保存'}</button>
           {panelDirty ? <span className="text-[12px] text-ink-mut">有未保存的修改</span> : null}

@@ -326,6 +326,14 @@ function protoTone(profile) {
   const hit = PROTO_TONES.find(([re]) => re.test(String(profile || '')))
   return hit ? hit[1] : 'proto-socks'
 }
+// 自动样本年龄文案（ts 为 unix 秒，同中转页 autoAgeText 口径）：「自动 · N 分钟前」。
+function autoAgeText(ts) {
+  const t = Number(ts)
+  if (!t || !Number.isFinite(t)) return '自动'
+  const mins = Math.max(0, Math.floor((Date.now() / 1000 - t) / 60))
+  return `自动 · ${mins} 分钟前`
+}
+
 function splitBps(v) {
   const parts = String(fmtBps(v)).split(' ')
   return { num: parts[0], unit: parts.slice(1).join(' ') }
@@ -391,12 +399,19 @@ function formFromInbound(inb) {
   }
 }
 
-export default function Nodes({ embedded = false } = {}) {
+export default function Nodes() {
   const toast = useToast()
   const dialog = useDialog()
   const [params, setParams] = useSearchParams()
   const serverQ = params.get('server') || ''
   const focusNodeId = params.get('focus-node') || ''
+  // 值班台「节点延迟劣化」落点：?degraded=<id1,id2,...>，命中的入站 id 集合。
+  const degradedParam = params.get('degraded') || ''
+  const degradedIds = useMemo(() => new Set(
+    degradedParam.split(',').map(x => Number(x.trim())).filter(n => Number.isFinite(n) && n > 0),
+  ), [degradedParam])
+  const [degradedOnly, setDegradedOnly] = useState(false)
+  const [degradedDismissed, setDegradedDismissed] = useState(false)
   const [flashNodeId, setFlashNodeId] = useState('')
   const focusDoneRef = useRef('')
   const flashTimerRef = useRef(0)
@@ -416,14 +431,34 @@ export default function Nodes({ embedded = false } = {}) {
   const [statusFilter, setStatusFilter] = useState('')
   const [pollErr, setPollErr] = useState('')
   const [latency, setLatency] = useState({})
+  // 自动探测最新样本（GET /api/node-status）：入站 id → {ok, latency_ms, ts}。
+  // 只有被自动测过的节点才有条目（WG / 纯 UDP / 停用节点不会出现）；失败时静默保留上次数据。
+  const [autoLat, setAutoLat] = useState({})
   const [closedGroups, setClosedGroups] = useState({})
   const ops = useRef(createOpLock())
   const listSeq = useRef(0)
   const loadRef = useRef(() => {})
   const order = useCardOrder('inbounds', () => loadRef.current())
 
+  const loadNodeStatus = async (signal) => {
+    try {
+      const d = await api.get('/node-status', signal)
+      const m = {}
+      for (const it of asArray(d?.items)) {
+        if (!it || it.target_id == null) continue
+        const ms = Number(it.latency_ms)
+        m[Number(it.target_id)] = { ok: !!it.ok, latency_ms: Number.isFinite(ms) ? ms : 0, ts: Number(it.ts) || 0 }
+      }
+      setAutoLat(m)
+    } catch (e) {
+      // 自动样本是附加信息：接口失败时静默，保留上次数据，卡片维持「未测」，不弹窗
+      if (isAbort(e)) return
+    }
+  }
+
   // FE-01：load/轮询带 listSeq 序号守卫（同 Users/Servers），旧响应不得覆盖新数据。
   const load = async () => {
+    loadNodeStatus()
     const seq = ++listSeq.current
     const started = order.generation()
     try {
@@ -456,6 +491,7 @@ export default function Nodes({ embedded = false } = {}) {
         if (seq !== listSeq.current) return
         setServers(putList('servers', asArray(a.servers), g))
         setList(prev => putList('inbounds', order.applyIncoming(prev, asArray(b.inbounds), started), g))
+        await loadNodeStatus(signal)
         setPollErr('')
       } catch (e) {
         if (isAbort(e)) return
@@ -486,14 +522,6 @@ export default function Nodes({ embedded = false } = {}) {
     setLineOpen(true)
   }
 
-  // Network 页（embedded）顶部按钮通过事件打开新建节点弹窗
-  useEffect(() => {
-    if (!embedded) return undefined
-    const handler = () => openCreateLine()
-    window.addEventListener('lk-add-node', handler)
-    return () => window.removeEventListener('lk-add-node', handler)
-  }, [embedded])
-
   // FE-03：已停留在本页时再跳 ?q= 链接要同步搜索词（参数缺席时不覆盖手动输入）；
   // focus-node 在每次新导航（location.key 变化）时重置已定位标记，使同 id 直达可再次定位。
   const location = useLocation()
@@ -505,6 +533,16 @@ export default function Nodes({ embedded = false } = {}) {
       if (qv != null) setQ(qv)
     }
   }, [params])
+  // degraded 参数变化（新一次值班台跳转）时重置提示条的关闭/只看状态。
+  const degradedParamSeen = useRef(degradedParam)
+  useEffect(() => {
+    if (degradedParamSeen.current !== degradedParam) {
+      degradedParamSeen.current = degradedParam
+      setDegradedDismissed(false)
+      setDegradedOnly(false)
+    }
+  }, [degradedParam])
+  const showDegradedBanner = degradedIds.size > 0 && !degradedDismissed
   const focusKeySeen = useRef(location.key)
   useEffect(() => {
     if (focusKeySeen.current !== location.key) {
@@ -811,6 +849,7 @@ export default function Nodes({ embedded = false } = {}) {
       let nodes = panel.filter(x => Number(x.server_id) === Number(s.id))
       if (statusFilter === '故障') nodes = nodes.filter(x => { const st = nodeStatus(x, s, { byID }); return st === '故障' || st === '流量已满' })
       else if (statusFilter) nodes = nodes.filter(x => nodeStatus(x, s, { byID }) === statusFilter)
+      if (degradedOnly && degradedIds.size) nodes = nodes.filter(x => degradedIds.has(Number(x.id)))
       if (needle) {
         nodes = nodes.filter(x => [x.name, x.profile, protoShort(x.profile), x.port, s.name, s.public_host]
           .some(v => String(v || '').toLowerCase().includes(needle)))
@@ -819,13 +858,12 @@ export default function Nodes({ embedded = false } = {}) {
       out.push({ server: s, nodes })
     }
     return out
-  }, [servers, panel, byID, q, statusFilter, serverQ])
+  }, [servers, panel, byID, q, statusFilter, serverQ, degradedOnly, degradedIds])
 
   const filteredServer = serverQ ? servers.find(s => String(s.id) === String(serverQ)) : null
 
   return (
     <div>
-      {!embedded && (
       <PageHead
         title="节点"
         desc="按实例分组，可拖拽排序。链式入口显示在入口那台实例下，端口中转在中转页。"
@@ -837,8 +875,14 @@ export default function Nodes({ embedded = false } = {}) {
           ) : null
         }
       />
-      )}
       {pollErr ? <div className="alert-row is-warn mb-4">{pollErr}</div> : null}
+      {showDegradedBanner ? (
+        <div className="alert-row is-warn mb-4" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <span>值班台标记：{degradedIds.size} 个节点近 24h 延迟劣化</span>
+          <button type="button" className="row-act" onClick={() => setDegradedOnly(v => !v)}>{degradedOnly ? '显示全部' : '只看这些'}</button>
+          <button type="button" className="row-act" onClick={() => { setDegradedOnly(false); setDegradedDismissed(true) }}>关闭</button>
+        </div>
+      ) : null}
       {servers.length > 0 && (() => {
         const srvById = new Map(servers.map(x => [Number(x.id), x]))
         let online = 0, offline = 0, disabled = 0
@@ -955,7 +999,13 @@ export default function Nodes({ embedded = false } = {}) {
                     if (inb.reject_cn) extras.push('拒绝中国 IP')
                     if (inb.profile === 'wireguard') extras.push(exitSrv ? `家宽 ${exitSrv.name}` : '还没选家宽')
                     if (chain) extras.push(`转到 ${landingText(inb, byID)}`)
-                    const lat = latency[inb.id]
+                    // 延迟优先级：本地手动 probeListen 结果 > 自动样本 > 未测。
+                    // 自动样本 ok=false 等同手动 -1（超时）；无条目（WG/纯 UDP/停用/未测过）保持未测，不造兜底。
+                    const manualLat = latency[inb.id]
+                    const autoSample = autoLat[Number(inb.id)]
+                    const autoLatVal = autoSample ? (autoSample.ok ? autoSample.latency_ms : -1) : undefined
+                    const lat = manualLat !== undefined ? manualLat : autoLatVal
+                    const latIsAuto = manualLat === undefined && autoLatVal !== undefined
                     const daily = daily7Of(inb)
                     const showRates = !!s.online && st !== '停用'
                     const up = splitBps(inb.net_up_bps)
@@ -974,7 +1024,7 @@ export default function Nodes({ embedded = false } = {}) {
                             { label: '删除', danger: true, onSelect: () => delLine(inb.id) },
                           ]
                     return (
-                      <div key={inb.id} id={`node-card-${inb.id}`} className={`lk-ecard${st === '正常' ? '' : ' is-off'}${drag.dragging ? ' is-sorting' : ''}${String(inb.id) === flashNodeId ? ' lk-focus-flash' : ''}`} {...drag.itemProps}>
+                      <div key={inb.id} id={`node-card-${inb.id}`} className={`lk-ecard${st === '正常' ? '' : ' is-off'}${drag.dragging ? ' is-sorting' : ''}${String(inb.id) === flashNodeId ? ' lk-focus-flash' : ''}${degradedIds.has(Number(inb.id)) ? ' lk-focus-flash' : ''}`} {...drag.itemProps}>
                         <div className="lk-c-head">
                           <DragHandle drag={drag} />
                           <div style={{ minWidth: 0, flex: 1 }}>
@@ -1013,6 +1063,7 @@ export default function Nodes({ embedded = false } = {}) {
                                 : lat < 0 ? <div className="lk-ms-v is-bad">超时</div>
                                 : <div className={`lk-ms-v ${latTone}`}>{lat} <small>ms</small></div>}
                               <div className="lk-gauge"><b className={latTone} style={{ left: `${latPos}%` }} /></div>
+                              {latIsAuto ? <div style={{ fontSize: 'var(--fs-micro)', color: 'var(--color-ink-mut)', marginTop: 4 }}>{autoAgeText(autoSample.ts)}</div> : null}
                             </div>
                           </div>
                           {/* 今日行固定渲染：daily 为 null 表示没有逐日流量记录（字段缺失或近 7 日全为 0），

@@ -7,11 +7,12 @@ import { Icon } from '../ui'
 
 // Cmd+K 命令面板（阶段二 v0.6.0）：页面 / 用户 / 节点 / 实例 / 套餐，分组、键盘选择、最近 5 条。
 // 由 Layout 的 GlobalSearch 整体迁入，行为不回退；落点升级：
-// 用户 → /users?open=<id>，实例 → /network?focus-server=<id>，节点 → /network?focus-node=<id>，
+// 用户 → /users?open=<id>，实例 → /servers?focus-server=<id>，节点 → /nodes?focus-node=<id>，
 // 套餐 → /packages?q=<name>（不变），另加「页面」分组直达各管理页。
 const PAGES = [
   { name: '总览', to: '/' },
-  { name: '网络', to: '/network' },
+  { name: '实例', to: '/servers' },
+  { name: '节点', to: '/nodes' },
   { name: '用户', to: '/users' },
   { name: '套餐', to: '/packages' },
   { name: '中转', to: '/forwards' },
@@ -65,9 +66,9 @@ export function CommandPalette({ open, onClose }) {
     { label: '用户', items: data.users.filter(u => u.role !== 'admin' && hit(u.username, u.remark, u.package_name)).slice(0, 8)
       .map(u => ({ key: `u${u.id}`, name: u.username, hint: u.package_name || '未绑定套餐', to: `/users?open=${u.id}` })) },
     { label: '节点', items: data.nodes.filter(n => hit(n.name, n.server_name, n.host)).slice(0, 8)
-      .map(n => ({ key: `n${n.id}`, name: n.name || `节点 ${n.id}`, hint: n.server_name || '', to: `/network?focus-node=${n.id}` })) },
+      .map(n => ({ key: `n${n.id}`, name: n.name || `节点 ${n.id}`, hint: n.server_name || '', to: `/nodes?focus-node=${n.id}` })) },
     { label: '实例', items: data.servers.filter(sv => hit(sv.name, sv.public_host)).slice(0, 8)
-      .map(sv => ({ key: `s${sv.id}`, name: sv.name, hint: sv.public_host || '', to: `/network?focus-server=${sv.id}` })) },
+      .map(sv => ({ key: `s${sv.id}`, name: sv.name, hint: sv.public_host || '', to: `/servers?focus-server=${sv.id}` })) },
     { label: '套餐', items: data.packages.filter(pk => hit(pk.name)).slice(0, 8)
       .map(pk => ({ key: `p${pk.id}`, name: pk.name, hint: '', to: `/packages?q=${encodeURIComponent(pk.name || '')}` })) },
   ].filter(g => g.items.length)

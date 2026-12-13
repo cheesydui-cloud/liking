@@ -15,6 +15,7 @@ export function ServerDataPanel({ s, used, quotaPct }) {
     <div className="svp">
       <div className="svp-use">
         <span className="svp-use-lab">用量</span>
+        <span className="svp-use-cap">原始流量</span>
         <b className="svp-use-v">{fmtBytes(used)}</b>
         {lim > 0 ? <span className="svp-use-cap">/ {fmtBytes(lim)}</span> : null}
         <b className="svp-pct">{lim > 0 ? `${quotaPct}%` : '不限'}</b>
@@ -24,7 +25,7 @@ export function ServerDataPanel({ s, used, quotaPct }) {
         <div className="svp-daily">
           <Bars7 values={daily.values} />
           {daily.trendPct != null ? (
-            <span className={`lk-trend ${daily.trendPct >= 0 ? 'is-up' : 'is-dn'}`}>{daily.trendPct >= 0 ? '↑' : '↓'} {Math.abs(daily.trendPct)}% 环比</span>
+            <span className={`lk-trend ${daily.trendPct >= 0 ? 'is-up' : 'is-dn'}`}>{daily.trendPct >= 0 ? '↑' : '↓'} {Math.abs(daily.trendPct)}% 较昨日</span>
           ) : null}
           <span className="svp-today">今日 <b>{fmtBytes(daily.today)}</b></span>
         </div>

@@ -44,26 +44,34 @@ type User struct {
 }
 
 type Server struct {
-	ID              int64  `json:"id"`
-	Name            string `json:"name"`
-	PublicHost      string `json:"public_host"`
-	Token           string `json:"token,omitempty"`
-	Online          int    `json:"online"`
-	LastSeen        int64  `json:"last_seen"`
-	AgentVer        string `json:"agent_ver"`
-	OS              string `json:"os"`
-	Arch            string `json:"arch"`
-	ConnectIP       string `json:"connect_ip"`
-	ConfigRev       string `json:"config_rev"`
-	LastError       string `json:"last_error"`
-	LastErrorAt     int64  `json:"last_error_at"`
-	Cores           string `json:"cores"`
-	CreatedAt       int64  `json:"created_at"`
-	TrafficLimit    int64  `json:"traffic_limit"`
-	UsedUp          int64  `json:"used_up"`
-	UsedDown        int64  `json:"used_down"`
-	NetUpBps        int64  `json:"net_up_bps"`
-	NetDownBps      int64  `json:"net_down_bps"`
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	PublicHost   string `json:"public_host"`
+	Token        string `json:"token,omitempty"`
+	Online       int    `json:"online"`
+	LastSeen     int64  `json:"last_seen"`
+	AgentVer     string `json:"agent_ver"`
+	OS           string `json:"os"`
+	Arch         string `json:"arch"`
+	ConnectIP    string `json:"connect_ip"`
+	ConfigRev    string `json:"config_rev"`
+	LastError    string `json:"last_error"`
+	LastErrorAt  int64  `json:"last_error_at"`
+	Cores        string `json:"cores"`
+	CreatedAt    int64  `json:"created_at"`
+	TrafficLimit int64  `json:"traffic_limit"`
+	UsedUp       int64  `json:"used_up"`
+	UsedDown     int64  `json:"used_down"`
+	NetUpBps     int64  `json:"net_up_bps"`
+	NetDownBps   int64  `json:"net_down_bps"`
+	// Live is true when the hub holds a live-rate sample for this
+	// server right now (filled by decorateServers). Without it the UI
+	// must show "—" for the rate instead of a fake 0 B/s.
+	Live bool `json:"live,omitempty"`
+	// UserCount is the number of distinct non-admin users bound to a
+	// package that includes this server (filled by decorateServers
+	// from one aggregate query; see ServerUserCounts).
+	UserCount       int64  `json:"user_count"`
 	DiskFree        int64  `json:"disk_free,omitempty"`
 	DiskTotal       int64  `json:"disk_total,omitempty"`
 	MemAvail        int64  `json:"mem_avail,omitempty"`

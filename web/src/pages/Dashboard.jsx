@@ -95,10 +95,10 @@ export default function Dashboard() {
     .sort((x, y) => Number(y.fault) - Number(x.fault))
     .map(x => x.a)
   const steps = [
-    { n: 1, t: '添加实例', to: '/network?section=instances', done: (d.servers || 0) > 0 },
+    { n: 1, t: '添加实例', to: '/servers', done: (d.servers || 0) > 0 },
     { n: 2, t: '安装 Agent', hint: '复制命令，在机器上以 root 执行', done: (d.online || 0) > 0 },
     { n: 3, t: '等 Agent 在线', done: (d.online || 0) > 0 },
-    { n: 4, t: '增加节点', to: '/network?section=nodes', done: (d.inbounds || 0) > 0 },
+    { n: 4, t: '增加节点', to: '/nodes', done: (d.inbounds || 0) > 0 },
     { n: 5, t: '建套餐并勾节点', to: '/packages', done: (d.packages || 0) > 0 },
     { n: 6, t: '开用户，复制订阅', to: '/users', done: (d.members || 0) > 0 },
   ]
@@ -124,6 +124,9 @@ export default function Dashboard() {
   const now = new Date()
   const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
   const instPct = (d.servers || 0) > 0 ? Math.round(((d.online || 0) / d.servers) * 100) : null
+  // 节点数与节点页同口径（后端 panel_inbounds 已按 isPanelNode 计数）；
+  // 老后端没有该字段时回退全部入站数。
+  const panelInbounds = d.panel_inbounds ?? d.inbounds ?? 0
   const todoGroups = (() => {
     const m = new Map()
     for (const a of alerts) { const c = alertCardParts(a); const k = c.reason || c.tone; if (!m.has(k)) m.set(k, { label: k, count: 0, fault: c.fault, to: c.to }); m.get(k).count++ }
@@ -167,7 +170,7 @@ export default function Dashboard() {
   return (
     <div className="dash-v2">
       <PageHead title="总览 · 值班台" desc={`数据概览 · 更新于 ${hhmm}`}
-        actions={<Link to="/network?section=instances" className="btn-primary"><Icon name="plus" size={17} /> 新建实例</Link>} />
+        actions={<Link to="/servers" className="btn-primary"><Icon name="plus" size={17} /> 新建实例</Link>} />
       {err ? <div className="alert-row is-fault mb-4">{err}</div> : null}
       <div className="card dash-panel" style={{ marginBottom: 22 }}>
         <div className="dash-panel-head">
@@ -239,7 +242,7 @@ export default function Dashboard() {
         <Link to="/users" className="kpi-card">
           <div className="kpi-k"><Icon name="users" size={17} /> 用户</div>
           <div className="kpi-v">{d.members ?? d.users ?? 0}</div>
-          <div className="kpi-sub is-warn">不含管理员 · 节点 {d.inbounds ?? 0} 个</div>
+          <div className="kpi-sub is-warn">不含管理员 · 节点 {panelInbounds} 个</div>
           <Spark values={sparkVals} tone="warn" />
         </Link>
       </div>
@@ -258,8 +261,8 @@ export default function Dashboard() {
         <div className="card dash-panel">
           <div className="dash-panel-head"><div className="dash-panel-title">系统健康</div><Icon name="refresh" size={18} className="text-ink-mut" /></div>
           <div className="health-rows">
-            <Link to="/network?section=nodes" className="health-row"><span className="health-dot is-ok" /><span className="health-name">节点总数</span><span className="health-num">{d.inbounds ?? 0}</span><span className="pill pill-ok">{d.inbounds ?? 0} 个</span></Link>
-            <Link to="/network?section=instances" className="health-row"><span className={`health-dot ${instPct === 100 ? 'is-ok' : instPct ? 'is-warn' : 'is-fault'}`} /><span className="health-name">实例在线</span><span className="health-num">{d.online ?? 0}/{d.servers ?? 0}</span><span className={`pill ${instPct === 100 ? 'pill-ok' : 'pill-warn'}`}>{instPct == null ? '暂无' : `${instPct}%`}</span></Link>
+            <Link to="/nodes" className="health-row"><span className="health-dot is-ok" /><span className="health-name">节点总数</span><span className="health-num">{panelInbounds}</span><span className="pill pill-ok">{panelInbounds} 个</span></Link>
+            <Link to="/servers" className="health-row"><span className={`health-dot ${instPct === 100 ? 'is-ok' : instPct ? 'is-warn' : 'is-fault'}`} /><span className="health-name">实例在线</span><span className="health-num">{d.online ?? 0}/{d.servers ?? 0}</span><span className={`pill ${instPct === 100 ? 'pill-ok' : 'pill-warn'}`}>{instPct == null ? '暂无' : `${instPct}%`}</span></Link>
             <Link to="/settings?tab=certs" className="health-row"><span className={`health-dot ${certDays == null ? 'is-mute' : certDays <= 30 ? 'is-warn' : 'is-ok'}`} /><span className="health-name">{certDays == null ? '证书' : `证书 ${certDays} 天后到期`}</span><span className="health-num" /><span className={`pill ${certDays == null ? 'pill-mute' : certDays <= 30 ? 'pill-warn' : 'pill-ok'}`}>{health === null ? '加载中' : certDays == null ? '暂无证书' : certDays <= 30 ? '即将到期' : '正常'}</span></Link>
             <Link to="/settings?tab=backup" className="health-row"><span className={`health-dot ${health?.backup ? 'is-ok' : 'is-mute'}`} /><span className="health-name">最近备份</span><span className="health-num">{health?.backup ? `${health.backup.servers ?? 0} 台` : ''}</span><span className={`pill ${health?.backup ? 'pill-ok' : 'pill-mute'}`}>{health === null ? '加载中' : health.backup ? '成功' : '未检测'}</span></Link>
             <Link to="/settings?tab=telegram" className="health-row"><span className={`health-dot ${health?.telegram ? 'is-ok' : 'is-mute'}`} /><span className="health-name">Telegram 通知</span><span className="health-num" /><span className={`pill ${health?.telegram ? 'pill-ok' : 'pill-mute'}`}>{health === null ? '加载中' : health.telegram ? '已启用' : '未启用'}</span></Link>

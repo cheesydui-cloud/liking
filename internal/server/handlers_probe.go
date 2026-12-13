@@ -69,6 +69,70 @@ var listenDialTimeout = func(network, address string, timeout time.Duration) (ne
 	return net.DialTimeout(network, address, timeout)
 }
 
+var (
+	errListenNoHost  = simpleError("没有公开地址")
+	errListenBadPort = simpleError("端口无效")
+)
+
+// listenProbeResult is the outcome of one panel-side listen dial.
+type listenProbeResult struct {
+	OK        bool
+	Host      string
+	Port      int
+	LatencyMS int64
+	Error     string
+}
+
+// probeInboundListen dials the inbound's public listen address from
+// the panel side (4s timeout, as the manual probe always did) and
+// records the outcome as a node probe sample. Shared by the manual
+// HTTP handler and the automatic probe scheduler.
+//
+// WireGuard inbounds are NOT handled here: probeWireGuardListen
+// answers over HTTP directly and — by design (NEW-07) — records no
+// probe sample, so there is nothing for a caller to reuse.
+func (s *Server) probeInboundListen(in *db.Inbound) (listenProbeResult, error) {
+	host := corecfg.ShareHost(in)
+	port := in.Port
+	res := listenProbeResult{Host: host, Port: port}
+	if host == "" {
+		return res, errListenNoHost
+	}
+	if port < 1 || port > 65535 {
+		return res, errListenBadPort
+	}
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
+	start := time.Now()
+	conn, err := listenDialTimeout("tcp", addr, 4*time.Second)
+	if err != nil {
+		msg := "不通"
+		if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			msg = "超时"
+		} else if strings.TrimSpace(err.Error()) != "" {
+			msg = err.Error()
+		}
+		res.Error = msg
+		// Pure-UDP inbounds (Hysteria2, Mieru-UDP) have no TCP
+		// listener, so a failed TCP dial proves nothing: the
+		// automatic scheduler skips them entirely, and the manual
+		// path must not record a fake down sample either. The
+		// caller still gets res.Error for its HTTP response.
+		if inboundReachProto(in) != "udp" {
+			s.recordProbe(db.ProbeTargetNode, in.ID, 0, false, 0, msg)
+		}
+		return res, nil
+	}
+	_ = conn.Close()
+	ms := time.Since(start).Milliseconds()
+	if ms < 1 {
+		ms = 1
+	}
+	res.OK = true
+	res.LatencyMS = ms
+	s.recordProbe(db.ProbeTargetNode, in.ID, 0, true, ms, "")
+	return res, nil
+}
+
 func (s *Server) handleListenProbe(w http.ResponseWriter, r *http.Request) {
 	id, err := chiID(r, "id")
 	if err != nil {
@@ -94,34 +158,21 @@ func (s *Server) handleListenProbe(w http.ResponseWriter, r *http.Request) {
 		s.probeWireGuardListen(w, in, host, port)
 		return
 	}
-	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	start := time.Now()
-	conn, err := listenDialTimeout("tcp", addr, 4*time.Second)
-	out := map[string]any{
-		"ok":   false,
-		"host": host,
-		"port": port,
-	}
+	res, err := s.probeInboundListen(in)
 	if err != nil {
-		msg := "不通"
-		if ne, ok := err.(net.Error); ok && ne.Timeout() {
-			msg = "超时"
-		} else if strings.TrimSpace(err.Error()) != "" {
-			msg = err.Error()
-		}
-		out["error"] = msg
-		s.recordProbe(db.ProbeTargetNode, in.ID, 0, false, 0, msg)
-		jsonOK(w, out)
+		jsonErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	_ = conn.Close()
-	ms := time.Since(start).Milliseconds()
-	if ms < 1 {
-		ms = 1
+	out := map[string]any{
+		"ok":   res.OK,
+		"host": res.Host,
+		"port": res.Port,
 	}
-	out["ok"] = true
-	out["latency_ms"] = ms
-	s.recordProbe(db.ProbeTargetNode, in.ID, 0, true, ms, "")
+	if res.OK {
+		out["latency_ms"] = res.LatencyMS
+	} else {
+		out["error"] = res.Error
+	}
 	jsonOK(w, out)
 }
 

@@ -764,6 +764,31 @@ func queryServerTraffic(d *sql.DB, q string, args ...any) (map[int64]TrafficSum,
 
 // ServerQuotaTotals is lifetime traffic, except servers with traffic_reset_day
 // only count from the current monthly cycle.
+// ServerUserCounts returns, per server id, the number of distinct
+// non-admin users bound (via user_packages) to at least one package
+// that includes the server (package_servers). One aggregate query for
+// all servers — callers must not loop per server.
+func ServerUserCounts(d *sql.DB) (map[int64]int64, error) {
+	rows, err := d.Query(`SELECT ps.server_id, COUNT(DISTINCT u.id)
+		FROM package_servers ps
+		JOIN user_packages up ON up.package_id = ps.package_id
+		JOIN users u ON u.id = up.user_id AND u.role != 'admin'
+		GROUP BY ps.server_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int64{}
+	for rows.Next() {
+		var sid, n int64
+		if err := rows.Scan(&sid, &n); err != nil {
+			return nil, err
+		}
+		out[sid] = n
+	}
+	return out, rows.Err()
+}
+
 func ServerQuotaTotals(d *sql.DB, servers []*Server, now time.Time) (map[int64]TrafficSum, error) {
 	lifetime, err := ServerTrafficTotals(d)
 	if err != nil {

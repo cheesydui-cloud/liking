@@ -378,6 +378,8 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"backup_keep":         db.SettingInt(s.DB, "backup_keep", 7),
 		"backup_password_set": strings.TrimSpace(backupPass) != "",
 		"tls_active":          s.TLSActive,
+		"probe_auto_enabled":  probeAutoEnabledSetting(s.DB),
+		"probe_interval_min":  probeIntervalMinutesSetting(s.DB),
 		"sub_rule_preset":     preset,
 		"sub_rule_categories": cats,
 		"sub_rule_catalog":    corecfg.SubRuleCatalogPublic(),
@@ -405,6 +407,8 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		CurrentPassword   *string           `json:"current_password"`
 		SubRulePreset     *string           `json:"sub_rule_preset"`
 		SubRuleCategories *[]string         `json:"sub_rule_categories"`
+		ProbeAutoEnabled  *bool             `json:"probe_auto_enabled"`
+		ProbeIntervalMin  *int              `json:"probe_interval_min"`
 		TGEnabled         *bool             `json:"tg_enabled"`
 		TGToken           *string           `json:"tg_bot_token"`
 		TGChat            *string           `json:"tg_admin_chat"`
@@ -520,6 +524,12 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		names := corecfg.NormalizeCategoryNames(*req.SubRuleCategories)
 		raw, _ := json.Marshal(names)
 		writes = append(writes, settingWrite{"sub_rule_categories", string(raw)})
+	}
+	if req.ProbeAutoEnabled != nil {
+		writes = append(writes, settingWrite{settingProbeAutoEnabled, strconv.FormatBool(*req.ProbeAutoEnabled)})
+	}
+	if req.ProbeIntervalMin != nil {
+		writes = append(writes, settingWrite{settingProbeIntervalMin, probeIntervalSettingValue(*req.ProbeIntervalMin)})
 	}
 	for _, wr := range writes {
 		if err := db.SetSetting(s.DB, wr.key, wr.value); err != nil {

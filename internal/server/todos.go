@@ -26,7 +26,7 @@ const (
 	todoServerExpireSoonSec = 30 * 86400 // instance expires within 30 days
 	todoQuotaWarn           = 90         // user quota >= 90% (but < 100)
 	todoMaxNames            = 3          // example names kept per item
-	todoToInstances         = "/network?section=instances"
+	todoToInstances         = "/servers"
 	todoToUsersExhausted    = "/users?filter=exhausted"
 	todoToUsersExpiring     = "/users?filter=expiring"
 	todoToUsersWarn         = "/users?filter=warn"
