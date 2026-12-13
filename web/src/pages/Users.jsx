@@ -624,6 +624,80 @@ function expiryInfo(u) {
   if (days === 0) return { text: '今天到期', cls: 'r-bad', title: abs }
   return { text: `${days} 天后到期`, cls: days <= 7 ? 'r-bad' : days <= 30 ? 'r-warn' : '', title: abs }
 }
+const pillTones = {
+  ok: { background: '#E4F3EA', color: '#257A47' },
+  warn: { background: '#F7EDD8', color: '#9A6514' },
+  bad: { background: '#F9E8E8', color: '#B23636' },
+  gray: { background: '#EEF0F3', color: '#55606E' },
+}
+function CardPill({ tone = 'gray', children, title }) {
+  return (
+    <span title={title} style={{ flex: 'none', height: 24, padding: '0 11px', fontSize: 12, fontWeight: 600, borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 5, ...pillTones[tone] }}>{children}</span>
+  )
+}
+function CdPill({ tone = 'gray', children }) {
+  return (
+    <span style={{ flex: 'none', fontSize: 11.5, fontWeight: 700, padding: '2.5px 9px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', fontVariantNumeric: 'tabular-nums', ...pillTones[tone] }}>{children}</span>
+  )
+}
+function expiryPill(u) {
+  const exp = userExpiryTs(u)
+  if (!exp) return { text: '不限期', tone: 'gray' }
+  const days = Math.ceil((exp * 1000 - Date.now()) / 86400000)
+  if (days < 0) return { text: `已到期 ${-days} 天`, tone: 'bad' }
+  if (days === 0) return { text: '今天到期', tone: 'bad' }
+  return { text: `剩 ${days} 天`, tone: days <= 7 ? 'bad' : days <= 30 ? 'warn' : 'ok' }
+}
+function soonExpiring(u) {
+  const exp = userExpiryTs(u)
+  if (!exp || u.enabled === false) return false
+  const days = (exp * 1000 - Date.now()) / 86400000
+  return days >= 0 && days <= 7
+}
+function lastActiveText(u) {
+  const raw = u?.last_active_day
+  if (raw == null || raw === '') return ''
+  let dayStr = ''
+  if (typeof raw === 'number' || /^\d+$/.test(String(raw))) {
+    const n = Number(raw)
+    if (!Number.isFinite(n) || n <= 0) return ''
+    dayStr = ymd(n > 1e12 ? Math.floor(n / 1000) : n)
+  } else {
+    dayStr = String(raw).slice(0, 10)
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayStr)) return ''
+  const diff = Math.round((Date.parse(`${shanghaiToday()}T00:00:00Z`) - Date.parse(`${dayStr}T00:00:00Z`)) / 86400000)
+  if (Number.isNaN(diff) || diff < 0) return ''
+  if (diff === 0) return '今天'
+  if (diff === 1) return '昨天'
+  return `${diff} 天前`
+}
+function UsageRing({ pct, tone }) {
+  const r = 22
+  const c = 2 * Math.PI * r
+  const color = tone === 'bad' ? '#E06565' : tone === 'warn' ? '#DDA53C' : tone === 'gray' ? '#C3CAD2' : '#43B96F'
+  const clamped = Math.min(100, Math.max(0, pct))
+  return (
+    <span style={{ position: 'relative', flex: 'none', width: 52, height: 52, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} aria-hidden="true">
+      <svg width="52" height="52" style={{ transform: 'rotate(-90deg)', display: 'block' }}>
+        <circle cx="26" cy="26" r={r} fill="none" stroke="#E7EBEF" strokeWidth="5.5" />
+        <circle cx="26" cy="26" r={r} fill="none" stroke={color} strokeWidth="5.5" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - clamped / 100)} />
+      </svg>
+      <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{pct}%</span>
+    </span>
+  )
+}
+function NodeDots({ count }) {
+  const shown = Math.min(count, 8)
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} aria-hidden="true">
+      {Array.from({ length: shown }, (_, i) => (
+        <i key={i} style={{ width: 8, height: 8, borderRadius: 3, background: 'linear-gradient(180deg,#43B96F,#2E9E5B)', display: 'block' }} />
+      ))}
+    </span>
+  )
+}
+
 function userBucket(u) {
   const exp = userExpiryTs(u)
   const days = exp ? (exp * 1000 - Date.now()) / 86400000 : Infinity
@@ -1137,7 +1211,7 @@ export default function Users() {
     if (!sortExpiry) return rows
     return [...rows].sort((a, b) => (userExpiryTs(a) || Infinity) - (userExpiryTs(b) || Infinity))
   }, [rows, sortExpiry])
-  const PAGE_SIZE = 50
+  const PAGE_SIZE = 24
   const pageCount = Math.max(1, Math.ceil(sortedRows.length / PAGE_SIZE))
   const safePage = Math.min(page, pageCount)
   const pageRows = sortedRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
@@ -1170,7 +1244,7 @@ export default function Users() {
   const allVisibleSelected = rows.length > 0 && rows.every(u => selected.has(u.id))
 
   return (
-    <div>
+    <div className={selectedN > 0 ? 'pb-48 sm:pb-12' : undefined}>
       <PageHead
         title="用户"
         actions={
@@ -1234,14 +1308,9 @@ export default function Users() {
           <Empty title="没有匹配的用户" hint="换个关键词或套餐筛选。" />
         </div>
       ) : (
-        <div className="row-wrap is-scroll">
-          <div className="row-head row-user">
-            <div></div><div>用户</div><div>套餐</div><div>用量</div>
-            <div className="r-num">节点数</div><div className="r-num">到期</div><div>状态</div><div></div>
-          </div>
         <SortableGrid
           items={pageRows}
-          className="machine-grid row-table row-user"
+          className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-[18px]"
           onPreview={(next) => {
             order.hold()
             setList(prev => putList('users', spliceById(prev, next), cacheGen()))
@@ -1252,66 +1321,131 @@ export default function Users() {
             const used = billedBytes(u)
             const expTs = userExpiryTs(u)
             const expired = !!(expTs && expTs * 1000 < Date.now())
-            const capBps = speedLimitBps(u.speed_limit)
-            const upOver = capBps > 0 && (u.net_up_bps || 0) > capBps
-            const downOver = capBps > 0 && (u.net_down_bps || 0) > capBps
             const hint = wgHint(u)
-            const ratePlain = wgSilent(u) && !(u.net_up_bps > 0) && !(u.net_down_bps > 0)
             const liveCount = asArray(u.live_nodes).length
-            const status = !u.enabled ? '停用' : (liveCount ? '在线' : '离线')
-            const statusTone = !u.enabled ? '' : (liveCount ? ' is-live' : ' is-off')
+            const disabled = u.enabled === false
+            const status = disabled ? '停用' : (liveCount ? '在线' : '离线')
+            const statusTone = disabled ? 'gray' : (liveCount ? 'ok' : 'gray')
+            const pct = cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 0
+            const ringTone = disabled ? 'gray' : pct > 90 ? 'bad' : pct >= 70 ? 'warn' : 'ok'
+            const avTone = disabled ? pillTones.gray : expired ? pillTones.bad : liveCount ? pillTones.ok : pillTones.gray
+            const pkg = pkgs.find(x => Number(x.id) === Number(u.package_id))
+            const nodeCount = pkg ? asArray(pkg.inbound_ids).length : 0
+            const ep = expiryPill(u)
+            const soon = soonExpiring(u)
+            const active = lastActiveText(u)
+            const deny = denyBadgeText(u)
+            const isSel = selected.has(u.id)
+            const subBits = [
+              u.created_at ? `开通 ${fmtDateShort(u.created_at)}` : '',
+              u.remark ? `备注：${u.remark}` : '',
+            ].filter(Boolean).join(' · ')
             return (
-              <div key={u.id} className={`row-item${drag.dragging ? ' is-sorting' : ''}`} {...drag.itemProps}>
-                <button
-                  type="button"
-                  className={`node-check ${selected.has(u.id) ? 'is-on' : ''}`}
-                  aria-pressed={selected.has(u.id)}
-                  aria-label={selected.has(u.id) ? '取消选择' : '选择'}
-                  onClick={() => toggleSelect(u.id)}
-                >
-                  {selected.has(u.id) ? '✓' : ''}
-                </button>
-                <div className="r-name">
-                  <DragHandle drag={drag} />
-                  <div className="min-w-0 flex-1">
-                    <div className="r-title">
+              <article
+                key={u.id}
+                className="card"
+                style={{
+                  display: 'flex', flexDirection: 'column', overflow: 'hidden',
+                  background: disabled ? '#FAFAFB' : undefined,
+                  ...(isSel ? { borderColor: '#F0853A', boxShadow: '0 0 0 3px rgba(249,115,22,.20), 0 14px 30px -12px rgba(234,88,12,.28)' } : null),
+                  ...(drag.dragging ? { opacity: 0.6 } : null),
+                }}
+                {...drag.itemProps}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '16px 18px 0' }}>
+                  <button
+                    type="button"
+                    className={`node-check ${isSel ? 'is-on' : ''}`}
+                    style={{ marginTop: 2 }}
+                    aria-pressed={isSel}
+                    aria-label={isSel ? '取消选择' : '选择'}
+                    onClick={() => toggleSelect(u.id)}
+                  >
+                    {isSel ? '✓' : ''}
+                  </button>
+                  <span style={{ width: 39, height: 39, flex: 'none', borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 800, ...avTone }} aria-hidden="true">
+                    {String(u.id).padStart(2, '0').slice(-2)}
+                  </span>
+                  <div className="min-w-0" style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                       <button type="button" className="machine-name truncate text-left" title={`${u.username}（查看详情）`} onClick={() => openDetail(u)}>{u.username}</button>
                       {u.tg_bound ? <TGMark /> : null}
-                      <UserFlags u={u} />
                     </div>
-                    {hint ? <div className="r-sub"><span className="truncate" title={hint}>{hint}</span></div> : null}
+                    {subBits ? <div className="truncate" style={{ fontSize: 12.5, color: 'var(--color-ink-mut)', marginTop: 2 }} title={subBits}>{subBits}</div> : null}
                   </div>
+                  <span style={{ marginLeft: 'auto', flex: 'none', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6, paddingTop: 2 }}>
+                    <CardPill tone={statusTone}>● {status}</CardPill>
+                    {soon ? <CardPill tone="warn">即将到期</CardPill> : null}
+                  </span>
                 </div>
-                <div className="r-cell"><span className="badge">{u.package_name || '未绑定'}</span></div>
-                <div className="r-cell">
-                  <Meter value={used} max={cap} />
+                <div style={{ padding: '12px 18px 4px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 14, minWidth: 0 }}>
+                    <span style={{ color: 'var(--color-ink-mut)', flex: 'none' }}>套餐</span>
+                    <span className="truncate" style={{ marginLeft: 'auto', fontWeight: 650, maxWidth: '72%' }} title={u.package_name || '未绑定'}>{u.package_name || '未绑定'}</span>
+                  </div>
+                  <div style={{ background: 'var(--color-fill)', borderRadius: 12, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div className="min-w-0" style={{ flex: 1 }}>
+                      <Meter value={used} max={cap} />
+                    </div>
+                    {cap > 0 ? <UsageRing pct={pct} tone={ringTone} /> : null}
+                  </div>
+                  {(u.traffic_cap > 0 && used >= u.traffic_cap) || u.quota_ratio >= 80 || u.speed_limit > 0 || u.sub_rule_preset || deny || (Array.isArray(u.allow_ips) && u.allow_ips.length) ? (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                      {u.traffic_cap > 0 && used >= u.traffic_cap ? <Badge tone="danger">超量</Badge> : u.quota_ratio >= 80 && u.quota_ratio < 100 ? <Badge tone="warn">{u.quota_ratio}%</Badge> : null}
+                      {u.speed_limit > 0 ? <Badge tone="muted">{formatSpeedLimit(u.speed_limit)}</Badge> : null}
+                      {u.sub_rule_preset ? <Badge tone="muted">独立规则</Badge> : null}
+                      {deny ? <Badge tone="muted">{deny}</Badge> : null}
+                      {Array.isArray(u.allow_ips) && u.allow_ips.length ? <Badge tone="muted">IP 白名单</Badge> : null}
+                    </div>
+                  ) : null}
+                  {hint ? <div className="truncate" style={{ fontSize: 12.5, color: 'var(--color-warn)' }} title={hint}>{hint}</div> : null}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 14 }}>
+                    <span style={{ color: 'var(--color-ink-mut)' }}>可用节点</span>
+                    <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 650 }}>
+                      {pkg ? <><NodeDots count={nodeCount} />{nodeCount} 个</> : '暂无'}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 14 }}>
+                    <span style={{ color: 'var(--color-ink-mut)' }}>到期</span>
+                    <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 650, fontVariantNumeric: 'tabular-nums' }}>
+                      {expTs ? fmtDateShort(expTs) : null}
+                      <CdPill tone={ep.tone}>{ep.text}</CdPill>
+                    </span>
+                  </div>
+                  {active ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 14 }}>
+                      <span style={{ color: 'var(--color-ink-mut)' }}>最近活跃</span>
+                      <span style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 600, color: 'var(--color-ink-mut)', background: 'var(--color-fill)', borderRadius: 999, padding: '2px 9px' }}>{active}</span>
+                    </div>
+                  ) : null}
                 </div>
-                <div className="r-cell r-num">{(() => { const pkg = pkgs.find(x => Number(x.id) === Number(u.package_id)); const n = pkg ? asArray(pkg.inbound_ids).length : 0; return pkg ? n : '暂无' })()}</div>
-                <div className={`r-cell r-num ${expiryInfo(u).cls}`} title={expiryInfo(u).title}>{expiryInfo(u).text}</div>
-                <div className="r-cell"><Badge tone={!u.enabled ? 'muted' : liveCount ? 'ok' : 'muted'} dot>{status}</Badge></div>
-                <div className="r-cell r-acts">
-                  <button type="button" className="row-act" onClick={() => openDetail(u)}>详情</button>
-                  <button type="button" className="row-act" onClick={() => setSubUser(u)}>订阅</button>
-                  <MoreMenu iconOnly label="更多操作" items={[
-                    { label: '编辑', onSelect: () => openEdit(u) },
-                    { label: '复制名片', onSelect: () => copyCard(u) },
-                    ...(liveCount ? [{ label: '踢下线', onSelect: () => kickUser(u) }] : []),
-                    { label: '分流规则', onSelect: () => setRuleUser(u) },
-                    { label: '访问限制', onSelect: () => setDenyUser(u) },
-                    { label: 'IP 白名单', onSelect: () => setIpUser(u) },
-                    { label: '预览节点', onSelect: () => openPreview(u) },
-                    { label: '重置密码', onSelect: () => resetPassword(u) },
-                    { sep: true },
-                    { label: '流量', onSelect: () => openTraffic(u) },
-                    { sep: true },
-                    { label: '删除', danger: true, onSelect: () => remove(u) },
-                  ]} />
+                <div style={{ marginTop: 12, borderTop: '1px solid var(--color-line-soft)', display: 'flex', alignItems: 'center', padding: '8px 10px', gap: 2 }}>
+                  <button type="button" className="row-act" style={{ flex: 1, justifyContent: 'center' }} onClick={() => openDetail(u)}>详情</button>
+                  <span style={{ width: 1, height: 18, background: 'var(--color-line)', flex: 'none' }} />
+                  <button type="button" className="row-act" style={{ flex: 1, justifyContent: 'center' }} onClick={() => setSubUser(u)}>订阅</button>
+                  <span style={{ width: 1, height: 18, background: 'var(--color-line)', flex: 'none' }} />
+                  <span style={{ flex: 1, display: 'flex', justifyContent: 'center' }}>
+                    <MoreMenu label="更多" items={[
+                      { label: '编辑', onSelect: () => openEdit(u) },
+                      { label: '复制名片', onSelect: () => copyCard(u) },
+                      ...(liveCount ? [{ label: '踢下线', onSelect: () => kickUser(u) }] : []),
+                      { label: '分流规则', onSelect: () => setRuleUser(u) },
+                      { label: '访问限制', onSelect: () => setDenyUser(u) },
+                      { label: 'IP 白名单', onSelect: () => setIpUser(u) },
+                      { label: '预览节点', onSelect: () => openPreview(u) },
+                      { label: '重置密码', onSelect: () => resetPassword(u) },
+                      { sep: true },
+                      { label: '流量', onSelect: () => openTraffic(u) },
+                      { sep: true },
+                      { label: '删除', danger: true, onSelect: () => remove(u) },
+                    ]} />
+                  </span>
+                  <DragHandle drag={drag} />
                 </div>
-              </div>
+              </article>
             )
           }}
         />
-        </div>
       )}
       {selectedN > 0 ? (
         <div className="batch-bar" role="region" aria-label="批量操作">

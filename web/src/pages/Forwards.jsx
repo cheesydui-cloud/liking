@@ -319,25 +319,152 @@ function latCell(reach, probe) {
   return { text: '未检测', tone: '' }
 }
 
-function RelayTrack({ parts, marks, label }) {
+const fwdPillTones = {
+  ok: { background: '#E4F3EA', color: '#257A47' },
+  bad: { background: '#F9E8E8', color: '#B23636' },
+  warn: { background: '#F7EDD8', color: '#9A6514' },
+  gray: { background: '#EEF0F3', color: '#55606E' },
+  orange: { background: '#FBEEDD', color: '#B25B18' },
+  info: { background: '#E5EDFA', color: '#3A67B8' },
+}
+function FwdPill({ tone = 'gray', children }) {
+  return (
+    <span style={{ flex: 'none', height: 24, padding: '0 11px', fontSize: 12, fontWeight: 600, borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 5, ...fwdPillTones[tone] }}>{children}</span>
+  )
+}
+function reachPill(on, reach, fail, fallbackStatus) {
+  if (!on) return { text: '停用', tone: 'gray' }
+  if (reach?.state === 'busy') return { text: '检测中', tone: 'gray' }
+  if (fail) return { text: '不通', tone: 'bad' }
+  if (reach?.state === 'ok') return { text: '正常', tone: 'ok' }
+  if (fallbackStatus && fallbackStatus !== '正常' && fallbackStatus !== '停用') {
+    return { text: fallbackStatus, tone: fallbackStatus === '故障' || fallbackStatus === '流量已满' ? 'bad' : 'warn' }
+  }
+  return { text: '未检测', tone: 'gray' }
+}
+function segLatencyText(seg) {
+  if (!seg || !seg.status) return '未测'
+  if (seg.status === 'down') return '超时'
+  const ms = Number(seg.latency_ms)
+  if (ms > 0) return `${ms} ms`
+  if (seg.status === 'up') return '通'
+  if (seg.status === 'udp') return 'UDP'
+  return '未测'
+}
+function segColor(tone) {
+  if (tone === 'up') return '#57B87C'
+  if (tone === 'down') return '#E58A8A'
+  if (tone === 'udp') return '#93C5FD'
+  return '#CBD2DA'
+}
+function segLineStyle(tone, vertical) {
+  const color = segColor(tone)
+  const kind = tone === 'up' || tone === 'udp' ? 'solid' : 'dashed'
+  return vertical
+    ? { borderLeft: `2.5px ${kind} ${color}` }
+    : { borderTop: `2.5px ${kind} ${color}` }
+}
+function segKnobColor(tone) {
+  if (tone === 'up') return '#257A47'
+  if (tone === 'down') return '#B23636'
+  return '#707A8C'
+}
+function HopPill({ name, kind, tone, off }) {
+  const dotColor = kind === 'entry' && !off ? '#fff' : tone === 'up' ? '#34B36B' : tone === 'down' ? '#E05B5B' : tone === 'udp' ? '#4A7FD4' : '#A8B0BC'
+  const style = kind === 'entry'
+    ? (off
+      ? { background: '#A8B0BC', border: '1px solid #A8B0BC', color: '#fff' }
+      : { background: 'linear-gradient(135deg,#FA8A3D,#EE5E0D)', border: '1px solid transparent', color: '#fff', boxShadow: '0 9px 18px -6px rgba(238,94,13,.55)' })
+    : kind === 'landing'
+      ? { background: 'linear-gradient(180deg,#F3FBF5,#EAF7EE)', border: '1px solid #BFE3CC', color: '#1E4630' }
+      : { background: '#fff', border: '1px solid #E0E5EB', color: 'var(--color-ink)' }
+  return (
+    <span style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 999, fontSize: 14, fontWeight: 650, maxWidth: '100%', boxShadow: '0 3px 8px -2px rgba(16,24,40,.13)', ...style }}>
+      <span style={{ width: 8, height: 8, borderRadius: '50%', background: dotColor, flex: 'none' }} />
+      <span className="truncate" title={name}>{name}</span>
+    </span>
+  )
+}
+function reachCaption(reach, fail) {
+  if (!reach) return '还没测过'
+  if (reach.state === 'busy') return '检测中…'
+  if (fail) {
+    const badIdx = asArray(reach.hops).findIndex(h => h.status === 'down')
+    return badIdx >= 0 ? `断点在第 ${badIdx + 1} 跳` : '测通失败'
+  }
+  if (reach.state === 'ok') return '全程延迟'
+  return '还没测过'
+}
+
+function RelayTrack({ parts, marks, label, meta, off }) {
   const nodes = (parts || []).filter(Boolean).map(String)
   const list = asArray(marks)
-  if (nodes.length < 2) return <div className="fwd-track" />
+  if (nodes.length < 2) return null
+  const metaColor = !meta ? undefined : meta.tone === 'is-ok' ? '#257A47' : meta.tone === 'is-bad' ? '#B23636' : 'var(--color-ink-mut)'
+  const metaBlock = meta ? (
+    <span style={{ marginLeft: 18, flex: 'none', textAlign: 'right' }}>
+      <span style={{ display: 'block', fontSize: 17.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: metaColor }}>{meta.text}</span>
+      {meta.caption ? <span style={{ display: 'block', fontSize: 12, color: 'var(--color-ink-mut)', marginTop: 2 }}>{meta.caption}</span> : null}
+    </span>
+  ) : null
   return (
-    <div className="fwd-track" role="img" aria-label={label || nodes.join(' 到 ')}>
-      {nodes.map((name, i) => {
-        const tone = nodeTone(i, list)
-        const seg = i < nodes.length - 1 ? trackTone(list[i] && list[i].status) : null
-        return (
-          <span key={`${i}-${name}`} className="fwd-node-wrap">
-            <span className={`fwd-node${i === 0 ? ' is-entry' : ''}${i === nodes.length - 1 ? ' is-landing' : ''}`}>
-              <span className={`fwd-dot is-${tone}`} />
-              <span className="fwd-hop-name" title={name}>{name}</span>
+    <div
+      role="img"
+      aria-label={label || nodes.join(' 到 ')}
+      style={{ marginTop: 14, padding: '14px 16px', background: 'linear-gradient(180deg,#FDFDFE,#F5F7FA)', border: '1px solid #E8ECF0', borderRadius: 14 }}
+    >
+      {/* 横排（≥640px） */}
+      <div className="hidden sm:flex" style={{ alignItems: 'center' }}>
+        {nodes.map((name, i) => {
+          const tone = nodeTone(i, list)
+          const segTone = i < nodes.length - 1 ? trackTone(list[i] && list[i].status) : null
+          return (
+            <span key={`${i}-${name}`} style={{ display: 'contents' }}>
+              <HopPill name={name} kind={i === 0 ? 'entry' : i === nodes.length - 1 ? 'landing' : 'mid'} tone={tone} off={off} />
+              {segTone ? (
+                <span style={{ flex: 1, minWidth: 44, display: 'flex', alignItems: 'center' }} aria-hidden="true">
+                  <i style={{ flex: 1, ...segLineStyle(segTone, false) }} />
+                  <span style={{ flex: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5, margin: '0 3px' }}>
+                    <b style={{ width: 22, height: 22, borderRadius: '50%', background: '#fff', border: `1.5px solid ${segColor(segTone)}`, color: segKnobColor(segTone), fontSize: 14, fontWeight: 800, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>›</b>
+                    <em style={{ fontStyle: 'normal', fontSize: 10.5, fontWeight: 700, color: segKnobColor(segTone), fontVariantNumeric: 'tabular-nums', background: '#fff', padding: '0.5px 5px', borderRadius: 5, boxShadow: '0 0 0 1px rgba(16,24,40,.05)', lineHeight: 1.35, whiteSpace: 'nowrap' }}>{segLatencyText(list[i])}</em>
+                  </span>
+                  <i style={{ flex: 1, ...segLineStyle(segTone, false) }} />
+                </span>
+              ) : null}
             </span>
-            {seg ? <span className={`fwd-link is-${seg}`} aria-hidden="true"><span className="fwd-link-line" /><span className="fwd-link-arrow">›</span></span> : null}
+          )
+        })}
+        {metaBlock}
+      </div>
+      {/* 纵排（<640px）：入口在上、落地在下，连线竖排 */}
+      <div className="flex sm:hidden" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+        {nodes.map((name, i) => {
+          const tone = nodeTone(i, list)
+          const segTone = i < nodes.length - 1 ? trackTone(list[i] && list[i].status) : null
+          return (
+            <span key={`${i}-${name}`} style={{ display: 'contents' }}>
+              <span style={{ display: 'flex' }}>
+                <HopPill name={name} kind={i === 0 ? 'entry' : i === nodes.length - 1 ? 'landing' : 'mid'} tone={tone} off={off} />
+              </span>
+              {segTone ? (
+                <span style={{ display: 'flex', alignItems: 'center', height: 40, paddingLeft: 27 }} aria-hidden="true">
+                  <i style={{ alignSelf: 'stretch', ...segLineStyle(segTone, true) }} />
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, marginLeft: 12 }}>
+                    <b style={{ width: 22, height: 22, flex: 'none', borderRadius: '50%', background: '#fff', border: `1.5px solid ${segColor(segTone)}`, color: segKnobColor(segTone), fontSize: 14, fontWeight: 800, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: 'rotate(90deg)' }}>›</b>
+                    <em style={{ fontStyle: 'normal', fontSize: 11, fontWeight: 700, color: segKnobColor(segTone), fontVariantNumeric: 'tabular-nums', background: '#fff', padding: '1px 6px', borderRadius: 5, boxShadow: '0 0 0 1px rgba(16,24,40,.05)', whiteSpace: 'nowrap' }}>{segLatencyText(list[i])}</em>
+                  </span>
+                </span>
+              ) : null}
+            </span>
+          )
+        })}
+        {meta ? (
+          <span style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
+            {meta.caption ? <span style={{ fontSize: 12, color: 'var(--color-ink-mut)' }}>{meta.caption}</span> : null}
+            <span style={{ fontSize: 17.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: metaColor }}>{meta.text}</span>
           </span>
-        )
-      })}
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -1024,8 +1151,7 @@ function ForwardsPanel() {
           <Empty title="没有匹配的中转" hint="换个关键词或类型。" />
         </div>
       ) : (
-        <div className="fwd-scroll">
-          <div className="fwd-list">
+        <div>
           {trafficRows.map(fw => {
             const stale = trafficNeedsAgent(fw, serversByID)
             const title = fw.name || '流量中转'
@@ -1041,25 +1167,31 @@ function ForwardsPanel() {
             const lat = latCell(reach, null)
             const probed = reach?.state === 'ok' || reach?.state === 'err'
             const on = fw.enabled !== false
+            const pill = reachPill(on, reach, fail, '')
             return (
-              <div key={`tf-${fw.id}`} className="fwd-row">
-                <div className="fwd-id">
-                  <div className="r-title"><span className="machine-name truncate">{title}</span></div>
-                  <div className={`fwd-sub${fail ? ' is-bad' : ''}`} title={fail || (stale ? '入口或中间机器的 Agent 还不能转发' : sub)}>{sub}</div>
+              <article key={`tf-${fw.id}`} className="card" style={{ padding: '18px 20px', marginBottom: 16, background: on ? undefined : '#FAFAFB' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span className="machine-name truncate" style={{ fontSize: 17.5, minWidth: 0 }} title={title}>{title}</span>
+                  <FwdPill tone="info">流量中转</FwdPill>
+                  <FwdPill tone={pill.tone}>● {pill.text}</FwdPill>
+                  <span style={{ marginLeft: 'auto', flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button type="button" className="row-act" disabled={on && reach?.state === 'busy'} onClick={() => (on ? probeReach('traffic', fw.id) : toggleTraffic(fw))}>
+                      {!on ? '启用' : reach?.state === 'busy' ? '测试中…' : (probed && fail ? '重新测' : '测通断')}
+                    </button>
+                    <MoreMenu iconOnly items={[
+                      { label: '编辑', onSelect: () => startEditTraffic(fw) },
+                      { label: '测通断', onSelect: () => probeReach('traffic', fw.id) },
+                      { label: fw.enabled ? '停用' : '启用', onSelect: () => toggleTraffic(fw) },
+                      { sep: true },
+                      { label: '删除', danger: true, onSelect: () => delTraffic(fw) },
+                    ]} />
+                  </span>
                 </div>
-                <RelayTrack parts={trafficParts(fw)} marks={on ? reach?.hops : null} label={`${title} 链路`} />
-                <div className={`fwd-lat${lat.tone ? ` ${lat.tone}` : ''}`}>{lat.text}</div>
-                <button type="button" className="row-act" disabled={on && reach?.state === 'busy'} onClick={() => (on ? probeReach('traffic', fw.id) : toggleTraffic(fw))}>
-                  {!on ? '启用' : reach?.state === 'busy' ? '测试中…' : (probed && fail ? '重新测' : '测通断')}
-                </button>
-                <MoreMenu iconOnly items={[
-                  { label: '编辑', onSelect: () => startEditTraffic(fw) },
-                  { label: '测通断', onSelect: () => probeReach('traffic', fw.id) },
-                  { label: fw.enabled ? '停用' : '启用', onSelect: () => toggleTraffic(fw) },
-                  { sep: true },
-                  { label: '删除', danger: true, onSelect: () => delTraffic(fw) },
-                ]} />
-              </div>
+                <div style={{ fontSize: 13, marginTop: 4, color: fail ? 'var(--color-danger)' : 'var(--color-ink-mut)' }} title={fail || (stale ? '入口或中间机器的 Agent 还不能转发' : sub)}>{stale && !fail ? `${sub} · 入口或中间机器的 Agent 还不能转发` : sub}</div>
+                <div style={on ? undefined : { opacity: 0.55 }}>
+                  <RelayTrack parts={trafficParts(fw)} marks={on ? reach?.hops : null} label={`${title} 链路`} off={!on} meta={{ text: on ? lat.text : '—', tone: lat.tone, caption: on ? reachCaption(reach, fail) : '停用中' }} />
+                </div>
+              </article>
             )
           })}
           {rows.map(inb => {
@@ -1080,29 +1212,34 @@ function ForwardsPanel() {
             const probed = reach?.state === 'ok' || reach?.state === 'err'
             const on = inb.enabled !== false
             const reachDetail = asArray(reach?.hops).map(h => h.error || h.note).filter(Boolean).join(' · ')
+            const pill = reachPill(on, reach, fail, st)
             return (
-              <div key={inb.id} className="fwd-row">
-                <div className="fwd-id">
-                  <div className="r-title"><span className="machine-name truncate">{title}</span></div>
-                  <div className={`fwd-sub${fail ? ' is-bad' : ''}`} title={reachDetail || sub}>{sub}</div>
+              <article key={inb.id} className="card" style={{ padding: '18px 20px', marginBottom: 16, background: on ? undefined : '#FAFAFB' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span className="machine-name truncate" style={{ fontSize: 17.5, minWidth: 0 }} title={title}>{title}</span>
+                  <FwdPill tone="orange">{kindLabel(k)}</FwdPill>
+                  <FwdPill tone={pill.tone}>● {pill.text}</FwdPill>
+                  <span style={{ marginLeft: 'auto', flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button type="button" className="row-act" disabled={on && reach?.state === 'busy'} onClick={() => (on ? probeReach('in', inb.id) : toggle(inb))}>
+                      {!on ? '启用' : reach?.state === 'busy' ? '测试中…' : (probed && fail ? '重新测' : '测通断')}
+                    </button>
+                    <MoreMenu iconOnly items={[
+                      { label: '编辑', onSelect: () => startEdit(inb) },
+                      { label: '测通断', onSelect: () => probeReach('in', inb.id) },
+                      { label: '测延迟', onSelect: () => probeLatency(inb) },
+                      { label: inb.enabled ? '停用' : '启用', onSelect: () => toggle(inb) },
+                      { sep: true },
+                      { label: '删除', danger: true, onSelect: () => del(inb) },
+                    ]} />
+                  </span>
                 </div>
-                <RelayTrack parts={inboundParts(inb, byID)} marks={on ? reach?.hops : null} label={`${title} 链路`} />
-                <div className={`fwd-lat${lat.tone ? ` ${lat.tone}` : ''}`} title={row?.state === 'ok' ? `${row.host}:${row.port}` : undefined}>{lat.text}</div>
-                <button type="button" className="row-act" disabled={on && reach?.state === 'busy'} onClick={() => (on ? probeReach('in', inb.id) : toggle(inb))}>
-                  {!on ? '启用' : reach?.state === 'busy' ? '测试中…' : (probed && fail ? '重新测' : '测通断')}
-                </button>
-                <MoreMenu iconOnly items={[
-                  { label: '编辑', onSelect: () => startEdit(inb) },
-                  { label: '测通断', onSelect: () => probeReach('in', inb.id) },
-                  { label: '测延迟', onSelect: () => probeLatency(inb) },
-                  { label: inb.enabled ? '停用' : '启用', onSelect: () => toggle(inb) },
-                  { sep: true },
-                  { label: '删除', danger: true, onSelect: () => del(inb) },
-                ]} />
-              </div>
+                <div style={{ fontSize: 13, marginTop: 4, color: fail ? 'var(--color-danger)' : 'var(--color-ink-mut)' }} title={reachDetail || sub}>{sub}</div>
+                <div style={on ? undefined : { opacity: 0.55 }} title={row?.state === 'ok' ? `${row.host}:${row.port}` : undefined}>
+                  <RelayTrack parts={inboundParts(inb, byID)} marks={on ? reach?.hops : null} label={`${title} 链路`} off={!on} meta={{ text: on ? lat.text : '—', tone: lat.tone, caption: on ? reachCaption(reach, fail) : '停用中' }} />
+                </div>
+              </article>
             )
           })}
-          </div>
           <div className="fwd-foot">共 {trafficRows.length + rows.length} 条 · {trafficRows.filter(fw => fw.enabled !== false).length + rows.filter(inb => inb.enabled !== false).length} 条启用</div>
         </div>
       )}

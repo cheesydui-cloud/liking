@@ -472,7 +472,7 @@ export default function Packages() {
           const shown = list.filter(p => (!billFilter || (p.direction || 'oneway') === billFilter) && (!needle || `${p.name} ${p.remark || ''}`.toLowerCase().includes(needle)))
           if (shown.length === 0) return <div className="card overflow-hidden"><Empty title="没有匹配的套餐" hint="换个关键词或计费筛选。" /></div>
           if (view === 'card') return (
-            <div className="pkg-grid">
+            <div className="pkg-grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(min(330px,100%),1fr))' }}>
               {shown.map(p => {
                 const meta = packageNodes(p, ins, servers)
                 const n = packageUserList(users, p.id).length
@@ -489,12 +489,14 @@ export default function Packages() {
                         { label: '删除', danger: true, onSelect: () => del(p.id) },
                       ]} />
                     </div>
-                    <div className="pkg-price">{p.price_cents ? <>¥{Number.isInteger(p.price_cents / 100) ? p.price_cents / 100 : (p.price_cents / 100).toFixed(2)}<span className="pkg-price-per">/{p.reset_mode === 'anniversary' ? '月' : '周期'}</span></> : <span className="pkg-price-none">未设置价格</span>}</div>
-                    <ul className="pkg-feat2">
+                    <div style={{ fontSize: 15, fontWeight: 500, color: 'var(--color-ink-mut)', lineHeight: 1.5, marginTop: 2, fontVariantNumeric: 'tabular-nums' }}>
+                      {p.price_cents ? <>价格 ¥{Number.isInteger(p.price_cents / 100) ? p.price_cents / 100 : (p.price_cents / 100).toFixed(2)}/{p.reset_mode === 'anniversary' ? '月' : '周期'}</> : '价格 未设置'}
+                    </div>
+                    <ul className="pkg-feat2" style={{ marginTop: 14 }}>
                       <li><Icon name="wifi" size={17} /> 流量 {trafficLabel(p.traffic_bytes)} · {p.direction === 'twoway' ? '双向计费' : '单向计费'}</li>
                       <li><Icon name="clock" size={17} /> {p.reset_mode === 'anniversary' ? '按开通日清零' : '不清零'} · {speedLine(p)}</li>
                       <li><Icon name="servers" size={17} /> 可用节点 {meta.all ? '还没选节点' : meta.count}</li>
-                      <li><Icon name="users" size={17} /> 在用用户 {n} 人<span className="pill pill-ok pkg-on">● 已上架</span></li>
+                      <li><Icon name="users" size={17} /> 在用用户 <button type="button" className="r-linkbtn" title="查看用这个套餐的用户" onClick={() => setUserPkg(p)}>{n}</button> 人<span className="pill pill-ok pkg-on">● 已上架</span></li>
                       <li><Icon name="forward" size={17} /> 分流 {ruleLine(p.sub_rule_preset)} · 访问 {accessLine(p)}</li>
                     </ul>
                     <div className="pkg-card-foot">

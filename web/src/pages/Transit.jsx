@@ -294,52 +294,97 @@ export default function Transit() {
               } />
             </div>
           ) : (
-            <div className="machine-grid">
+            <div>
               {forwards.map(row => {
+                const probe = probes[row.id]
+                const on = !!row.enabled && !row.auth_hold
+                const entryName = connectAddr(row) || `${protoShort(row.entry_profile || row.profile)} :${row.port}`
+                const landName = row.kind === 'port' ? landingText(row) : landingText(row)
+                const segTone = !on ? 'skip' : probe?.state === 'ok' ? 'up' : probe?.state === 'err' ? 'down' : 'skip'
+                const segColor = segTone === 'up' ? '#57B87C' : segTone === 'down' ? '#E58A8A' : '#CBD2DA'
+                const segText = probe?.state === 'busy' ? '测…' : probe?.state === 'ok' ? `${probe.ms} ms` : probe?.state === 'err' ? '失败' : '未测'
+                const latText = probe?.state === 'busy' ? '…' : probe?.state === 'ok' ? `${probe.ms} ms` : probe?.state === 'err' ? '失败' : '未检测'
+                const latColor = probe?.state === 'ok' ? '#257A47' : probe?.state === 'err' ? '#B23636' : 'var(--color-ink-mut)'
+                const pill = (kind, name) => (
+                  <span style={{
+                    flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 999, fontSize: 14, fontWeight: 650, maxWidth: '100%',
+                    ...(kind === 'entry'
+                      ? (on
+                        ? { background: 'linear-gradient(135deg,#FA8A3D,#EE5E0D)', border: '1px solid transparent', color: '#fff', boxShadow: '0 9px 18px -6px rgba(238,94,13,.55)' }
+                        : { background: '#A8B0BC', border: '1px solid #A8B0BC', color: '#fff' })
+                      : { background: 'linear-gradient(180deg,#F3FBF5,#EAF7EE)', border: '1px solid #BFE3CC', color: '#1E4630' }),
+                  }}>
+                    <span className="truncate" title={name}>{name}</span>
+                  </span>
+                )
+                const knob = (
+                  <span style={{ flex: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5, margin: '0 3px' }}>
+                    <b style={{ width: 22, height: 22, borderRadius: '50%', background: '#fff', border: `1.5px solid ${segColor}`, color: segTone === 'up' ? '#257A47' : segTone === 'down' ? '#B23636' : '#707A8C', fontSize: 14, fontWeight: 800, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>›</b>
+                    <em style={{ fontStyle: 'normal', fontSize: 10.5, fontWeight: 700, color: segTone === 'up' ? '#257A47' : segTone === 'down' ? '#B23636' : '#707A8C', fontVariantNumeric: 'tabular-nums', background: '#fff', padding: '0.5px 5px', borderRadius: 5, boxShadow: '0 0 0 1px rgba(16,24,40,.05)', whiteSpace: 'nowrap' }}>{segText}</em>
+                  </span>
+                )
                 return (
-                <div key={row.id} className={`machine${row.enabled ? '' : ' is-off'}`}>
-                  <div className="machine-head">
-                    <div className="min-w-0 flex-1">
-                      <div className="machine-title">
-                        <span className="machine-name truncate">{cardTitle(row, packageName)}</span>
-                        <Badge tone="muted">{row.kind === 'port' ? '端口' : '链式'}</Badge>
-                        {row.auth_hold ? <Badge tone="warn">已取消授权</Badge> : null}
-                        {!row.enabled && !row.auth_hold ? <Badge tone="muted">停用</Badge> : null}
-                      </div>
-                      <div className="machine-host">
-                        {row.kind === 'port' ? (
-                          <span className="machine-host-addr truncate" title={connectAddr(row) || '还没有入口地址'}>
-                            {connectAddr(row) || '还没有入口地址'}
-                          </span>
-                        ) : (
-                          <span className="machine-host-addr truncate" title={`${packageName} · ${protoShort(row.entry_profile || row.profile)} :${row.port}`}>
-                            {packageName} · {protoShort(row.entry_profile || row.profile)} :{row.port}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  <div className="machine-toolbar">
-                    <MoreMenu
-                      colorDots
-                      label="更多操作"
-                      items={[
-                        { label: '编辑', onSelect: () => openEdit(row) },
-                        { label: row.enabled ? '停用' : '启用', onSelect: () => toggle(row) },
-                        { sep: true },
-                        { label: '删除', danger: true, onSelect: () => remove(row) },
-                      ]}
-                    />
+                <article key={row.id} className="card" style={{ padding: '18px 20px', marginBottom: 16, background: row.enabled ? undefined : '#FAFAFB' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <span className="machine-name truncate" style={{ fontSize: 17.5, minWidth: 0 }} title={cardTitle(row, packageName)}>{cardTitle(row, packageName)}</span>
+                    <Badge tone="muted">{row.kind === 'port' ? '端口' : '链式'}</Badge>
+                    {row.auth_hold ? <Badge tone="warn">已取消授权</Badge> : null}
+                    {!row.enabled && !row.auth_hold ? <Badge tone="muted">停用</Badge> : null}
+                    <span style={{ marginLeft: 'auto', flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {row.kind === 'port' ? (
+                        <button type="button" className="row-act" disabled={!connectAddr(row)} onClick={() => copyAddr(row)}>复制地址</button>
+                      ) : null}
+                      <button type="button" className="row-act" disabled={!on || probe?.state === 'busy'} onClick={() => probeLatency(row)}>
+                        {probe?.state === 'busy' ? '测…' : probe ? '重新测' : '测延迟'}
+                      </button>
+                      <MoreMenu
+                        iconOnly
+                        label="更多操作"
+                        items={[
+                          { label: '编辑', onSelect: () => openEdit(row) },
+                          { label: row.enabled ? '停用' : '启用', onSelect: () => toggle(row) },
+                          { sep: true },
+                          { label: '删除', danger: true, onSelect: () => remove(row) },
+                        ]}
+                      />
+                    </span>
                   </div>
-                </div>
-                <div className="px-3 pb-2 text-[12px] text-ink-soft truncate" title={row.kind === 'port' ? `转到 ${landingText(row)}` : landingText(row)}>
-                    {row.kind === 'port' ? `转到 ${landingText(row)}` : landingText(row)}
+                  <div className="truncate" style={{ fontSize: 13, color: 'var(--color-ink-mut)', marginTop: 4 }} title={`${packageName} · ${protoShort(row.entry_profile || row.profile)} :${row.port}`}>
+                    {packageName} · {protoShort(row.entry_profile || row.profile)} :{row.port}{row.kind === 'port' ? ' · 不进订阅' : ''}
                   </div>
-                  {row.kind === 'port' ? (
-                    <div className="machine-foot">
-                      <button type="button" className="row-act ml-auto" disabled={!connectAddr(row)} onClick={() => copyAddr(row)}>复制地址</button>
+                  <div style={{ marginTop: 14, padding: '14px 16px', background: 'linear-gradient(180deg,#FDFDFE,#F5F7FA)', border: '1px solid #E8ECF0', borderRadius: 14, ...(on ? null : { opacity: 0.55 }) }}>
+                    {/* 横排（≥640px） */}
+                    <div className="hidden sm:flex" style={{ alignItems: 'center' }}>
+                      {pill('entry', entryName)}
+                      <span style={{ flex: 1, minWidth: 44, display: 'flex', alignItems: 'center' }} aria-hidden="true">
+                        <i style={{ flex: 1, borderTop: `2.5px ${segTone === 'up' ? 'solid' : 'dashed'} ${segColor}` }} />
+                        {knob}
+                        <i style={{ flex: 1, borderTop: `2.5px ${segTone === 'up' ? 'solid' : 'dashed'} ${segColor}` }} />
+                      </span>
+                      {pill('landing', landName)}
+                      <span style={{ marginLeft: 18, flex: 'none', textAlign: 'right' }}>
+                        <span style={{ display: 'block', fontSize: 17.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: latColor }}>{on ? latText : '—'}</span>
+                        <span style={{ display: 'block', fontSize: 12, color: 'var(--color-ink-mut)', marginTop: 2 }}>{on ? '入口到落地' : '停用中'}</span>
+                      </span>
                     </div>
-                  ) : null}
-                </div>
+                    {/* 纵排（<640px） */}
+                    <div className="flex sm:hidden" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+                      <span style={{ display: 'flex' }}>{pill('entry', entryName)}</span>
+                      <span style={{ display: 'flex', alignItems: 'center', height: 40, paddingLeft: 27 }} aria-hidden="true">
+                        <i style={{ alignSelf: 'stretch', borderLeft: `2.5px ${segTone === 'up' ? 'solid' : 'dashed'} ${segColor}` }} />
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, marginLeft: 12 }}>
+                          <b style={{ width: 22, height: 22, flex: 'none', borderRadius: '50%', background: '#fff', border: `1.5px solid ${segColor}`, color: segTone === 'up' ? '#257A47' : segTone === 'down' ? '#B23636' : '#707A8C', fontSize: 14, fontWeight: 800, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: 'rotate(90deg)' }}>›</b>
+                          <em style={{ fontStyle: 'normal', fontSize: 11, fontWeight: 700, color: segTone === 'up' ? '#257A47' : segTone === 'down' ? '#B23636' : '#707A8C', fontVariantNumeric: 'tabular-nums', background: '#fff', padding: '1px 6px', borderRadius: 5, boxShadow: '0 0 0 1px rgba(16,24,40,.05)', whiteSpace: 'nowrap' }}>{segText}</em>
+                        </span>
+                      </span>
+                      <span style={{ display: 'flex' }}>{pill('landing', landName)}</span>
+                      <span style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
+                        <span style={{ fontSize: 12, color: 'var(--color-ink-mut)' }}>{on ? '入口到落地' : '停用中'}</span>
+                        <span style={{ fontSize: 17.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: latColor }}>{on ? latText : '—'}</span>
+                      </span>
+                    </div>
+                  </div>
+                </article>
                 )
               })}
             </div>
