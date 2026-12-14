@@ -247,18 +247,27 @@ func busiestOnServer(protected map[int64]useHit, serverID int64) *useHit {
 	return best
 }
 
+// boundServerCustomers returns the package binding the most non-admin
+// customers to a server, under the same union caliber as
+// ServerUserCounts/protectedInbounds: a package binds a customer to
+// the server when it includes the server (package_servers) OR includes
+// an inbound on the server (package_inbounds — the mode the UI
+// actually saves). User-owned inbounds carry no package, so they
+// cannot appear here.
 func boundServerCustomers(d *sql.DB, serverID int64) (string, int, error) {
 	var name string
 	var n int
 	err := d.QueryRow(`SELECT p.name, COUNT(DISTINCT u.id)
-		FROM package_servers ps
-		JOIN packages p ON p.id = ps.package_id
+		FROM packages p
 		JOIN user_packages up ON up.package_id = p.id
 		JOIN users u ON u.id = up.user_id AND u.role != 'admin'
-		WHERE ps.server_id = ?
+		WHERE EXISTS (SELECT 1 FROM package_servers ps WHERE ps.package_id = p.id AND ps.server_id = ?)
+		   OR EXISTS (SELECT 1 FROM package_inbounds pi
+		              JOIN inbounds i ON i.id = pi.inbound_id
+		              WHERE pi.package_id = p.id AND i.server_id = ?)
 		GROUP BY p.id, p.name
 		ORDER BY COUNT(DISTINCT u.id) DESC, p.id
-		LIMIT 1`, serverID).Scan(&name, &n)
+		LIMIT 1`, serverID, serverID).Scan(&name, &n)
 	if err == sql.ErrNoRows {
 		return "", 0, nil
 	}

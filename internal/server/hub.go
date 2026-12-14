@@ -754,7 +754,7 @@ func (h *Hub) consumeStats(serverID int64, st wsproto.Stats) error {
 		}
 	}
 	h.noteWGReport(serverID, reported, st.WGPeers, len(skipWGEmail))
-	if err := h.applySamples(serverID, st.Samples, skipWGEmail); err != nil && firstErr == nil {
+	if err := h.applySamples(serverID, st.Samples, skipWGEmail, st.FrameID); err != nil && firstErr == nil {
 		firstErr = err
 	}
 	return firstErr
@@ -798,13 +798,15 @@ func (h *Hub) WGStats(serverID int64) string {
 }
 
 func (h *Hub) applyStats(serverID int64, samples []wsproto.Sample) {
-	_ = h.applySamples(serverID, samples, nil)
+	_ = h.applySamples(serverID, samples, nil, "")
 }
 
 // applySamples bills one batch of per-user samples. It returns the
 // AddTrafficBatch error (nil when there was nothing to write) so the
 // stats path can tell the agent whether its cursors may advance.
-func (h *Hub) applySamples(serverID int64, samples []wsproto.Sample, skipWGEmail map[string]struct{}) error {
+// When frameID is set the batch is billed idempotently (T-01): a
+// re-delivered frame that already landed is a success with no writes.
+func (h *Hub) applySamples(serverID int64, samples []wsproto.Sample, skipWGEmail map[string]struct{}, frameID string) error {
 	day := db.ClockDay(h.DB)
 	touched := map[int64]struct{}{}
 	live := map[int64]map[int64]liveBytes{}
@@ -878,13 +880,26 @@ func (h *Hub) applySamples(serverID int64, samples []wsproto.Sample, skipWGEmail
 		})
 		touched[u.ID] = struct{}{}
 	}
-	h.noteUserLive(serverID, live)
 	if len(items) > 0 {
-		if err := db.AddTrafficBatch(h.DB, day, items); err != nil {
+		if frameID != "" {
+			applied, err := db.AddTrafficBatchIdempotent(h.DB, day, items, serverID, frameID)
+			if err != nil {
+				h.noteTrafficWriteFailure("samples", err)
+				return err
+			}
+			if !applied {
+				// T-01: this frame already landed once (its ack was
+				// lost on the way back). Billing it again would
+				// double-count the interval; report success so the
+				// agent commits its cursors.
+				return nil
+			}
+		} else if err := db.AddTrafficBatch(h.DB, day, items); err != nil {
 			h.noteTrafficWriteFailure("samples", err)
 			return err
 		}
 	}
+	h.noteUserLive(serverID, live)
 	if h.OnTrafficUpdate != nil {
 		for uid := range touched {
 			h.OnTrafficUpdate(uid)

@@ -61,15 +61,24 @@ type Cores struct {
 	pendingClearHandoff   bool
 	wgHandoffMu           sync.Mutex
 	wgHandoff             []wsproto.WGPeerStat
-	wgDelayMu             sync.Mutex
-	wgDelayLn             net.Listener
-	wgDelayLns            map[int]net.Listener
-	wgDelayPort           int
-	wgDelayGen            uint64
-	applyGen              uint64
-	crashes               map[string][]time.Time
-	stopWatch             chan struct{}
-	stopOnce              sync.Once
+	// T-02/T-01: persisted stats cursors and the un-acked frame.
+	stateMu        sync.Mutex
+	pendingNext    *cursorSet // cursor set the open collect will commit
+	pendingFrame   *pendingFrameState
+	recoveredFrame *pendingFrameState
+	clashPrimed    bool // clash cursor has seen its first snapshot this epoch
+	tracker        *clashTracker
+	trackerOnce    sync.Once
+	trackerSamples []wsproto.Sample // open collect's tracker-sourced clash deltas
+	wgDelayMu      sync.Mutex
+	wgDelayLn      net.Listener
+	wgDelayLns     map[int]net.Listener
+	wgDelayPort    int
+	wgDelayGen     uint64
+	applyGen       uint64
+	crashes        map[string][]time.Time
+	stopWatch      chan struct{}
+	stopOnce       sync.Once
 }
 
 func NewCores(dir string) *Cores {
@@ -80,9 +89,13 @@ func NewCores(dir string) *Cores {
 		wgPeers:          map[string]string{},
 		wgPeerIP:         map[string]string{},
 		wgLast:           map[string]bytePair{},
+		flowLast:         map[string]bytePair{},
+		portLast:         map[int]bytePair{},
 		crashes:          map[string][]time.Time{},
 		stopWatch:        make(chan struct{}),
 	}
+	c.tracker = newClashTracker()
+	c.loadStatsState()
 	go c.watchLoop()
 	return c
 }

@@ -43,19 +43,56 @@ type clashConn struct {
 }
 
 func (c *Cores) Collect() []wsproto.Sample {
-	samples, finish := c.BeginCollect()
-	finish(true)
+	samples, session := c.BeginCollect()
+	session.Commit()
 	return samples
+}
+
+// collectSession settles one open BeginCollect. Commit advances the
+// cursors (the panel acked the frame), Discard leaves them (the frame
+// was not persisted and will be re-collected), Orphan releases the
+// collect without settling: the frame's samples and pending cursors
+// stay in the persisted stats state so the next connection or process
+// re-delivers the exact frame (T-01/T-02).
+type collectSession struct {
+	finish func(commit bool)
+	orphan func()
+}
+
+func (s *collectSession) Commit() {
+	if s != nil {
+		s.finish(true)
+	}
+}
+
+func (s *collectSession) Discard() {
+	if s != nil {
+		s.finish(false)
+	}
+}
+
+func (s *collectSession) Orphan() {
+	if s != nil {
+		s.orphan()
+	}
+}
+
+func noopSession() *collectSession {
+	return &collectSession{finish: func(bool) {}, orphan: func() {}}
 }
 
 // BeginCollect snapshots counters without moving the cursor. Commit only after
 // the stats frame is written, so a failed send does not drop the interval.
-// A skipped lock returns a no-op finish and must not be treated as zero traffic.
-func (c *Cores) BeginCollect() ([]wsproto.Sample, func(commit bool)) {
+// A skipped lock returns a no-op session and must not be treated as zero traffic.
+func (c *Cores) BeginCollect() ([]wsproto.Sample, *collectSession) {
 	if !c.collectMu.TryLock() {
-		return nil, func(bool) {}
+		return nil, noopSession()
 	}
-	var all []wsproto.Sample
+	// Cumulative-counter sources (xray, sing-box v2ray_api, mita, WG
+	// email fallback) form the core group; clash connection deltas and
+	// conntrack/socket marks form the fallback group (T-03 merge).
+	var coreSamples []wsproto.Sample
+	var clashSamples []wsproto.Sample
 	var xrayNext map[string]bytePair
 	var clashNext map[string]clashSnap
 	var singNext map[string]bytePair
@@ -63,21 +100,21 @@ func (c *Cores) BeginCollect() ([]wsproto.Sample, func(commit bool)) {
 	var wgNext map[string]bytePair
 	xrayOK, clashOK, singOK, mitaOK, wgOK := false, false, false, false, false
 	if samples, next, _, ok := c.peekXray(); ok {
-		all = append(all, samples...)
+		coreSamples = append(coreSamples, samples...)
 		xrayNext, xrayOK = next, true
 	}
 	// sing-box 1.14 clash /connections has no username, so those samples cannot
 	// be attributed. v2ray_api counters include the name. Use clash only when
 	// that query is unavailable, and never add both in one tick.
 	if samples, next, _, ok := c.peekSingboxStats(); ok {
-		all = append(all, samples...)
+		coreSamples = append(coreSamples, samples...)
 		singNext, singOK = next, true
 	} else if samples, next, _, ok := c.peekClash(); ok {
-		all = append(all, samples...)
+		clashSamples = samples
 		clashNext, clashOK = next, true
 	}
 	if samples, next, _, ok := c.peekMita(); ok {
-		all = append(all, samples...)
+		coreSamples = append(coreSamples, samples...)
 		mitaNext, mitaOK = next, true
 	}
 	if peers, ok := c.peekWireGuardPeers(); ok && len(peers) > 0 {
@@ -88,77 +125,136 @@ func (c *Cores) BeginCollect() ([]wsproto.Sample, func(commit bool)) {
 		// cannot match. A matched peer is billed from the kernel counters,
 		// so the panel skips that email and the same bytes are not added twice.
 		if samples, next, ok := c.wgEmailDeltas(peers); ok {
-			all = append(all, samples...)
+			coreSamples = append(coreSamples, samples...)
 			wgNext, wgOK = next, true
 		}
 	} else {
 		c.pendingWG = nil
 		c.pendingHasWG = false
 	}
-	// Core counters and socket marks measure the same interval. Vision splice
-	// freezes user>>> counters after the handshake while the marked socket
-	// keeps growing. A zero core delta must not hide that socket. Take the
-	// larger side of each direction so a live core counter is not added again.
 	flowSamples, flowNext, portNext, flowOK := c.peekFlows()
-	merged := maxMergeSamples(all, flowSamples)
+	// The effective next cursor set (this collect's snapshots where the
+	// peek succeeded, current values elsewhere) is what a pending frame
+	// must persist: committing the frame applies exactly this set. The
+	// merge also reads the cumulative totals from it (T-03).
+	effNext := c.currentCursorSet()
+	if xrayOK {
+		effNext.Xray = copyPairs(xrayNext)
+	}
+	if singOK {
+		effNext.Singbox = copyPairs(singNext)
+		effNext.Clash = map[string]clashSnap{}
+		effNext.ClashOn = false
+	}
+	if clashOK {
+		effNext.Clash = copyClash(clashNext)
+		effNext.ClashOn = true
+	}
+	if mitaOK {
+		effNext.Mita = copyPairs(mitaNext)
+	}
+	if wgOK {
+		effNext.WG = copyPairs(wgNext)
+	}
+	if flowOK {
+		effNext.Flow = copyPairs(flowNext)
+		effNext.Port = copyPorts(portNext)
+		effNext.FlowAt = time.Now()
+	}
+	c.pendingNext = &effNext
+	merged := mergeCorePriority(coreSamples, clashSamples, flowSamples, effNext.coreCumul(), effNext.Flow)
 	if len(merged) == 0 && portRatesMoving(c.pendingPorts) {
 		noteStatsFail("用户流量", fmt.Errorf("监听端口有流量，但没有归到用户"))
 	}
+	trackerUsed := c.trackerSamples
+	c.trackerSamples = nil
 	finished := false
 	finish := func(commit bool) {
-		if finished {
-			return
-		}
-		finished = true
-		if commit {
-			if xrayOK {
-				c.xrayLast = xrayNext
-			}
-			if singOK {
-				c.singboxStatsLast = singNext
-				// A later clash fallback must not bill the interval already counted here.
-				c.clashLast = map[string]clashSnap{}
-			}
-			if clashOK {
-				c.clashLast = clashNext
-			}
-			if mitaOK {
-				c.mitaLast = mitaNext
-			}
-			if wgOK {
-				c.mu.Lock()
-				c.wgLast = wgNext
-				c.mu.Unlock()
-			}
-			if flowOK {
-				c.flowLast = flowNext
-				c.portLast = portNext
-				c.flowAt = time.Now()
-			}
-			if c.pendingWGListenOK {
-				c.wgListenCur = c.pendingWGListen
-				if c.wgListenCurByPort == nil {
-					c.wgListenCurByPort = map[int]wgListenCursor{}
-				}
-				for port, cur := range c.pendingWGListenByPort {
-					c.wgListenCurByPort[port] = cur
-				}
-			}
-		}
-		c.pendingPorts = nil
-		c.pendingHasPorts = false
-		c.pendingWGListenOK = false
-		c.pendingWGListenByPort = nil
-		c.pendingWGByPort = nil
-		if commit && c.pendingClearHandoff {
-			c.clearWGHandoff()
-		}
-		c.pendingClearHandoff = false
-		c.pendingWG = nil
-		c.pendingHasWG = false
-		c.collectMu.Unlock()
+		c.settleCollect(commit, false, xrayOK, xrayNext, singOK, singNext, clashOK, clashNext, mitaOK, mitaNext, wgOK, wgNext, flowOK, flowNext, portNext, trackerUsed, &finished)
 	}
-	return merged, finish
+	orphan := func() {
+		c.settleCollect(false, true, xrayOK, xrayNext, singOK, singNext, clashOK, clashNext, mitaOK, mitaNext, wgOK, wgNext, flowOK, flowNext, portNext, trackerUsed, &finished)
+	}
+	return merged, &collectSession{finish: finish, orphan: orphan}
+}
+
+// settleCollect is the shared tail of BeginCollect's session: it moves
+// (or does not move) the cursors, maintains the persisted stats state
+// and releases the collect lock. keepFrame=true (orphan) leaves the
+// registered pending frame in the state file for re-delivery.
+func (c *Cores) settleCollect(commit bool, keepFrame bool, xrayOK bool, xrayNext map[string]bytePair, singOK bool, singNext map[string]bytePair, clashOK bool, clashNext map[string]clashSnap, mitaOK bool, mitaNext map[string]bytePair, wgOK bool, wgNext map[string]bytePair, flowOK bool, flowNext map[string]bytePair, portNext map[int]bytePair, trackerUsed []wsproto.Sample, finished *bool) {
+	if *finished {
+		return
+	}
+	*finished = true
+	if commit {
+		if xrayOK {
+			c.xrayLast = xrayNext
+		}
+		if singOK {
+			c.singboxStatsLast = singNext
+			// A later clash fallback must not bill the interval already counted here.
+			c.clashLast = map[string]clashSnap{}
+			c.clashPrimed = false
+			c.tracker.reset()
+		}
+		if clashOK {
+			c.clashLast = clashNext
+			c.clashPrimed = true
+			if len(trackerUsed) > 0 {
+				c.tracker.subtract(trackerUsed)
+			}
+		}
+		if mitaOK {
+			c.mitaLast = mitaNext
+		}
+		if wgOK {
+			c.mu.Lock()
+			c.wgLast = wgNext
+			c.mu.Unlock()
+		}
+		if flowOK {
+			c.flowLast = flowNext
+			c.portLast = portNext
+			c.flowAt = time.Now()
+		}
+		if c.pendingWGListenOK {
+			c.wgListenCur = c.pendingWGListen
+			if c.wgListenCurByPort == nil {
+				c.wgListenCurByPort = map[int]wgListenCursor{}
+			}
+			for port, cur := range c.pendingWGListenByPort {
+				c.wgListenCurByPort[port] = cur
+			}
+		}
+	}
+	c.pendingPorts = nil
+	c.pendingHasPorts = false
+	c.pendingWGListenOK = false
+	c.pendingWGListenByPort = nil
+	c.pendingWGByPort = nil
+	if commit && c.pendingClearHandoff {
+		c.clearWGHandoff()
+	}
+	c.pendingClearHandoff = false
+	c.pendingWG = nil
+	c.pendingHasWG = false
+	// Persist the new cursor position (T-02). A committed or discarded
+	// frame is settled and leaves the state file; an orphaned frame
+	// stays on disk so it can be re-delivered verbatim (T-01).
+	c.stateMu.Lock()
+	if keepFrame {
+		if c.pendingFrame != nil {
+			c.recoveredFrame = c.pendingFrame
+			c.pendingFrame = nil
+		}
+	} else {
+		c.pendingFrame = nil
+	}
+	c.pendingNext = nil
+	c.saveStatsStateLocked()
+	c.stateMu.Unlock()
+	c.collectMu.Unlock()
 }
 
 // TakePorts returns listen-port rates from the open collect. Call it before finish.
@@ -343,6 +439,30 @@ func noteStatsFail(core string, err error) {
 	log.Printf("agent: %s 用户统计采集失败: %v", core, err)
 }
 
+// fetchClashConns reads one clash /connections snapshot and attributes
+// connections to users (metadata.user, or the limit-<mark> chain tag).
+func fetchClashConns(api string, emails map[uint32]string) ([]clashConn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+api+"/connections", nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := clashHTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("clash api status %d", res.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	return fillClashUsers(parseClashConnections(raw), emails), nil
+}
+
 func (c *Cores) peekClash() ([]wsproto.Sample, map[string]clashSnap, map[string]struct{}, bool) {
 	c.mu.Lock()
 	api := c.singboxAPI
@@ -351,26 +471,20 @@ func (c *Cores) peekClash() ([]wsproto.Sample, map[string]clashSnap, map[string]
 	if api == "" {
 		return nil, nil, nil, false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+api+"/connections", nil)
+	// T-04: prefer the 1s sub-tick tracker's accumulated deltas; they
+	// see short-lived connections the 5s collect snapshot misses.
+	c.ensureClashTracker()
+	if samples, last, tracked, ok := c.tracker.snapshot(); ok {
+		c.trackerSamples = samples
+		return samples, last, tracked, true
+	}
+	c.trackerSamples = nil
+	conns, err := fetchClashConns(api, emails)
 	if err != nil {
+		noteStatsFail("sing-box", err)
 		return nil, nil, nil, false
 	}
-	res, err := clashHTTP.Do(req)
-	if err != nil {
-		return nil, nil, nil, false
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, nil, nil, false
-	}
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
-	if err != nil {
-		return nil, nil, nil, false
-	}
-	conns := fillClashUsers(parseClashConnections(raw), emails)
-	samples, next := clashDeltas(c.clashLast, conns, time.Now())
+	samples, next := clashDeltas(c.clashLast, conns, time.Now(), !c.clashPrimed)
 	tracked := map[string]struct{}{}
 	for _, conn := range conns {
 		if conn.User != "" {
@@ -580,7 +694,15 @@ func parseClashStart(s string) time.Time {
 	return time.Time{}
 }
 
-func clashDeltas(prev map[string]clashSnap, conns []clashConn, now time.Time) ([]wsproto.Sample, map[string]clashSnap) {
+// clashDeltas diffs one /connections snapshot against the previous
+// one. A connection missing from prev was born after prev was taken,
+// so once the epoch is primed its full counters are new traffic and
+// bill in full (T-04); on the very first snapshot of an epoch
+// (prime=true) pre-existing connections only set the baseline, since
+// their counters include traffic from before the epoch. A connection
+// that has vanished bills nothing more: its tail since the last
+// snapshot is unknowable from this API.
+func clashDeltas(prev map[string]clashSnap, conns []clashConn, now time.Time, prime bool) ([]wsproto.Sample, map[string]clashSnap) {
 	next := map[string]clashSnap{}
 	acc := map[string]*bytePair{}
 	var order []string
@@ -602,6 +724,10 @@ func clashDeltas(prev map[string]clashSnap, conns []clashConn, now time.Time) ([
 		next[conn.ID] = snap
 		old, ok := prev[conn.ID]
 		if !ok {
+			if prime {
+				continue
+			}
+			add(conn.User, conn.Up, conn.Down)
 			continue
 		}
 		up, down := conn.Up, conn.Down
@@ -799,6 +925,117 @@ func mitaDeltas(prev map[string]bytePair, cum []wsproto.Sample) ([]wsproto.Sampl
 
 func mergeSamples(in []wsproto.Sample) []wsproto.Sample {
 	return maxMergeSamples(in)
+}
+
+func sumSamplesByEmail(groups ...[]wsproto.Sample) (map[string]bytePair, []string) {
+	m := map[string]bytePair{}
+	var order []string
+	for _, group := range groups {
+		for _, s := range group {
+			if s.Email == "" || (s.Up == 0 && s.Down == 0) {
+				continue
+			}
+			if _, ok := m[s.Email]; !ok {
+				order = append(order, s.Email)
+			}
+			a := m[s.Email]
+			a.up += s.Up
+			a.down += s.Down
+			m[s.Email] = a
+		}
+	}
+	return m, order
+}
+
+// coreFrozen tells whether the mark-flow cumulative for one email and
+// direction has run away from the core-counter cumulative: the core
+// is then not counting this stream at all (Vision splice freezes the
+// user>>> counter at the handshake while the socket keeps growing),
+// and the flow side is the only truthful source. A live counter pair
+// tracks within the read-lag W of each other (audit drill D: a few
+// hundred bytes on multi-KB totals), so the gate needs both a 2x
+// ratio and a 4KiB absolute gap before it can fire.
+func coreFrozen(coreCum, flowCum int64) bool {
+	return coreCum > 0 && flowCum > 2*coreCum && flowCum-coreCum > 4096
+}
+
+// mergeCorePriority implements the T-03 fix. The old merge took the
+// per-direction max of the core counters and the socket-mark flows.
+// The two are read at slightly different instants inside one collect,
+// so the flow cumulative equals the core cumulative plus whatever
+// passed during the read lag W; max() then systematically kept the
+// positive swings of W and over-billed (audit drill D: +30% in the
+// synthetic worst case). The merge now decides per email/direction
+// from the cumulative totals:
+//   - no core stream (coreCum == 0): the flow/clash side is all there
+//     is — old max behaviour;
+//   - core frozen (coreFrozen): the core counter is not measuring
+//     this stream — max of the deltas, as before;
+//   - core live: bill exactly the core delta. The flow delta is the
+//     same bytes seen through the laggy second window and is ignored;
+//     clash (a different mechanism, not lag-coupled to the core
+//     counters) still fills a zero core delta.
+func mergeCorePriority(core, clash, flow []wsproto.Sample, coreCum, flowCum map[string]bytePair) []wsproto.Sample {
+	coreMap, coreOrder := sumSamplesByEmail(core)
+	clashMap, _ := sumSamplesByEmail(clash)
+	flowMap, _ := sumSamplesByEmail(flow)
+	seen := map[string]struct{}{}
+	var order []string
+	addEmail := func(e string) {
+		if _, ok := seen[e]; !ok {
+			seen[e] = struct{}{}
+			order = append(order, e)
+		}
+	}
+	for _, e := range coreOrder {
+		addEmail(e)
+	}
+	for e := range clashMap {
+		addEmail(e)
+	}
+	for e := range flowMap {
+		addEmail(e)
+	}
+	pick := func(email string, get func(bytePair) int64) int64 {
+		cd := get(coreMap[email])
+		kd := get(clashMap[email])
+		fd := get(flowMap[email])
+		cc := get(coreCum[email])
+		fc := get(flowCum[email])
+		switch {
+		case cc == 0:
+			if kd > cd {
+				cd = kd
+			}
+			if fd > cd {
+				cd = fd
+			}
+			return cd
+		case coreFrozen(cc, fc):
+			if kd > cd {
+				cd = kd
+			}
+			if fd > cd {
+				cd = fd
+			}
+			return cd
+		default: // core live
+			if cd == 0 {
+				return kd
+			}
+			return cd
+		}
+	}
+	out := make([]wsproto.Sample, 0, len(order))
+	for _, email := range order {
+		up := pick(email, func(p bytePair) int64 { return p.up })
+		down := pick(email, func(p bytePair) int64 { return p.down })
+		if up == 0 && down == 0 {
+			continue
+		}
+		out = append(out, wsproto.Sample{Email: email, Up: up, Down: down})
+	}
+	return out
 }
 
 // maxMergeSamples sums samples inside one source, then keeps the larger value

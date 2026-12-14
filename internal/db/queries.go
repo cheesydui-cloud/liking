@@ -490,14 +490,56 @@ func AddTrafficBatch(d *sql.DB, day string, items []TrafficWrite) error {
 	if len(items) == 0 {
 		return nil
 	}
-	now := ClockNow(d)
-	hour := HourKey(now)
-	cutoff := HourKey(now.Add(-48 * time.Hour))
 	tx, err := d.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := writeTrafficTx(tx, d, day, items); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// AddTrafficBatchIdempotent bills items only if the stats frame
+// (serverID, frameID) has not been recorded yet (T-01). The frame
+// record and the traffic writes commit in one transaction, so a crash
+// can never leave one without the other: a re-delivered frame whose
+// original batch landed finds its record and is skipped (applied =
+// false, no error — the caller acks it as success), while a frame
+// whose batch never landed has no record and bills normally.
+func AddTrafficBatchIdempotent(d *sql.DB, day string, items []TrafficWrite, serverID int64, frameID string) (bool, error) {
+	if len(items) == 0 {
+		return true, nil
+	}
+	tx, err := d.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO stats_frames(server_id, frame_id, created_at) VALUES(?,?,?)
+		ON CONFLICT(server_id, frame_id) DO NOTHING`, serverID, frameID, ClockNow(d).Unix())
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return false, err
+	} else if n == 0 {
+		return false, nil // already billed: duplicate delivery
+	}
+	if err := writeTrafficTx(tx, d, day, items); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func writeTrafficTx(tx *sql.Tx, d *sql.DB, day string, items []TrafficWrite) error {
+	now := ClockNow(d)
+	hour := HourKey(now)
+	cutoff := HourKey(now.Add(-48 * time.Hour))
 	upStmt, err := tx.Prepare(`UPDATE users SET used_up=used_up+?, used_down=used_down+? WHERE id=?`)
 	if err != nil {
 		return err
@@ -537,7 +579,7 @@ func AddTrafficBatch(d *sql.DB, day string, items []TrafficWrite) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func DeleteUser(d *sql.DB, id int64) error {
@@ -765,15 +807,43 @@ func queryServerTraffic(d *sql.DB, q string, args ...any) (map[int64]TrafficSum,
 // ServerQuotaTotals is lifetime traffic, except servers with traffic_reset_day
 // only count from the current monthly cycle.
 // ServerUserCounts returns, per server id, the number of distinct
-// non-admin users bound (via user_packages) to at least one package
-// that includes the server (package_servers). One aggregate query for
-// all servers — callers must not loop per server.
+// non-admin users entitled to use that server.
+//
+// 人数定义 = 权益人数（与删除保护 protectedInbounds 同源，跨页可对账）：
+// a user counts toward a server when ANY of these holds —
+//   - their package includes an inbound on the server (package_inbounds);
+//   - their package includes the server (package_servers) and the server
+//     has platform inbounds (owner_user_id = 0) — entitlement flows
+//     through inbounds, so a server with no platform inbound counts 0
+//     via this leg;
+//   - they own an inbound on the server (owner_user_id = user, e.g.
+//     self-built transit landings).
+//
+// Binding alone counts: expired or over-quota users are NOT excluded.
+// Packages in production are inbound-mode (the UI only submits
+// inbound_ids), so the package_inbounds leg is the one that matters
+// live; the package_servers leg is kept for parity with delete
+// protection. One aggregate query for all servers — callers must not
+// loop per server.
 func ServerUserCounts(d *sql.DB) (map[int64]int64, error) {
-	rows, err := d.Query(`SELECT ps.server_id, COUNT(DISTINCT u.id)
-		FROM package_servers ps
-		JOIN user_packages up ON up.package_id = ps.package_id
+	rows, err := d.Query(`SELECT server_id, COUNT(DISTINCT user_id) FROM (
+		SELECT up.user_id AS user_id, i.server_id AS server_id
+		FROM user_packages up
 		JOIN users u ON u.id = up.user_id AND u.role != 'admin'
-		GROUP BY ps.server_id`)
+		JOIN package_inbounds pi ON pi.package_id = up.package_id
+		JOIN inbounds i ON i.id = pi.inbound_id
+		UNION
+		SELECT up.user_id, i.server_id
+		FROM user_packages up
+		JOIN users u ON u.id = up.user_id AND u.role != 'admin'
+		JOIN package_servers ps ON ps.package_id = up.package_id
+		JOIN inbounds i ON i.server_id = ps.server_id AND i.owner_user_id = 0
+		UNION
+		SELECT u.id, i.server_id
+		FROM users u
+		JOIN inbounds i ON i.owner_user_id = u.id
+		WHERE u.role != 'admin'
+	) GROUP BY server_id`)
 	if err != nil {
 		return nil, err
 	}

@@ -4016,6 +4016,10 @@ html.density-compact .row-item{min-height:40px}
 .traffic-bar-fill.is-up,.traffic-legend i.is-up{background:#EA580C!important}
 .traffic-bar-fill.is-down,.traffic-legend i.is-down{background:#D1D5DB!important}
 html.dark .traffic-bar-fill.is-down{background:#4B5563!important}
+/* 双线图（DayLines）例外：线条上行绿/下行橙红，曲线图例必须与线条同色，
+   不跟柱状图的上行橙/下行灰；用变量保证深色模式同步 */
+.traffic-legend i.is-up.is-curve{background:var(--color-ok)!important}
+.traffic-legend i.is-down.is-curve{background:var(--color-down)!important}
 .traffic-chart-card{padding:20px;margin-bottom:16px}
 .traffic-chart-card .card-title{margin-bottom:16px}
 /* 用户行：套餐截断、用量成组、到期/状态分开 */

@@ -1,7 +1,7 @@
 package version
 
 // Version is the panel/agent release string. Install and hello frames report it.
-const Version = "0.10.0"
+const Version = "0.10.1"
 
 // VersionMarkerPrefix is searched for in the agent file. A bare version is not
 // enough: the linker glues adjacent rodata, so v0.3.0's only copy of "0.3.0"
@@ -11,7 +11,7 @@ const VersionMarkerPrefix = "liking-version="
 
 // VersionMarker is one string literal. A const concatenation can be split, and
 // then the agent file would not contain the bytes the panel looks for.
-const VersionMarker = "liking-version=0.10.0"
+const VersionMarker = "liking-version=0.10.1"
 
 // linkedMarker is read at init so the linker keeps VersionMarker in every
 // binary that imports this package. A const-only use can be folded away.
@@ -26,6 +26,12 @@ func init() {
 	}
 }
 
+// v0.10.1: hotfix — DayLines legend swatches were dyed by the global
+// bar-chart skin (up orange / down grey) while the lines are up green /
+// down orange-red, so the subscribe chart legend labelled the lines
+// backwards. Curve legend now uses --color-ok/--color-down; DayBars
+// unchanged. No backend or schema changes.
+//
 // v0.10.0: user portal redesign per the approved mockups — the
 // subscriber pages (My / MyNodes / user-built Transit) get the
 // charcoal-bordered compact cards, status pills and 44px actions;

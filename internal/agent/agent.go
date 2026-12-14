@@ -30,10 +30,13 @@ var (
 const agentMaxReadBytes = 16 << 20
 
 // statsAckTimeout bounds how long a stats frame waits for the panel's
-// stats_ack before the interval is re-collected uncommitted. The panel
+// stats_ack before the frame is re-sent verbatim (T-01). The panel
 // answers synchronously after persisting, so this only fires when the
-// ack is lost or the panel predates stats_ack.
+// ack is lost or the panel predates stats_ack. After maxStatsResends
+// unanswered re-sends the frame is discarded and the interval is
+// re-collected under a fresh frame ID.
 const statsAckTimeout = 15 * time.Second
+const maxStatsResends = 2
 
 type Config struct {
 	ConnectURL string
@@ -138,7 +141,7 @@ func (a *Agent) session(ctx context.Context) error {
 		Arch:         runtime.GOARCH,
 		LastRev:      lastRev,
 		Cores:        detectedCores(),
-		Caps:         []string{wsproto.CapCores, wsproto.CapProbe, wsproto.CapKick, wsproto.CapNFT, wsproto.CapWG, wsproto.CapWGRemove, wsproto.CapAllowPort, wsproto.CapForward, wsproto.CapTime, wsproto.CapBBR},
+		Caps:         []string{wsproto.CapCores, wsproto.CapProbe, wsproto.CapKick, wsproto.CapNFT, wsproto.CapWG, wsproto.CapWGRemove, wsproto.CapAllowPort, wsproto.CapForward, wsproto.CapTime, wsproto.CapBBR, wsproto.CapStatsFrame},
 	})
 	if err := a.writeEnv(ctx, ws, wsproto.Envelope{Type: wsproto.TypeHello, ID: "hello", Payload: hello}); err != nil {
 		return err
@@ -166,20 +169,56 @@ func (a *Agent) session(ctx context.Context) error {
 	// BUG-02: a stats frame that carries traffic is committed only
 	// when the panel acks that the batch was persisted (stats_ack).
 	// Until then the collect stays open and its cursors un-advanced;
-	// a failure ack, a missing ack (statsAckTimeout, e.g. an older
-	// panel) or a dropped connection finishes it uncommitted, and the
-	// next collect re-reads the same interval from the old cursors.
+	// a failure ack finishes it uncommitted, and the next collect
+	// re-reads the same interval from the old cursors.
+	//
+	// T-01: a billable frame also carries a durable FrameID (persisted
+	// with the cursors, T-02). If the ack never arrives the agent
+	// re-sends the *identical* frame instead of re-collecting: the
+	// panel records the ID in the same transaction as the traffic, so
+	// a frame that did land is acked without being billed twice, and
+	// one that did not land is billed on the re-send. Only after the
+	// re-sends are exhausted is the frame discarded and re-collected
+	// (a fresh ID; the bounded double-bill window that remains needs
+	// the panel to have billed while every ack across ~45s was lost).
+	//
+	// A frame left un-acked by a dropped connection or a process exit
+	// is orphaned, not discarded: it becomes the recovered frame and
+	// is re-delivered first on the next connection, before any new
+	// collect (a fresh collect from the old cursors would bill the
+	// same bytes again under a new ID if the orphan had landed).
 	// pendingStats is owned by this goroutine: sends, ack handling
 	// and the timeout sweep all happen in the loop below.
 	type pendingStat struct {
-		finish func(bool)
-		at     time.Time
+		session  *collectSession // nil for the recovered frame
+		env      wsproto.Envelope
+		frameID  string
+		recovery bool
+		resends  int
+		at       time.Time
 	}
 	pendingStats := map[string]pendingStat{}
 	var statsSeq uint64
+	// recFrame is the recovered frame awaiting resolution, if any.
+	var recFrame *pendingStat
+	if id, samples, ok := a.cores.RecoveredFrame(); ok {
+		st, _ := json.Marshal(wsproto.Stats{FrameID: id, Samples: samples})
+		recFrame = &pendingStat{
+			env:      wsproto.Envelope{Type: wsproto.TypeStats, ID: "stats-rec", Payload: st},
+			frameID:  id,
+			recovery: true,
+		}
+	}
 	defer func() {
 		for _, p := range pendingStats {
-			p.finish(false)
+			if p.recovery {
+				continue // the cores keep it as the recovered frame
+			}
+			if p.frameID != "" {
+				p.session.Orphan()
+			} else {
+				p.session.Discard()
+			}
 		}
 	}()
 
@@ -214,14 +253,27 @@ func (a *Agent) session(ctx context.Context) error {
 				if p, ok := pendingStats[env.ID]; ok {
 					delete(pendingStats, env.ID)
 					var ack wsproto.StatsAck
-					if err := json.Unmarshal(env.Payload, &ack); err != nil || !ack.OK {
-						if err == nil {
-							err = fmt.Errorf("面板落库失败: %s", ack.Error)
+					ackErr := json.Unmarshal(env.Payload, &ack)
+					failed := ackErr != nil || !ack.OK
+					if failed && ackErr == nil {
+						ackErr = fmt.Errorf("面板落库失败: %s", ack.Error)
+					}
+					if p.recovery {
+						// An explicit failure ack proves the batch
+						// was not persisted, so dropping the frame
+						// and re-collecting cannot double-bill.
+						if failed {
+							log.Printf("agent: 恢复帧未落库，丢弃并重新采集: %v", ackErr)
 						}
-						log.Printf("agent: 流量上报未落库，本区间将在下个周期重报: %v", err)
-						p.finish(false)
+						a.cores.ResolveRecoveredFrame(!failed)
+						recFrame = nil
+						continue
+					}
+					if failed {
+						log.Printf("agent: 流量上报未落库，本区间将在下个周期重报: %v", ackErr)
+						p.session.Discard()
 					} else {
-						p.finish(true)
+						p.session.Commit()
 					}
 				}
 				continue
@@ -289,18 +341,45 @@ func (a *Agent) session(ctx context.Context) error {
 				return err
 			}
 		case <-stats.C:
-			// Expire stats frames whose ack never arrived (older
-			// panel, or the ack was lost): finish uncommitted so
-			// the interval is re-collected below from the old
-			// cursors instead of being dropped.
+			// Sweep frames whose ack never arrived (older panel, or
+			// the ack was lost). Frames with a durable ID are re-sent
+			// verbatim: if the panel already persisted the batch its
+			// frame record makes the re-send a no-op (T-01). The
+			// recovered frame is re-sent without limit and never
+			// discarded on timeout — without an explicit failure ack
+			// its landing is unknown, and while it is unresolved no
+			// new collect runs, so waiting loses nothing.
 			for id, p := range pendingStats {
-				if time.Since(p.at) > statsAckTimeout {
-					log.Printf("agent: 流量上报 %s 未收到面板确认，本区间将重报", id)
-					delete(pendingStats, id)
-					p.finish(false)
+				if time.Since(p.at) <= statsAckTimeout {
+					continue
 				}
+				if p.recovery || p.resends < maxStatsResends {
+					if err := a.writeEnv(ctx, ws, p.env); err != nil {
+						return err
+					}
+					p.resends++
+					p.at = time.Now()
+					pendingStats[id] = p
+					continue
+				}
+				log.Printf("agent: 流量上报 %s 多次重发仍无确认，本区间将重新采集", id)
+				delete(pendingStats, id)
+				p.session.Discard()
 			}
-			samples, finishStats := a.cores.BeginCollect()
+			// A recovered frame resolves before any new collect: its
+			// samples may already be billed, and collecting from the
+			// un-advanced cursors would bill them again.
+			if recFrame != nil {
+				if _, waiting := pendingStats[recFrame.env.ID]; !waiting {
+					if err := a.writeEnv(ctx, ws, recFrame.env); err != nil {
+						return err
+					}
+					recFrame.at = time.Now()
+					pendingStats[recFrame.env.ID] = *recFrame
+				}
+				continue
+			}
+			samples, session := a.cores.BeginCollect()
 			ports, hasPorts := a.cores.TakePorts()
 			wgPeers, hasWG := a.cores.TakeWGPeers()
 			up, down, hasNet := snapshotNet()
@@ -310,7 +389,17 @@ func (a *Agent) session(ctx context.Context) error {
 			cc, qdisc, hasTCP := sampleTCP()
 			cpuPct, hasCPU := a.cpu.sample()
 			uptimeSec, _ := snapshotUptimeSec()
+			// Frames with nothing billable keep the old
+			// fire-and-forget commit; frames carrying traffic
+			// wait for the panel's stats_ack (BUG-02) and carry
+			// a durable frame ID (T-01/T-02).
+			billable := len(samples) > 0 || hasWG || hasPorts
+			var frameID string
+			if billable {
+				frameID = a.cores.RegisterPendingFrame(samples)
+			}
 			st, _ := json.Marshal(wsproto.Stats{
+				FrameID:      frameID,
 				Samples:      samples,
 				NetUp:        up,
 				NetDown:      down,
@@ -338,23 +427,19 @@ func (a *Agent) session(ctx context.Context) error {
 				CPUCores:     snapshotCPUCores(),
 				UptimeSec:    uptimeSec,
 			})
-			// Frames with nothing billable keep the old
-			// fire-and-forget commit; frames carrying traffic
-			// wait for the panel's stats_ack (BUG-02).
-			billable := len(samples) > 0 || hasWG || hasPorts
 			envOut := wsproto.Envelope{Type: wsproto.TypeStats, Payload: st}
 			if billable {
 				statsSeq++
 				envOut.ID = "stats-" + strconv.FormatUint(statsSeq, 10)
 			}
 			if err := a.writeEnv(ctx, ws, envOut); err != nil {
-				finishStats(false)
+				session.Discard()
 				return err
 			}
 			if billable {
-				pendingStats[envOut.ID] = pendingStat{finish: finishStats, at: time.Now()}
+				pendingStats[envOut.ID] = pendingStat{session: session, env: envOut, frameID: frameID, at: time.Now()}
 			} else {
-				finishStats(true)
+				session.Commit()
 			}
 		}
 	}

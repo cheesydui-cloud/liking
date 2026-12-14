@@ -139,13 +139,13 @@ func TestBeginCollectCommitFalseKeepsCursor(t *testing.T) {
 		return []statRow{{Name: "user>>>u1.i2>>>traffic>>>uplink", Value: int64(100 * n)}}, nil
 	}
 	defer func() { queryV2RayStatsFn = old }()
-	samples, finish := c.BeginCollect()
+	samples, session := c.BeginCollect()
 	if len(samples) != 0 {
 		t.Fatalf("baseline %+v", samples)
 	}
-	finish(false)
-	samples, finish = c.BeginCollect()
-	finish(true)
+	session.Discard()
+	samples, session = c.BeginCollect()
+	session.Commit()
 	if len(samples) != 0 {
 		t.Fatalf("uncommitted cursor billed %+v", samples)
 	}
@@ -188,14 +188,14 @@ func TestClashChainAttributesWithoutUsername(t *testing.T) {
 	if conns[0].User != "u1.i2" || conns[1].User != "" {
 		t.Fatalf("users %+v %+v", conns[0].User, conns[1].User)
 	}
-	_, next := clashDeltas(nil, conns, time.Now())
-	samples, _ := clashDeltas(next, conns, time.Now().Add(5*time.Second))
+	_, next := clashDeltas(nil, conns, time.Now(), true)
+	samples, _ := clashDeltas(next, conns, time.Now().Add(5*time.Second), false)
 	if len(samples) != 0 {
 		t.Fatalf("unchanged connection billed %+v", samples)
 	}
 	conns[0].Up = 140
 	conns[0].Down = 280
-	samples, _ = clashDeltas(next, conns, time.Now().Add(5*time.Second))
+	samples, _ = clashDeltas(next, conns, time.Now().Add(5*time.Second), false)
 	if len(samples) != 1 || samples[0].Email != "u1.i2" || samples[0].Up != 100 || samples[0].Down != 200 {
 		t.Fatalf("chain sample %+v", samples)
 	}
@@ -212,7 +212,7 @@ func TestParseClashAndDeltas(t *testing.T) {
 	if len(conns) != 2 {
 		t.Fatalf("conns %d", len(conns))
 	}
-	samples, next := clashDeltas(nil, conns, now)
+	samples, next := clashDeltas(nil, conns, now, true)
 	if len(samples) != 0 {
 		t.Fatalf("first sight should baseline, got %+v", samples)
 	}
@@ -224,7 +224,7 @@ func TestParseClashAndDeltas(t *testing.T) {
 	}
 	conns[0].Up = 50
 	conns[0].Down = 90
-	samples, _ = clashDeltas(next, conns, now)
+	samples, _ = clashDeltas(next, conns, now, false)
 	if len(samples) != 1 || samples[0].Email != "u1.i3" || samples[0].Up != 10 || samples[0].Down != 10 {
 		t.Fatalf("delta %+v", samples)
 	}

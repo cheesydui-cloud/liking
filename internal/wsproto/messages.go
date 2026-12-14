@@ -38,16 +38,17 @@ const (
 	TypeTuneBBR       = "tune_bbr"
 	TypeTuneBBRAck    = "tune_bbr_ack"
 
-	CapCores     = "cores"
-	CapProbe     = "probe"
-	CapKick      = "kick"
-	CapNFT       = "nft"
-	CapWG        = "wireguard"
-	CapWGRemove  = "remove_wg"
-	CapAllowPort = "allow_port"
-	CapForward   = "forward"
-	CapTime      = "time"
-	CapBBR       = "bbr"
+	CapCores      = "cores"
+	CapProbe      = "probe"
+	CapKick       = "kick"
+	CapNFT        = "nft"
+	CapWG         = "wireguard"
+	CapWGRemove   = "remove_wg"
+	CapAllowPort  = "allow_port"
+	CapForward    = "forward"
+	CapTime       = "time"
+	CapBBR        = "bbr"
+	CapStatsFrame = "stats_frame"
 )
 
 type Envelope struct {
@@ -158,6 +159,15 @@ type ApplyAck struct {
 }
 
 type Stats struct {
+	// FrameID identifies one billable stats frame for server-side
+	// idempotency (T-01). The agent generates it when the frame's
+	// interval is collected, keeps it across resends and process
+	// restarts (it is persisted with the sample cursors), and the
+	// panel records it in the same transaction as the traffic batch:
+	// a re-delivered frame is acked without being billed twice.
+	// Agents that predate FrameID leave it empty and keep the
+	// historical at-least-once behaviour.
+	FrameID      string       `json:"frame_id,omitempty"`
 	Samples      []Sample     `json:"samples"`
 	NetUp        int64        `json:"net_up_bps,omitempty"`
 	NetDown      int64        `json:"net_down_bps,omitempty"`

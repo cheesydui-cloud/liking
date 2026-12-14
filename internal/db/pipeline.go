@@ -18,6 +18,7 @@ const (
 
 	probeRawRetention    = 7 * 24 * time.Hour  // raw probe rows
 	probeRollupRetention = 90 * 24 * time.Hour // hourly aggregates
+	statsFrameRetention  = 72 * time.Hour      // T-01 stats frame dedupe records
 	metricsRetention     = 30 * 24 * time.Hour // per-minute server metrics
 )
 
@@ -456,6 +457,11 @@ func CleanupPipeline(d *sql.DB) error {
 		return err
 	}
 	if _, err := d.Exec(`DELETE FROM server_metrics_min WHERE ts_min < ?`, now.Add(-metricsRetention).Unix()); err != nil {
+		return err
+	}
+	// T-01 frame records only need to outlive an agent's re-delivery
+	// window (ack timeouts, reconnects, restarts) by a wide margin.
+	if _, err := d.Exec(`DELETE FROM stats_frames WHERE created_at < ?`, now.Add(-statsFrameRetention).Unix()); err != nil {
 		return err
 	}
 	return nil

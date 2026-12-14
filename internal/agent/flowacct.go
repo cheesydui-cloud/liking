@@ -592,6 +592,10 @@ func (c *Cores) peekFlows() ([]wsproto.Sample, map[string]bytePair, map[int]byte
 	}
 	src, err := readFlowSources()
 	if err != nil && src.conntrack == "" && src.ss == "" {
+		// T-04: when the mark-flow source is down, sing-box falls back
+		// to the clash path alone and short connections leak. That
+		// condition used to be invisible; surface it (rate-limited).
+		noteStatsFail("标记流", err)
 		c.pendingPorts = nil
 		c.pendingHasPorts = false
 		return nil, nil, nil, false
@@ -602,6 +606,7 @@ func (c *Cores) peekFlows() ([]wsproto.Sample, map[string]bytePair, map[int]byte
 	}
 	portCumul, emailCumul, ok := flowCumul(src, listenSet, emails)
 	if !ok {
+		noteStatsFail("标记流", fmt.Errorf("conntrack 无字节计数且 ss 无标记数据"))
 		c.pendingPorts = nil
 		c.pendingHasPorts = false
 		return nil, nil, nil, false
