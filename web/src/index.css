@@ -5024,3 +5024,113 @@ html.dark .fwd-card{border:2px solid #2F333A;box-shadow:none}
   .batch-bar { bottom: calc(10px + env(safe-area-inset-bottom)); }
   .sticky-save { bottom: calc(10px + env(safe-area-inset-bottom)); }
 }
+
+/* ===== v0.10.0 用户门户改版（订阅 My / 节点 MyNodes / 用户自建中转 Transit） =====
+   依据已批准设计稿 portal-design-proposal（普通用户视角返工版）：紧凑小卡 +
+   2px 深炭边框 #2F333A、橙色主色、状态胶囊、大按钮、手机热区 ≥44px。
+   全部规则只作用于门户三页的 mp- 前缀类与门户作用域，不影响管理员后台。
+   订阅页流量图仍是现有 DayLines 双线组件（上行绿 / 下行橙红），本段只给它套卡外壳。 */
+.mp-card { background: var(--color-surface); border: 2px solid #2F333A; border-radius: 12px; box-shadow: 0 2px 6px rgba(16,24,40,.07); }
+html.dark .mp-card { box-shadow: none; }
+.mp-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 900px) { .mp-grid3 { grid-template-columns: 1fr; } }
+
+/* 概览卡（订阅页三格） */
+.mp-ocard { padding: 16px 18px; }
+.mp-ocard .mp-k { font-size: 12px; color: var(--color-ink-mut); margin-bottom: 7px; }
+.mp-ocard .mp-v { font-size: 24px; font-weight: 800; color: var(--color-ink); line-height: 1.15; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-ocard .mp-v small { font-size: 13px; font-weight: 600; color: var(--color-ink-mut); margin-left: 4px; }
+.mp-ocard .mp-s { font-size: 12px; color: var(--color-ink-mut); margin-top: 5px; }
+.mp-meter { height: 8px; border-radius: 99px; background: var(--color-fill); overflow: hidden; margin-top: 10px; }
+.mp-meter i { display: block; height: 100%; background: linear-gradient(90deg, #FA8A3D, #EE5E0D); border-radius: 99px; }
+
+/* 门户按钮：白底深炭边框 44px / 橙主钮 44px / 小钮 36px */
+.mp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 44px; padding: 0 18px; border-radius: 8px; font-size: 14px; font-weight: 600; border: 2px solid #2F333A; background: var(--color-surface); color: var(--color-ink); cursor: pointer; white-space: nowrap; flex: none; }
+.mp-btn:disabled { opacity: .45; cursor: default; }
+.mp-btn-pri { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 44px; padding: 0 18px; border-radius: 8px; font-size: 14px; font-weight: 600; border: 2px solid var(--color-accent); background: var(--color-accent); color: #fff; cursor: pointer; white-space: nowrap; flex: none; }
+.mp-btn-pri:disabled { opacity: .45; cursor: default; }
+.mp-copy { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 16px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid var(--color-accent); background: var(--color-accent); color: #fff; cursor: pointer; white-space: nowrap; flex: none; }
+.mp-copy:disabled { opacity: .45; cursor: default; }
+
+/* 状态胶囊与徽标 */
+.mp-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 2.5px 8px; border-radius: 999px; white-space: nowrap; }
+.mp-pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: block; flex: none; }
+.mp-pill.is-ok { background: #E4F3EA; color: #257A47; }
+.mp-pill.is-off { background: #EEF0F3; color: #55606E; }
+.mp-pill.is-warn { background: #F7EDD8; color: #9A6514; }
+.mp-pill.is-bad { background: #F9E8E8; color: #B23636; }
+.mp-pill.is-proto { background: #EEF0F3; color: #3F3F3F; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.mp-pill.is-relay { background: #FFF1E6; color: #C2410C; }
+html.dark .mp-pill.is-ok { background: rgba(87,184,124,.16); color: #7BD6A2; }
+html.dark .mp-pill.is-off { background: rgba(148,163,184,.16); color: #9AA6B5; }
+html.dark .mp-pill.is-warn { background: rgba(217,164,65,.16); color: #E3B959; }
+html.dark .mp-pill.is-bad { background: rgba(229,138,138,.16); color: #F0A3A3; }
+html.dark .mp-pill.is-proto { background: rgba(148,163,184,.16); color: #C6CEDA; }
+html.dark .mp-pill.is-relay { background: rgba(249,115,22,.18); color: #FDBA74; }
+.mp-badge-kind { display: inline-flex; align-items: center; font-size: 11px; font-weight: 600; padding: 2.5px 8px; border-radius: 6px; background: #2F333A; color: #fff; white-space: nowrap; }
+.mp-count { display: inline-flex; align-items: center; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #2F333A; color: #fff; white-space: nowrap; }
+
+/* 分组头 / 段头（节点页） */
+.mp-ghead { display: flex; align-items: center; gap: 9px; margin: 22px 0 10px; }
+.mp-ghead .mp-gname { font-size: 15px; font-weight: 700; color: var(--color-ink); }
+.mp-ghead .mp-note { font-size: 12px; color: var(--color-ink-mut); }
+.mp-sechead { display: flex; align-items: center; gap: 9px; margin: 26px 0 10px; }
+.mp-sechead .mp-secname { font-size: 17px; font-weight: 750; color: var(--color-ink); }
+button.mp-sechead { background: none; border: none; cursor: pointer; padding: 0; font: inherit; text-align: left; }
+
+/* 节点卡（MyNodes / My / MyForwards 共用 NodeCard） */
+.mp-ncard { padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 9px; height: 100%; }
+.mp-ncard.is-dim { opacity: .75; }
+.mp-ncard.is-dim .mp-copy { background: #F2A172; border-color: #F2A172; }
+.mp-ntop { display: flex; align-items: flex-start; gap: 8px; }
+.mp-nm { font-size: 15px; font-weight: 700; color: var(--color-ink); line-height: 1.35; }
+.mp-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
+.mp-addr { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: var(--color-ink-mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-star { width: 44px; height: 44px; flex: none; margin: -8px -10px 0 0; border: none; background: none; font-size: 19px; line-height: 1; color: #C3C9D1; cursor: pointer; border-radius: 8px; }
+.mp-star.is-on { color: var(--color-accent); }
+.mp-star:disabled { opacity: .5; cursor: default; }
+.mp-big { font-size: 24px; font-weight: 800; color: var(--color-ink); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.mp-big small { font-size: 12px; color: var(--color-ink-mut); font-weight: 500; margin-left: 5px; }
+.mp-metrics { display: flex; gap: 18px; border-top: 1px solid var(--color-line); padding-top: 9px; }
+.mp-metrics div span { display: block; font-size: 11px; color: var(--color-ink-mut); }
+.mp-metrics div b { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mp-nfoot { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--color-line); padding-top: 10px; margin-top: auto; }
+.mp-nfoot .mp-total { font-size: 12px; color: var(--color-ink-mut); margin-right: auto; }
+.mp-nfoot .mp-total b { color: var(--color-ink); font-weight: 600; }
+
+/* 订阅面板卡内（SubPanel 在门户的呈现；Users 抽屉里的同组件不受影响） */
+html body .mp-subcard .filter-tabs { display: inline-flex; flex-wrap: wrap; background: var(--color-surface); border: 2px solid #2F333A; border-radius: 10px; padding: 3px; gap: 2px; }
+html body .mp-subcard .filter-tab { height: 36px; padding: 0 14px; border: 0; border-radius: 7px; margin-bottom: 0; font-size: 13px; font-weight: 600; color: var(--color-ink-soft); }
+html body .mp-subcard .filter-tab.is-on { background: #2F333A; color: #fff; }
+.mp-subcard .sub-link-row .btn-ghost, .mp-subcard .sub-link-row .btn-primary { height: 40px; }
+.mp-subcard .mp-sub-actions .btn-ghost { height: 44px; border: 2px solid #2F333A; padding: 0 16px; font-weight: 600; color: var(--color-ink); }
+
+/* 流量图卡头（图本体仍是 DayLines） */
+.mp-chart-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.mp-chart-title { font-size: 15px; font-weight: 700; color: var(--color-ink); }
+.mp-chart-sum { font-size: 12px; color: var(--color-ink-mut); }
+
+/* 节点页筛选行：搜索 44px + 深炭分段页签（作用域只限门户筛选行） */
+.mp-filterrow .search-field { flex: 1; min-width: 0; }
+html body .mp-filterrow .search-field .input-field { height: 44px; }
+html body .mp-filterrow .filter-tabs { display: inline-flex; flex-wrap: nowrap; background: var(--color-surface); border: 2px solid #2F333A; border-radius: 10px; padding: 3px; gap: 2px; }
+html body .mp-filterrow .filter-tab { height: 36px; padding: 0 14px; border: 0; border-radius: 7px; margin-bottom: 0; font-size: 13px; font-weight: 600; color: var(--color-ink-soft); white-space: nowrap; }
+html body .mp-filterrow .filter-tab.is-on { background: #2F333A; color: #fff; }
+.mp-filterrow .mp-fnote { margin-left: auto; font-size: 12.5px; color: var(--color-ink-mut); white-space: nowrap; align-self: center; }
+
+/* 中转链路卡 */
+.mp-tcard { padding: 16px 18px 14px; }
+.mp-tname { font-size: 17px; font-weight: 750; color: var(--color-ink); }
+.mp-tsub { font-size: 12.5px; color: var(--color-ink-mut); margin-top: 4px; font-family: ui-monospace, Menlo, Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-tcard .icon-btn { width: 36px; height: 36px; border: 2px solid #D8DCE2; border-radius: 8px; background: var(--color-surface); }
+.mp-tacts { display: none; }
+.mp-tfoot { font-size: 12.5px; color: var(--color-ink-mut); }
+@media (max-width: 639px) {
+  html body .mp-subcard .filter-tab { height: 40px; }
+  html body .mp-filterrow .filter-tab { height: 40px; }
+  .mp-tcard { padding: 14px; }
+  .mp-tcard .icon-btn { width: 44px; height: 44px; }
+  .mp-tcard .mp-head-act { display: none; }
+  .mp-tacts { display: flex; gap: 10px; margin-top: 12px; }
+  .mp-tacts .mp-btn { flex: 1; height: 48px; }
+}

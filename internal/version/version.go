@@ -1,7 +1,7 @@
 package version
 
 // Version is the panel/agent release string. Install and hello frames report it.
-const Version = "0.9.1"
+const Version = "0.10.0"
 
 // VersionMarkerPrefix is searched for in the agent file. A bare version is not
 // enough: the linker glues adjacent rodata, so v0.3.0's only copy of "0.3.0"
@@ -11,7 +11,7 @@ const VersionMarkerPrefix = "liking-version="
 
 // VersionMarker is one string literal. A const concatenation can be split, and
 // then the agent file would not contain the bytes the panel looks for.
-const VersionMarker = "liking-version=0.9.1"
+const VersionMarker = "liking-version=0.10.0"
 
 // linkedMarker is read at init so the linker keeps VersionMarker in every
 // binary that imports this package. A const-only use can be folded away.
@@ -26,6 +26,16 @@ func init() {
 	}
 }
 
+// v0.10.0: user portal redesign per the approved mockups — the
+// subscriber pages (My / MyNodes / user-built Transit) get the
+// charcoal-bordered compact cards, status pills and 44px actions;
+// the subscribe traffic chart stays the existing DayLines dual-line
+// component inside the new card shell. The nodes page is NOT opened
+// to subscribers (RequireAdmin guard unchanged). Admin nodes header
+// stats split uninstalled / over-quota out of the offline bucket and
+// the online-rate denominator excludes disabled nodes, matching the
+// servers page. No backend or schema changes.
+//
 // v0.9.1: mobile overhaul — the empty toast layer no longer swallows
 // taps (it stretched over the whole phone screen), touch targets are
 // unified at 40–44px in one end-of-file mobile section that outranks

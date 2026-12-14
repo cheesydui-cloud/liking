@@ -223,7 +223,7 @@ export function SubPanel({ token, onCopied, onRotate, rotating }) {
             <button type="button" className="btn-primary h-8 shrink-0" onClick={() => copy(pack.link, pack.copied)}>复制</button>
           </div>
           <div className="text-[12px] text-ink-mut mt-2">复制拿到完整地址。显示只用来核对。</div>
-          <div className="flex flex-wrap gap-2 mt-3">
+          <div className="mp-sub-actions flex flex-wrap gap-2 mt-3">
             {pack.open ? <a className="btn-ghost h-8" href={pack.open}>{pack.openLabel}</a> : null}
             {pack.download ? (
               <button

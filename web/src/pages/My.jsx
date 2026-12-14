@@ -5,7 +5,7 @@ import { api } from '../lib/api'
 import { cacheGen, peekList, putList } from '../lib/listCache'
 import { startPoll } from '../lib/poll'
 import { asArray, isAbort } from '../lib/safe'
-import { DayLines, Meter, PageHead, billedBytes, fmtBytes, fmtDateShort } from '../components/ui'
+import { DayLines, PageHead, billedBytes, fmtBytes, fmtDateShort } from '../components/ui'
 import { SubPanel } from '../components/SubPanel'
 import { NodeCard, periodBytes } from '../components/LineCard'
 import { copyText } from '../lib/copy'
@@ -94,8 +94,8 @@ export default function My() {
           ? '用自己的身份导入。不占用用户额度。'
           : '把链接导入 Clash Meta、sing-box、小火箭或 v2rayN，也可以扫码。流量按 G（1024³ 字节）计。'}
       />
+      {isAdmin ? (
       <div className="stat-row">
-        {isAdmin ? (
           <>
             <div>
               <div className="kicker">进订阅</div>
@@ -115,43 +115,47 @@ export default function My() {
               <div className="text-[12px] text-ink-mut mt-1">原始 {fmtBytes(rawUsed)} · 不占用用户额度</div>
             </div>
           </>
+        </div>
         ) : (
-          <>
-            <div>
-              <div className="kicker">账号</div>
-              <span className="stat-val">{user?.username}</span>
-              <div className="text-[12px] text-ink-mut mt-1">
-                {user?.package_name || '未绑定套餐'}{user?.direction === 'twoway' ? ' · 双向' : user?.direction === 'oneway' ? ' · 单向' : ''}
+          <div className="mp-grid3 mb-5">
+            <div className="mp-card mp-ocard">
+              <div className="mp-k">账号</div>
+              <div className="mp-v">{user?.username}</div>
+              <div className="mp-s">
+                {user?.package_name || '未绑定套餐'}{user?.direction === 'twoway' ? ' · 双向计费' : user?.direction === 'oneway' ? ' · 单向计费' : ''}
               </div>
             </div>
-            <div>
-              <div className="kicker">流量</div>
-              <Meter className="mt-2" value={used} max={cap} />
+            <div className="mp-card mp-ocard">
+              <div className="mp-k">流量（计费）</div>
+              <div className="mp-v">{fmtBytes(used)}{cap > 0 ? <small>/ {fmtBytes(cap)}</small> : null}</div>
+              <div className="mp-meter"><i style={{ width: `${cap > 0 ? ratio : 0}%` }} /></div>
+              <div className="mp-s">{cap > 0 ? `已用 ${ratio}% · ` : ''}原始流量 {fmtBytes(rawUsed)}</div>
               {ratio >= 80 ? (
                 <div className="text-[12px] mt-1.5" style={{ color: ratio >= 100 ? 'var(--color-danger)' : 'var(--color-warn)' }}>
-                  {ratio >= 100 ? '已用尽，节点已从订阅摘掉' : `已用 ${ratio}%`}
+                  {ratio >= 100 ? '已用尽，节点已从订阅摘掉' : `已用 ${ratio}%，接近上限`}
                 </div>
               ) : null}
             </div>
-            <div>
-              <div className="kicker">到期</div>
-              <span className="stat-val">{user?.expires_at ? fmtDateShort(user.expires_at) : '不限期'}</span>
+            <div className="mp-card mp-ocard">
+              <div className="mp-k">到期</div>
+              <div className="mp-v">{user?.expires_at ? fmtDateShort(user.expires_at) : '不限期'}</div>
               {user?.expires_at && user.expires_at * 1000 < Date.now() ? (
-                <div className="text-[12px] mt-1" style={{ color: 'var(--color-danger)' }}>已到期，节点已从订阅摘掉</div>
-              ) : user?.expires_at && user.expires_at * 1000 < Date.now() + 7 * 86400 * 1000 ? (
-                <div className="text-[12px] mt-1" style={{ color: 'var(--color-warn)' }}>即将到期</div>
+                <div className="mp-s" style={{ color: 'var(--color-danger)' }}>已到期，节点已从订阅摘掉</div>
+              ) : user?.expires_at ? (
+                <div className="mp-s" style={user.expires_at * 1000 < Date.now() + 7 * 86400 * 1000 ? { color: 'var(--color-warn)' } : undefined}>
+                  还剩 {Math.max(0, Math.ceil((user.expires_at * 1000 - Date.now()) / 86400000))} 天{user.expires_at * 1000 < Date.now() + 7 * 86400 * 1000 ? '，即将到期' : ''}
+                </div>
               ) : null}
             </div>
-          </>
+          </div>
         )}
-      </div>
       {!isAdmin && !user?.package_id && (
         <div className="alert-row is-warn mb-4">还没有套餐，订阅里不会有节点。请联系管理员绑定。</div>
       )}
       {error ? <div className="alert-row is-warn mb-4">{error}</div> : null}
 
       {sub && user?.sub_token ? (
-        <div className="card p-5 mb-4">
+        <div className="mp-card mp-subcard p-5 mb-4">
           <SubPanel
             token={user.sub_token}
             rotating={rotating}
@@ -186,9 +190,11 @@ export default function My() {
       ) : null}
 
       {asArray(traffic?.days).length ? (
-        <div className="mb-4">
-          <div className="text-[14px] font-semibold">近 14 日</div>
-          <div className="text-[12px] text-ink-mut mt-1 mb-3">上行 {fmtBytes(dir.up)} · 下行 {fmtBytes(dir.down)}</div>
+        <div className="mp-card p-5 mb-4">
+          <div className="mp-chart-head">
+            <span className="mp-chart-title">近 14 日</span>
+            <span className="mp-chart-sum">上行 {fmtBytes(dir.up)} · 下行 {fmtBytes(dir.down)}（原始）</span>
+          </div>
           <DayLines days={asArray(traffic.days)} />
         </div>
       ) : null}

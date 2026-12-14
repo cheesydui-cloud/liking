@@ -885,18 +885,24 @@ export default function Nodes() {
       ) : null}
       {servers.length > 0 && (() => {
         const srvById = new Map(servers.map(x => [Number(x.id), x]))
-        let online = 0, offline = 0, disabled = 0
+        // v0.10.0 口径对齐实例页：离线只含真离线+故障，未安装、流量已满拆开单列；
+        // 在线率分母剔除停用节点（停用不算离线，也不拉低在线率）。
+        let online = 0, offline = 0, disabled = 0, full = 0, fresh = 0
         for (const x of panel) {
           const st = nodeStatus(x, srvById.get(Number(x.server_id)), { byID })
           if (st === '正常') online += 1
           else if (st === '停用') disabled += 1
+          else if (st === '流量已满') full += 1
+          else if (st === '未安装') fresh += 1
           else offline += 1
         }
+        const rateDenom = panel.length - disabled
+        const extra = [full ? `流量已满 ${full} 个` : '', fresh ? `未安装 ${fresh} 个` : ''].filter(Boolean).join('、')
         return (
           <div className="lk-stats">
             <StatCard label="节点总数" icon="nodes" iconTone="is-ink" value={panel.length} sub={`分布在 ${servers.length} 台实例上${disabled ? ` · 含停用 ${disabled} 个` : ''}`} />
-            <StatCard label="在线" icon="chart" iconTone="is-ok" value={online} valueTone="is-ok" sub={`在线率 ${panel.length ? Math.round(online * 100 / panel.length) : 0}%`} />
-            <StatCard label="离线" icon="warning" iconTone="is-bad" value={offline} valueTone="is-bad" sub={offline ? '需跟进处理' : '全部在线'} />
+            <StatCard label="在线" icon="chart" iconTone="is-ok" value={online} valueTone="is-ok" sub={`在线率 ${rateDenom ? Math.round(online * 100 / rateDenom) : 0}%（停用不计入）`} />
+            <StatCard label="离线" icon="warning" iconTone="is-bad" value={offline} valueTone="is-bad" sub={offline ? `需跟进处理${extra ? ` · 另有${extra}` : ''}` : (extra ? `另有${extra}` : '全部在线')} />
           </div>
         )
       })()}
@@ -909,7 +915,7 @@ export default function Nodes() {
             onChange={setStatusFilter}
             items={(() => {
               const cnt = (pred) => panel.filter(x => { const sv = servers.find(y => Number(y.id) === Number(x.server_id)); return sv && pred(nodeStatus(x, sv, { byID })) }).length
-              return [['','全部',panel.length],['正常','正常',cnt(st=>st==='正常')],['停用','停用',cnt(st=>st==='停用')],['离线','离线',cnt(st=>st==='离线')],['故障','故障',cnt(st=>st==='故障'||st==='流量已满')],['流量已满','流量已满',cnt(st=>st==='流量已满')]]
+              return [['','全部',panel.length],['正常','正常',cnt(st=>st==='正常')],['停用','停用',cnt(st=>st==='停用')],['离线','离线',cnt(st=>st==='离线')],['故障','故障',cnt(st=>st==='故障'||st==='流量已满')],['流量已满','流量已满',cnt(st=>st==='流量已满')],['未安装','未安装',cnt(st=>st==='未安装')]]
             })()}
           />
           {filteredServer ? (
@@ -955,7 +961,9 @@ export default function Nodes() {
             const userForwards = list.filter(x => Number(x.owner_user_id) && Number(x.server_id) === Number(s.id)).length
             const all = panel.filter(x => Number(x.server_id) === Number(s.id))
             const onCount = all.filter(x => nodeStatus(x, s, { byID }) === '正常').length
-            const rate = all.length ? Math.round(onCount / all.length * 100) : 0
+            // v0.10.0：分组在线率分母剔除停用节点，与页头在线率同口径。
+            const rateDenom = all.filter(x => nodeStatus(x, s, { byID }) !== '停用').length
+            const rate = rateDenom ? Math.round(onCount / rateDenom * 100) : 0
             const closed = !!closedGroups[s.id]
             return (
             <section key={s.id} id={`node-group-${s.id}`} className="node-group-card">

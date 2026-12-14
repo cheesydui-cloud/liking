@@ -7,7 +7,7 @@ import { startPoll } from '../lib/poll'
 import { asArray, isAbort } from '../lib/safe'
 import { NodeCard, periodBytes } from '../components/LineCard'
 import {
-  Empty, FilterTabs, Icon, Modal, PageHead, SearchInput, SkeletonRows, StatusWord,
+  Empty, FilterTabs, Icon, Modal, PageHead, SearchInput, SkeletonRows,
 } from '../components/ui'
 
 function groupByServer(list) {
@@ -192,20 +192,23 @@ export default function MyNodes() {
     <div>
       <PageHead
         title="节点"
-        desc="复制的是当前账号的链接。星标后只把常用节点放进订阅；一个都不标则全部可用节点都进。"
+        desc="这些是你套餐里能用的节点。复制的是你自己的链接；标星后只让标星的进订阅，一个都不标则全部进。"
         actions={inSub.some(n => n.uri) ? (
-          <button type="button" className="btn-ghost" onClick={copyAll}>复制进订阅的链接</button>
+          <button type="button" className="mp-btn-pri" onClick={copyAll}>复制进订阅的链接</button>
         ) : null}
       />
       {error ? <div className="alert-row is-warn mb-4">{error}</div> : null}
       {nodes.length > 0 || q || kind ? (
-        <div className="flex flex-col sm:flex-row gap-2 mb-3">
+        <div className="mp-filterrow flex flex-col sm:flex-row gap-2 mb-3">
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="搜索名称 / 实例 / 地址" />
           <FilterTabs
             value={kind}
             onChange={setKind}
             items={[['','全部'],['direct','直连'],['chain','中转']]}
           />
+          <span className="mp-fnote max-sm:hidden">
+            {starring ? `星标 ${starred.length} 个进订阅，其余不进` : '未标星，下面全部进订阅'}
+          </span>
         </div>
       ) : null}
 
@@ -221,15 +224,12 @@ export default function MyNodes() {
         </div>
       ) : (
         <div>
-          <div className="text-[13px] text-ink-soft mb-3">
-            {starring ? `星标 ${starred.length} 个进订阅，其余不进。` : '未标星，下面全部进订阅。'}
-          </div>
           {inGroups.map(g => (
             <section key={`in-${g.id}`} className="node-cluster">
-              <div className="node-cluster-head">
-                <span className="machine-name truncate">{g.name}</span>
-                <StatusWord online={g.online} />
-                <span className="node-cluster-count">{g.nodes.length} 个</span>
+              <div className="mp-ghead">
+                <span className={`mp-pill ${g.online ? 'is-ok' : 'is-off'}`}><i aria-hidden="true" />{g.online ? '在线' : '离线'}</span>
+                <span className="mp-gname truncate">{g.name}</span>
+                <span className="mp-count">{g.nodes.length} 个节点</span>
               </div>
               <div className="machine-grid">
                 {g.nodes.map(n => (
@@ -240,20 +240,21 @@ export default function MyNodes() {
           ))}
           {outGroups.length > 0 ? (
             <div className="mt-6">
-              <div className="node-cluster-head">
-                <span className="machine-name">未进订阅</span>
-                <span className="node-cluster-count">{outSub.length} 个</span>
+              <div className="mp-sechead">
+                <span className="mp-secname">未进订阅</span>
+                <span className="mp-count">{outSub.length} 个</span>
+                <span className="mp-note text-[12px] text-ink-mut">标星后才会进订阅，卡片弱化显示</span>
               </div>
               {outGroups.map(g => (
                 <section key={`out-${g.id}`} className="node-cluster">
-                  <div className="node-cluster-head">
-                    <span className="machine-name truncate">{g.name}</span>
-                    <StatusWord online={g.online} />
-                    <span className="node-cluster-count">{g.nodes.length} 个</span>
+                  <div className="mp-ghead">
+                    <span className={`mp-pill ${g.online ? 'is-ok' : 'is-off'}`}><i aria-hidden="true" />{g.online ? '在线' : '离线'}</span>
+                    <span className="mp-gname truncate">{g.name}</span>
+                    <span className="mp-count">{g.nodes.length} 个节点</span>
                   </div>
                   <div className="machine-grid">
                     {g.nodes.map(n => (
-                      <NodeCard key={n.id} n={n} starBusy={starBusy} onStar={toggleStar} onCopy={copyNode} />
+                      <NodeCard key={n.id} n={n} starBusy={starBusy} onStar={toggleStar} onCopy={copyNode} dim />
                     ))}
                   </div>
                 </section>
@@ -265,26 +266,24 @@ export default function MyNodes() {
 
       {ready && hidden.length > 0 ? (
         <div className="mt-6">
-          <div className="node-cluster-head">
-            <button type="button" className="row-act" onClick={() => setOpenHidden(v => !v)}>
-              {openHidden ? '收起' : '不可用'}：{hidden.length} 个（{hiddenSummary(hidden)}）
-            </button>
-          </div>
+          <button type="button" className="mp-sechead" onClick={() => setOpenHidden(v => !v)} aria-expanded={openHidden}>
+            <span className="mp-secname">不可用</span>
+            <span className="mp-count">{hidden.length} 个</span>
+            <span className="text-[12px] text-ink-mut">{hiddenSummary(hidden)}，{openHidden ? '点开收起' : '点开看明细'}</span>
+          </button>
           {openHidden ? (
             <div className="machine-grid">
               {hidden.map(h => (
-                <div key={h.id} className="machine is-static is-off">
-                  <div className="machine-head">
+                <div key={h.id} className="mp-card mp-ncard is-dim">
+                  <div className="mp-ntop">
                     <div className="min-w-0 flex-1">
-                      <div className="machine-title">
-                        <span className="machine-name truncate">{h.name}</span>
-                        <span className="status-word is-mute">{h.reason}</span>
-                      </div>
-                      <div className="machine-host">
-                        <span className="machine-host-addr">{h.server_name || '未知实例'}</span>
+                      <div className="mp-nm truncate" title={h.name}>{h.name}</div>
+                      <div className="mp-tags">
+                        <span className="mp-pill is-off"><i aria-hidden="true" />{h.reason}</span>
                       </div>
                     </div>
                   </div>
+                  <div className="mp-addr">{h.server_name || '未知实例'}</div>
                 </div>
               ))}
             </div>

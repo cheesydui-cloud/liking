@@ -6,7 +6,7 @@ import { landingSummary } from '../lib/share'
 import { createOpLock } from '../lib/opLock'
 import { asArray } from '../lib/safe'
 import { useDialog, useToast, useUser } from '../components/Layout'
-import { Badge, Empty, Field, Icon, Modal, MoreMenu, PageHead, SkeletonRows } from '../components/ui'
+import { Empty, Field, Icon, Modal, MoreMenu, PageHead, SkeletonRows } from '../components/ui'
 
 const emptyForm = {
   entry_inbound_id: 0,
@@ -266,7 +266,7 @@ export default function Transit() {
         title="中转"
         desc="用套餐授权的机器做入口，落地和目标由你填。这些转发只在这个账号里，流量也算在这个账号上。"
         actions={
-          <button type="button" className="btn-primary" onClick={openCreate} disabled={!entries.length || atCap}>
+          <button type="button" className="mp-btn-pri" onClick={openCreate} disabled={!entries.length || atCap}>
             <Icon name="plus" size={15} /> 新建
           </button>
         }
@@ -282,7 +282,7 @@ export default function Transit() {
         <div>
           {entries.length ? (
             <div className="text-[13px] text-ink-soft mb-3">
-              可用入口 {entries.length} 个{atCap ? `，已到 ${max} 条上限` : `，还可以建 ${Math.max(0, max - forwards.length)} 条`}
+              可用入口 {entries.length} 个{atCap ? `，已到 ${max} 条上限` : `，还可以建 ${Math.max(0, max - forwards.length)} 条（上限 ${max} 条）`}
             </div>
           ) : (
             <div className="alert-row is-warn mb-4">入口授权已取消。已有的中转已停，重新授权后会自动恢复。</div>
@@ -290,7 +290,7 @@ export default function Transit() {
           {forwards.length === 0 ? (
             <div className="card overflow-hidden">
               <Empty title="还没有中转" hint="新建一条链式，或把一个端口转到你自己的地址。" action={
-                <button type="button" className="btn-primary" onClick={openCreate}><Icon name="plus" size={15} /> 新建</button>
+                <button type="button" className="mp-btn-pri" onClick={openCreate}><Icon name="plus" size={15} /> 新建</button>
               } />
             </div>
           ) : (
@@ -324,17 +324,22 @@ export default function Transit() {
                   </span>
                 )
                 return (
-                <article key={row.id} className="card" style={{ padding: '18px 20px', marginBottom: 16, background: row.enabled ? undefined : '#FAFAFB' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    <span className="machine-name truncate" style={{ fontSize: 18, minWidth: 0 }} title={cardTitle(row, packageName)}>{cardTitle(row, packageName)}</span>
-                    <Badge tone="muted">{row.kind === 'port' ? '端口' : '链式'}</Badge>
-                    {row.auth_hold ? <Badge tone="warn">已取消授权</Badge> : null}
-                    {!row.enabled && !row.auth_hold ? <Badge tone="muted">停用</Badge> : null}
+                <article key={row.id} className="mp-card mp-tcard" style={{ marginBottom: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
+                    <span className="mp-tname truncate" style={{ minWidth: 0 }} title={cardTitle(row, packageName)}>{cardTitle(row, packageName)}</span>
+                    <span className="mp-badge-kind">{row.kind === 'port' ? '端口' : '链式'}</span>
+                    {row.auth_hold ? (
+                      <span className="mp-pill is-warn"><i aria-hidden="true" />已取消授权</span>
+                    ) : row.enabled ? (
+                      <span className="mp-pill is-ok"><i aria-hidden="true" />启用中</span>
+                    ) : (
+                      <span className="mp-pill is-off"><i aria-hidden="true" />停用</span>
+                    )}
                     <span style={{ marginLeft: 'auto', flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
                       {row.kind === 'port' ? (
-                        <button type="button" className="row-act" disabled={!connectAddr(row)} onClick={() => copyAddr(row)}>复制地址</button>
+                        <button type="button" className="mp-btn mp-head-act" disabled={!connectAddr(row)} onClick={() => copyAddr(row)}>复制地址</button>
                       ) : null}
-                      <button type="button" className="row-act" disabled={!on || probe?.state === 'busy'} onClick={() => probeLatency(row)}>
+                      <button type="button" className="mp-btn mp-head-act" disabled={!on || probe?.state === 'busy'} onClick={() => probeLatency(row)}>
                         {probe?.state === 'busy' ? '测…' : probe ? '重新测' : '测延迟'}
                       </button>
                       <MoreMenu
@@ -349,8 +354,8 @@ export default function Transit() {
                       />
                     </span>
                   </div>
-                  <div className="truncate" style={{ fontSize: 13, color: 'var(--color-ink-mut)', marginTop: 4 }} title={`${packageName} · ${protoShort(row.entry_profile || row.profile)} :${row.port}`}>
-                    {packageName} · {protoShort(row.entry_profile || row.profile)} :{row.port}{row.kind === 'port' ? ' · 不进订阅' : ''}
+                  <div className="mp-tsub" title={`${packageName} · ${protoShort(row.entry_profile || row.profile)} :${row.port} · ${row.kind === 'port' ? '不进订阅' : '会进订阅'}`}>
+                    {packageName} · {protoShort(row.entry_profile || row.profile)} :{row.port} · {row.kind === 'port' ? '不进订阅' : '会进订阅'}
                   </div>
                   <div style={{ marginTop: 14, padding: '14px 16px', background: 'linear-gradient(180deg,#FDFDFE,#F5F7FA)', border: '1px solid #E8ECF0', borderRadius: 14, ...(on ? null : { opacity: 0.55 }) }}>
                     {/* 横排（≥640px） */}
@@ -363,8 +368,8 @@ export default function Transit() {
                       </span>
                       {pill('landing', landName)}
                       <span style={{ marginLeft: 18, flex: 'none', textAlign: 'right' }}>
-                        <span style={{ display: 'block', fontSize: 18, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: latColor }}>{on ? latText : '—'}</span>
-                        <span style={{ display: 'block', fontSize: 12, color: 'var(--color-ink-mut)', marginTop: 2 }}>{on ? '入口到落地' : '停用中'}</span>
+                        <span style={{ display: 'block', fontSize: 19, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: latColor }}>{on ? latText : '—'}</span>
+                        <span style={{ display: 'block', fontSize: 12, color: 'var(--color-ink-mut)', marginTop: 2 }}>{on ? (row.kind === 'port' ? '入口到目标' : '入口到落地') : '停用中'}</span>
                       </span>
                     </div>
                     {/* 纵排（<640px） */}
@@ -379,14 +384,24 @@ export default function Transit() {
                       </span>
                       <span style={{ display: 'flex' }}>{pill('landing', landName)}</span>
                       <span style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
-                        <span style={{ fontSize: 12, color: 'var(--color-ink-mut)' }}>{on ? '入口到落地' : '停用中'}</span>
-                        <span style={{ fontSize: 18, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: latColor }}>{on ? latText : '—'}</span>
+                        <span style={{ fontSize: 12, color: 'var(--color-ink-mut)' }}>{on ? (row.kind === 'port' ? '入口到目标' : '入口到落地') : '停用中'}</span>
+                        <span style={{ fontSize: 19, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: latColor }}>{on ? latText : '—'}</span>
                       </span>
                     </div>
+                  </div>
+                  {/* 手机动作行（≤639px 显示，稿 transit-390）：整行 48px 大按钮 */}
+                  <div className="mp-tacts">
+                    {row.kind === 'port' ? (
+                      <button type="button" className="mp-btn" disabled={!connectAddr(row)} onClick={() => copyAddr(row)}>复制地址</button>
+                    ) : null}
+                    <button type="button" className="mp-btn" disabled={!on || probe?.state === 'busy'} onClick={() => probeLatency(row)}>
+                      {probe?.state === 'busy' ? '测…' : probe ? '重新测' : '测延迟'}
+                    </button>
                   </div>
                 </article>
                 )
               })}
+              <p className="mp-tfoot">链式中转会进你的订阅；端口中转不进订阅，用「复制地址」拿连接地址。延迟是点「测延迟」的实测值，没测过显示未检测。</p>
             </div>
           )}
         </div>
