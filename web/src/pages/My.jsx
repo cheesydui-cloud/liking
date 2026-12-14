@@ -58,7 +58,7 @@ export default function My() {
       throw e
     }
     setReady(true)
-  }, 5000), [])
+  }, 15000), [])
 
   const used = traffic ? (Number(traffic.billed_bytes) || 0) : billedBytes(user)
   const cap = traffic ? (Number(traffic.traffic_cap) || 0) : (user?.traffic_cap || 0)

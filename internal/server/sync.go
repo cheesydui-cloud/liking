@@ -112,7 +112,11 @@ func (s *Server) syncLoop(id int64) {
 	for {
 		s.kickMu.Lock()
 		if !s.kickWant[id] {
-			s.kickRun[id] = false
+			// v0.11.0 #20: drop the bookkeeping entries entirely
+			// instead of leaving false entries per server forever
+			// (syncIdle reads absent keys as false, same result).
+			delete(s.kickWant, id)
+			delete(s.kickRun, id)
 			s.kickMu.Unlock()
 			return
 		}
@@ -234,7 +238,7 @@ func (s *Server) enforceOnce() {
 		}
 		var pkg *db.Package
 		if u.PackageID != nil {
-			pkg, _ = db.GetPackage(s.DB, *u.PackageID)
+			pkg = provCtx.Package(s.DB, *u.PackageID)
 		}
 		if shouldResetAt(u, pkg, nowT) {
 			// BUG-06: if the reset did not land, the in-memory user
@@ -304,10 +308,6 @@ func (s *Server) renewDueCerts() {
 	if changed {
 		s.syncAll()
 	}
-}
-
-func shouldReset(u *db.User, pkg *db.Package, now int64) bool {
-	return shouldResetAt(u, pkg, time.Unix(now, 0))
 }
 
 func shouldResetAt(u *db.User, pkg *db.Package, t time.Time) bool {

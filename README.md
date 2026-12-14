@@ -71,10 +71,10 @@ liking-upgrade
 指定版本：
 
 ```bash
-liking-upgrade --release v0.10.1
+liking-upgrade --release v0.11.0
 ```
 
-Docker 安装之后同样用 `liking-upgrade`。要钉版本就写成 `liking-upgrade docker --release v0.10.1`。
+Docker 安装之后同样用 `liking-upgrade`。要钉版本就写成 `liking-upgrade docker --release v0.11.0`。
 
 只更新安装脚本本身：
 

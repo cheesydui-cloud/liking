@@ -33,6 +33,9 @@ type Server struct {
 	backupMu     sync.Mutex
 	metricsMu    sync.Mutex // stage-3 per-minute metrics throttle
 	metricsMin   map[int64]int64
+	probeBufMu   sync.Mutex // v0.11.0 #20: scheduler-round probe sample buffer
+	probeBuf     []db.ProbeSample
+	probeBatch   bool
 	pipelineHour int64 // last hour CleanupPipeline ran for
 
 	upgMu  sync.Mutex // latest batch agent-upgrade job (v0.8.2 async upgrades)
@@ -68,6 +71,14 @@ func New(d *sql.DB) (*Server, error) {
 	hub.OnTrafficUpdate = func(userID int64) {
 		u, err := db.GetUser(d, userID)
 		if err != nil {
+			return
+		}
+		// v0.11.0 #6: cheap fail-safe precheck. UserNeedsProvision can
+		// only be true when access is NOT ok (an enabled client that
+		// must come down); when the freshly loaded user is certainly
+		// access-ok, the full check (~7 queries) is skipped. Anything
+		// uncertain falls through to the full check.
+		if db.UserAccessCertainlyOK(u) {
 			return
 		}
 		need, err := db.UserNeedsProvision(d, u)
@@ -111,6 +122,7 @@ func (s *Server) Router() http.Handler {
 	r := chi.NewRouter()
 	r.Use(bodyReadDeadline)
 	r.Use(middleware.Recoverer)
+	r.Use(gzipMiddleware)
 	r.Use(trustedForwarded)
 	r.Use(secureHeaders)
 
@@ -153,6 +165,7 @@ func (s *Server) Router() http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAdmin)
 			r.Get("/api/dashboard", s.handleDashboard)
+			r.Get("/api/alert-count", s.handleAlertCount)
 			r.Post("/api/todos/dismiss", s.handleDismissTodo)
 			r.Post("/api/todos/restore", s.handleRestoreTodo)
 			r.Get("/api/todos/dismissals", s.handleListTodoDismissals)
@@ -198,6 +211,7 @@ func (s *Server) Router() http.Handler {
 
 			r.Get("/api/inbounds", s.handleListInbounds)
 			r.Post("/api/inbounds", s.handleCreateInbound)
+			r.Get("/api/inbounds/{id}", s.handleGetInbound)
 			r.Get("/api/inbounds/{id}/share", s.handleInboundShare)
 			r.Post("/api/inbounds/{id}/probe", s.handleInboundProbe)
 			r.Post("/api/inbounds/{id}/hop-probe", s.handleInboundHopProbe)

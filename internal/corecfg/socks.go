@@ -78,14 +78,3 @@ func clientSocksUser(c *db.Client) string {
 	}
 	return strings.TrimSpace(c.Username)
 }
-
-func socksExit(entry *db.Inbound) (*SocksTarget, error) {
-	if entry == nil {
-		return nil, nil
-	}
-	uri := strings.TrimSpace(entry.ExitURI)
-	if uri == "" {
-		return nil, nil
-	}
-	return ParseSocksURI(uri)
-}

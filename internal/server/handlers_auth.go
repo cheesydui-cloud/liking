@@ -390,6 +390,26 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleAlertCount (v0.11.0 #9) is the sidebar badge's lightweight
+// source: it runs only the alert computation the dashboard runs,
+// without the dashboard's traffic series, quota totals and todos.
+// The badge polls it every 120s instead of pulling all of /dashboard
+// every 60s.
+func (s *Server) handleAlertCount(w http.ResponseWriter, r *http.Request) {
+	servers, err := db.ListServers(s.DB)
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, "读取失败")
+		return
+	}
+	users, err := db.ListUsers(s.DB)
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, "读取失败")
+		return
+	}
+	items, _ := dashboardAlerts(s.DB, servers, users)
+	jsonOK(w, map[string]any{"count": len(items)})
+}
+
 func (s *Server) handleProfiles(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, map[string]any{"profiles": corecfgCatalog()})
 }

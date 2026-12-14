@@ -3,7 +3,6 @@ package corecfg
 import (
 	"database/sql"
 	"fmt"
-	"sort"
 	"strings"
 
 	"liking/internal/db"
@@ -127,43 +126,6 @@ func buildSingbox(inbounds []*db.Inbound, clients map[int64][]*db.Client, certs 
 	}
 	_ = statsPort
 	return cfg, nil
-}
-
-func singStatUsers(inbounds []*db.Inbound, clients map[int64][]*db.Client) []string {
-	seen := map[string]struct{}{}
-	var out []string
-	add := func(name string) {
-		name = strings.TrimSpace(name)
-		if name == "" || strings.HasPrefix(name, "relay.") {
-			return
-		}
-		if _, ok := seen[name]; ok {
-			return
-		}
-		seen[name] = struct{}{}
-		out = append(out, name)
-	}
-	for _, in := range inbounds {
-		if in == nil || in.Core != CoreSingbox || !in.Enabled {
-			continue
-		}
-		for _, c := range clients[in.ID] {
-			if c == nil || !c.Enabled {
-				continue
-			}
-			switch in.Profile {
-			case ProfileSOCKS5:
-				add(clientSocksUser(c))
-			case ProfileAnyTLS, ProfileHysteria2:
-				add(c.Email)
-			}
-		}
-	}
-	sort.Strings(out)
-	if out == nil {
-		out = []string{}
-	}
-	return out
 }
 
 func singInbound(in *db.Inbound, clients []*db.Client, certs map[int64]*db.Certificate, byID map[int64]*db.Inbound) (map[string]any, error) {

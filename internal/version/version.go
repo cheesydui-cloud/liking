@@ -1,7 +1,7 @@
 package version
 
 // Version is the panel/agent release string. Install and hello frames report it.
-const Version = "0.10.1"
+const Version = "0.11.0"
 
 // VersionMarkerPrefix is searched for in the agent file. A bare version is not
 // enough: the linker glues adjacent rodata, so v0.3.0's only copy of "0.3.0"
@@ -11,7 +11,7 @@ const VersionMarkerPrefix = "liking-version="
 
 // VersionMarker is one string literal. A const concatenation can be split, and
 // then the agent file would not contain the bytes the panel looks for.
-const VersionMarker = "liking-version=0.10.1"
+const VersionMarker = "liking-version=0.11.0"
 
 // linkedMarker is read at init so the linker keeps VersionMarker in every
 // binary that imports this package. A const-only use can be folded away.
@@ -26,6 +26,18 @@ func init() {
 	}
 }
 
+// v0.11.0: the optimization-scan release — all 20 scan items plus the
+// two incidental bugs (phantom loadMetrics call on the servers page,
+// certificate "Infinity days" on the settings page). Hot paths gain
+// indexes (migration 0035) and batch loaders; traffic detail is kept
+// 13 months with monthly rollups kept forever (migration 0036, totals
+// unchanged); polling is throttled and the inbound list ships slim
+// settings with an on-demand detail endpoint; the app gzips its own
+// responses; fonts are re-sliced by frequency; dead code and kit shim
+// files are removed; big files split by domain. Agent side: committed
+// stats-state flushes are throttled (pending frames still write
+// immediately) and core logs rotate in the watchdog loop.
+//
 // v0.10.1: hotfix — DayLines legend swatches were dyed by the global
 // bar-chart skin (up orange / down grey) while the lines are up green /
 // down orange-red, so the subscribe chart legend labelled the lines

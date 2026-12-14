@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -103,12 +102,3 @@ func MustCode(secret string, t time.Time) string {
 	}
 	return c
 }
-
-func ValidSecret(secret string) bool {
-	_, err := decodeSecret(secret)
-	return err == nil && len(secret) >= 16
-}
-
-func Counter(t time.Time) uint64 { return uint64(t.Unix() / step) }
-
-func FormatCode(n uint32) string { return strconv.FormatInt(int64(n), 10) }

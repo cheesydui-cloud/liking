@@ -161,7 +161,6 @@ export default function Servers() {
         if (seq !== listSeq.current) return
         setList(prev => putList('servers', order.applyIncoming(prev, asArray(a.servers), started), g))
         setIns(putList('inbounds', asArray(b.inbounds), g))
-        await loadMetrics(signal)
         setPollErr('')
         setLoadErr('')
       } catch (e) {
@@ -169,7 +168,7 @@ export default function Servers() {
         setPollErr('实时刷新失败，显示的是上次成功数据')
         throw e
       }
-    }, 5000, { immediate: false })
+    }, 15000, { immediate: false })
   }, [])
   useEffect(() => () => { if (reloadTimer.current) clearTimeout(reloadTimer.current) }, [])
 

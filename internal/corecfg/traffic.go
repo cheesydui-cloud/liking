@@ -35,10 +35,6 @@ func ForwardProto(profile, network string) string {
 	}
 }
 
-func ForwardProtoWants(proto, part string) bool {
-	return proto == part || proto == "tcp+udp"
-}
-
 // DialHost picks the address the previous machine should connect to.
 func DialHost(explicit, publicHost string) string {
 	if h := strings.TrimSpace(explicit); h != "" {

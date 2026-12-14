@@ -39,7 +39,7 @@ export default function MyForwards() {
       throw e
     }
     setReady(true)
-  }, 5000), [])
+  }, 15000), [])
 
   const nodes = asArray(payload.nodes)
   const starred = asArray(payload.starred)

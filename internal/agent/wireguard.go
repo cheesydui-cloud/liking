@@ -564,33 +564,6 @@ func (c *Cores) wgEmailDeltas(raw []wsproto.WGPeerStat) ([]wsproto.Sample, map[s
 	return deltas, next, true
 }
 
-func (c *Cores) peekWireGuard() ([]wsproto.Sample, map[string]bytePair, bool) {
-	c.mu.Lock()
-	iface := c.wgIface
-	peers := c.wgPeers
-	byIP := c.wgPeerIP
-	prev := c.wgLast
-	c.mu.Unlock()
-	if iface == "" || len(peers) == 0 {
-		return nil, nil, false
-	}
-	bin := lookBin("wg")
-	if bin == "" {
-		return nil, nil, false
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, bin, "show", iface, "dump").Output()
-	if err != nil {
-		noteStatsFail("wireguard", err)
-		return nil, nil, false
-	}
-	cum := parseWGDump(string(out), peers, byIP)
-	// A wg-quick bounce resets counters. Bill only growth after the new baseline.
-	deltas, next := flowDeltas(prev, cum)
-	return deltas, next, true
-}
-
 func parseWGDump(dump string, peers, byIP map[string]string) []wsproto.Sample {
 	var out []wsproto.Sample
 	for _, p := range parseWGPeerDump(dump) {

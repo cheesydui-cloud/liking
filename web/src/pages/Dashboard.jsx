@@ -6,6 +6,7 @@ import { startPoll } from '../lib/poll'
 import { asArray, isAbort } from '../lib/safe'
 import { DayBars, Empty, FilterTabs, HourArea, Icon, PageHead, SkeletonRows, fmtBps, fmtBytes } from '../components/ui'
 import { alertCardParts } from '../lib/alerts'
+import { certDaysLeft } from '../lib/display'
 
 function alertItemsOf(d) {
   if (Array.isArray(d.alert_items) && d.alert_items.length) return d.alert_items
@@ -113,12 +114,7 @@ export default function Dashboard() {
   const todayTotal = todayRow ? (Number(todayRow.up) || 0) + (Number(todayRow.down) || 0) : (d.today_bytes || 0)
   const ydayTotal = ydayRow ? (Number(ydayRow.up) || 0) + (Number(ydayRow.down) || 0) : 0
   const deltaPct = ydayTotal > 0 ? Math.round(((todayTotal - ydayTotal) / ydayTotal) * 100) : null
-  const certDays = (() => {
-    if (!health?.certs?.length) return null
-    const exps = health.certs.map(c => Number(c.expires_at || c.not_after || 0)).filter(Boolean)
-    if (!exps.length) return null
-    return Math.floor((Math.min(...exps) * 1000 - Date.now()) / 86400000)
-  })()
+  const certDays = certDaysLeft(health?.certs)
   const visibleAlerts = showAllAlerts ? alerts : alerts.slice(0, 5)
   const sparkVals = dayRows.slice(-14).map(x => (Number(x.up) || 0) + (Number(x.down) || 0))
   const now = new Date()

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"liking/internal/corecfg"
 	"liking/internal/db"
 	"liking/internal/version"
 )
@@ -518,67 +517,6 @@ func tgOnlineWord(online int) string {
 	return "离线"
 }
 
-func tgProfileLabel(profile string) string {
-	switch profile {
-	case corecfg.ProfileMieru:
-		return "Mieru"
-	case corecfg.ProfileHysteria2:
-		return "Hysteria2"
-	case corecfg.ProfileWireGuard:
-		return "WireGuard"
-	case corecfg.ProfileSOCKS5:
-		return "SOCKS5"
-	case corecfg.ProfileSS2022:
-		return "SS2022"
-	case corecfg.ProfileAnyTLS:
-		return "AnyTLS"
-	case corecfg.ProfileTrojanTLS:
-		return "Trojan"
-	case corecfg.ProfileVLESSReality, corecfg.ProfileVLESSRealityVision, corecfg.ProfileVLESSXHTTP, corecfg.ProfileVLESSXHTTPReality:
-		return "VLESS"
-	default:
-		if strings.TrimSpace(profile) == "" {
-			return "节点"
-		}
-		return profile
-	}
-}
-
-func (s *Server) tgWeekText(u *db.User) string {
-	if u == nil {
-		return "还没有绑定"
-	}
-	from, to := dayRangeDB(s.DB, 7)
-	days, err := db.TrafficSeries(s.DB, from, to, u.ID, 0)
-	if err != nil {
-		return "近 7 日查询失败"
-	}
-	filled := db.FillTrafficDays(from, to, days)
-	now := db.ClockNow(s.DB)
-	today := now.Format("2006-01-02")
-	yesterday := now.AddDate(0, 0, -1).Format("2006-01-02")
-	var b strings.Builder
-	b.WriteString("近 7 日")
-	var up, down int64
-	for _, p := range filled {
-		up += p.Up
-		down += p.Down
-		label := p.Day
-		if len(label) >= 10 {
-			label = label[5:10]
-		}
-		switch p.Day {
-		case today:
-			label = "今天"
-		case yesterday:
-			label = "昨天"
-		}
-		fmt.Fprintf(&b, "\n%s %s", label, tgBytes(p.Up+p.Down))
-	}
-	fmt.Fprintf(&b, "\n合计 %s · 上行 %s · 下行 %s", tgBytes(up+down), tgBytes(up), tgBytes(down))
-	return b.String()
-}
-
 func (s *Server) tgOverviewText() string {
 	list, err := db.ListServers(s.DB)
 	online, total := 0, 0
@@ -824,11 +762,6 @@ func (s *Server) tgUserListCard(title, empty string, match func(*db.User, time.T
 
 func (s *Server) tgExpireAlert(u *db.User, delta int) (string, *tgMarkup) {
 	text, _ := s.tgExpireTexts(u, delta)
-	return text, tgViewUser(u.ID)
-}
-
-func (s *Server) tgTrafficAlert(u *db.User, ratio int, restored bool) (string, *tgMarkup) {
-	text, _ := s.tgTrafficTexts(u, ratio, restored)
 	return text, tgViewUser(u.ID)
 }
 

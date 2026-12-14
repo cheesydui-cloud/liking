@@ -259,13 +259,12 @@ export function Layout({ children }) {
   useEffect(() => {
     if (!isAdmin) return
     let live = true
-    const loadAlerts = () => api.get('/dashboard').then(d => {
+    const loadAlerts = () => api.get('/alert-count').then(d => {
       if (!live) return
-      const n = Array.isArray(d.alert_items) ? d.alert_items.length : asArray(d.alerts).length
-      setAlertCount(n)
+      setAlertCount(Number(d.count) || 0)
     }).catch(() => {})
     loadAlerts()
-    const t = setInterval(loadAlerts, 60000)
+    const t = setInterval(loadAlerts, 120000)
     return () => { live = false; clearInterval(t) }
   }, [isAdmin, loc.pathname])
   useEffect(() => {

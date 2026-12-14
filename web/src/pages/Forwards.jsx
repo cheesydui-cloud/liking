@@ -682,7 +682,7 @@ function ForwardsPanel() {
         setPollErr('实时刷新失败，显示的是上次成功数据')
         throw e
       }
-    }, 5000, { immediate: false })
+    }, 15000, { immediate: false })
   }, [])
 
   const byID = useMemo(() => {
@@ -748,10 +748,17 @@ function ForwardsPanel() {
     })
     setOpen(true)
   }
-  const startEdit = (inb) => {
+  const startEdit = async (inb) => {
     setTrafficEditId(0)
     setEditId(inb.id)
-    setF(formFromInbound(inb))
+    // v0.11.0 #9: list rows carry only structural settings keys; the
+    // edit form needs the full settings, fetched on demand.
+    let full = inb
+    try {
+      const d = await api.get(`/inbounds/${inb.id}`)
+      if (d.inbound) full = d.inbound
+    } catch {}
+    setF(formFromInbound(full))
     setOpen(true)
   }
   const startEditTraffic = (fw) => {
@@ -815,7 +822,7 @@ function ForwardsPanel() {
     return parts.filter(Boolean).join(' → ')
   }
 
-  const bodyFromForm = () => {
+  const bodyFromForm = (detailOf) => {
     const kind = f.kind
     if (kind === 'port') {
       return {
@@ -835,9 +842,9 @@ function ForwardsPanel() {
         exit_uri: '',
       }
     }
-    const template = cloning ? byID.get(Number(f.entry_id)) : null
+    const template = cloning ? (detailOf?.(Number(f.entry_id)) || byID.get(Number(f.entry_id))) : null
     if (cloning && !template) return null
-    const existing = editId ? inboundSettings(byID.get(Number(editId))) : {}
+    const existing = editId ? inboundSettings(detailOf?.(Number(editId)) || byID.get(Number(editId))) : {}
     const settings = template ? cloneEntrySettings(template) : { ...existing }
     const profile = template ? template.profile : f.profile
     const serverId = template ? template.server_id : f.server_id
@@ -991,7 +998,15 @@ function ForwardsPanel() {
         }))) return
       }
     }
-    const body = bodyFromForm()
+    const detailCache = {}
+    const wantDetail = wasEdit ? Number(editId) : (cloning ? Number(f.entry_id) : 0)
+    if (wantDetail) {
+      try {
+        const d = await api.get(`/inbounds/${wantDetail}`)
+        if (d.inbound) detailCache[wantDetail] = d.inbound
+      } catch {}
+    }
+    const body = bodyFromForm((id) => detailCache[id])
     if (!body) { toast('请选择要沿用的节点', 'error'); return }
     setBusy(true)
     try {
@@ -1023,7 +1038,6 @@ function ForwardsPanel() {
           name: inb.name,
           port: inb.port,
           listen: inb.listen,
-          settings: inb.settings,
           line_kind: inb.line_kind,
           exit_inbound_id: inb.exit_inbound_id || 0,
           exit_uri: inb.exit_uri || '',

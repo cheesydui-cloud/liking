@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"sort"
+	"strconv"
 	"time"
 )
 
@@ -19,7 +20,12 @@ const (
 	probeRawRetention    = 7 * 24 * time.Hour  // raw probe rows
 	probeRollupRetention = 90 * 24 * time.Hour // hourly aggregates
 	statsFrameRetention  = 72 * time.Hour      // T-01 stats frame dedupe records
-	metricsRetention     = 30 * 24 * time.Hour // per-minute server metrics
+
+	// v0.11.0 #5: traffic_daily keeps 13 months of daily detail; older
+	// months are folded into traffic_monthly before deletion so lifetime
+	// totals stay exact. The audit log keeps the same 13-month window.
+	trafficDetailMonths = 13
+	metricsRetention    = 14 * 24 * time.Hour // per-minute server metrics (v0.11.0 #16: 30d -> 14d halves steady-state rows)
 )
 
 // ProbeSample is one recorded probe outcome.
@@ -49,6 +55,46 @@ func InsertProbeResult(d *sql.DB, s ProbeSample) error {
 	_, err := d.Exec(`INSERT INTO probe_results(target_type, target_id, hop_index, ts, ok, latency_ms, err)
 		VALUES(?, ?, ?, ?, ?, ?, ?)`, s.TargetType, s.TargetID, s.HopIndex, s.TS, ok, s.LatencyMS, s.Err)
 	return err
+}
+
+// InsertProbeResults appends a whole round of probe rows in ONE
+// transaction (v0.11.0 #20). The scheduler used to autocommit every
+// sample (60–100 single writes per round); semantics per row match
+// InsertProbeResult exactly, and the batch is best-effort like the
+// single-row path.
+func InsertProbeResults(d *sql.DB, samples []ProbeSample) error {
+	if d == nil || len(samples) == 0 {
+		return nil
+	}
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`INSERT INTO probe_results(target_type, target_id, hop_index, ts, ok, latency_ms, err)
+		VALUES(?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	now := time.Now().Unix()
+	for _, smp := range samples {
+		if smp.TargetType == "" || smp.TargetID == 0 {
+			continue
+		}
+		ts := smp.TS
+		if ts == 0 {
+			ts = now
+		}
+		ok := 0
+		if smp.OK {
+			ok = 1
+		}
+		if _, err := stmt.Exec(smp.TargetType, smp.TargetID, smp.HopIndex, ts, ok, smp.LatencyMS, smp.Err); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // ProbeAvailability aggregates one target over the last windowHours,
@@ -314,6 +360,60 @@ func nullF(p *float64) sql.NullFloat64 {
 	return sql.NullFloat64{Float64: *p, Valid: true}
 }
 
+// ServerMetricsDownsampled (v0.11.0 #13) aggregates minute rows into
+// at most maxPoints time buckets in SQL instead of loading the whole
+// window into memory. Bucket values are averages over the bucket's
+// minutes (NULLs ignored, matching how the old sample-picking
+// downsample read on sparse data); up/down rates are averaged too.
+// Bucket width is a whole number of minutes, at least one.
+func ServerMetricsDownsampled(d *sql.DB, serverID int64, since int64, maxPoints int) ([]ServerMetric, error) {
+	if maxPoints <= 0 {
+		maxPoints = 160
+	}
+	now := time.Now().Unix()
+	windowMin := int((now - since) / 60)
+	if windowMin < 1 {
+		windowMin = 1
+	}
+	bucketMin := (windowMin + maxPoints - 1) / maxPoints
+	if bucketMin < 1 {
+		bucketMin = 1
+	}
+	bucketSec := int64(bucketMin) * 60
+	rows, err := d.Query(`SELECT (ts_min / ?) * ? AS bucket,
+		AVG(cpu_pct), AVG(mem_pct), AVG(load1),
+		CAST(AVG(up_bps) AS INTEGER), CAST(AVG(down_bps) AS INTEGER)
+		FROM server_metrics_min WHERE server_id = ? AND ts_min >= ?
+		GROUP BY bucket ORDER BY bucket`, bucketSec, bucketSec, serverID, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ServerMetric
+	for rows.Next() {
+		var m ServerMetric
+		var cpu, mem, load sql.NullFloat64
+		m.ServerID = serverID
+		if err := rows.Scan(&m.TSMin, &cpu, &mem, &load, &m.UpBps, &m.DownBps); err != nil {
+			return nil, err
+		}
+		if cpu.Valid {
+			v := cpu.Float64
+			m.CPUPct = &v
+		}
+		if mem.Valid {
+			v := mem.Float64
+			m.MemPct = &v
+		}
+		if load.Valid {
+			v := load.Float64
+			m.Load1 = &v
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // ServerMetrics returns rows for one server since `since` (unix), oldest first.
 func ServerMetrics(d *sql.DB, serverID int64, since int64) ([]ServerMetric, error) {
 	rows, err := d.Query(`SELECT server_id, ts_min, cpu_pct, mem_pct, load1, up_bps, down_bps
@@ -420,35 +520,79 @@ func RollupProbeHour(d *sql.DB, hour int64) error {
 	return tx.Commit()
 }
 
-// CleanupPipeline rolls up every completed hour that still has raw rows
-// and enforces the retention windows. Safe to call repeatedly; intended
-// to run at startup and on the existing daily backup loop, not in a new
-// hot loop.
+// pipelineStateGet reads one bookkeeping value; absent keys read as 0.
+func pipelineStateGet(d *sql.DB, key string) int64 {
+	var v int64
+	_ = d.QueryRow(`SELECT value FROM pipeline_state WHERE key = ?`, key).Scan(&v)
+	return v
+}
+
+func pipelineStateSet(d *sql.DB, key string, v int64) {
+	_, _ = d.Exec(`INSERT INTO pipeline_state(key, value) VALUES(?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, v)
+}
+
+// CleanupPipeline rolls up completed probe hours and enforces the
+// retention windows. Safe to call repeatedly; intended to run at
+// startup and on the existing daily backup loop, not in a new hot loop.
+//
+// v0.11.0 #7: the rollup is watermark-driven. The previous version
+// re-rolled every completed hour present in the raw table on every
+// run (~168 full recomputes/hour). Now only hours newer than the
+// stored watermark are rolled, plus the single most recent completed
+// hour as an overlap for late-arriving rows; the watermark advances
+// only after every candidate hour rolled successfully, so a failed
+// run simply retries the same hours next time. The first run after
+// upgrade (no watermark) falls back to the legacy full enumeration
+// once and seeds the watermark.
 func CleanupPipeline(d *sql.DB) error {
 	now := time.Now()
 	curHour := hourStart(now.Unix())
-	// Roll up all complete hours present in raw data.
-	rows, err := d.Query(`SELECT DISTINCT (ts - ts % 3600) AS h FROM probe_results WHERE ts < ?`, curHour)
-	if err != nil {
-		return err
-	}
+	watermark := pipelineStateGet(d, "probe_rollup_through")
 	var hours []int64
-	for rows.Next() {
-		var h int64
-		if err := rows.Scan(&h); err != nil {
-			rows.Close()
+	if watermark == 0 {
+		rows, err := d.Query(`SELECT DISTINCT (ts - ts % 3600) AS h FROM probe_results WHERE ts < ?`, curHour)
+		if err != nil {
 			return err
 		}
-		hours = append(hours, h)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
+		for rows.Next() {
+			var h int64
+			if err := rows.Scan(&h); err != nil {
+				rows.Close()
+				return err
+			}
+			hours = append(hours, h)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	} else {
+		rows, err := d.Query(`SELECT DISTINCT (ts - ts % 3600) AS h FROM probe_results
+			WHERE ts < ? AND (ts - ts % 3600) > ? ORDER BY h`, curHour, watermark-3600)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var h int64
+			if err := rows.Scan(&h); err != nil {
+				rows.Close()
+				return err
+			}
+			hours = append(hours, h)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 	}
 	for _, h := range hours {
 		if err := RollupProbeHour(d, h); err != nil {
 			return err
 		}
+	}
+	if target := curHour - 3600; target > watermark {
+		pipelineStateSet(d, "probe_rollup_through", target)
 	}
 	if _, err := d.Exec(`DELETE FROM probe_results WHERE ts < ?`, now.Add(-probeRawRetention).Unix()); err != nil {
 		return err
@@ -464,5 +608,83 @@ func CleanupPipeline(d *sql.DB) error {
 	if _, err := d.Exec(`DELETE FROM stats_frames WHERE created_at < ?`, now.Add(-statsFrameRetention).Unix()); err != nil {
 		return err
 	}
+	if err := pruneTrafficDaily(d, now); err != nil {
+		return err
+	}
+	return pruneAudit(d, now)
+}
+
+// pruneTrafficDaily (v0.11.0 #5) folds every traffic_daily month older
+// than the detail window into traffic_monthly, then deletes the daily
+// rows, in one transaction: a crash can duplicate neither (the fold is
+// an upsert keyed by (user, inbound, month) and only runs for months
+// still present in the daily table). The first run that actually
+// deletes rows leaves a trace in the audit log.
+func pruneTrafficDaily(d *sql.DB, now time.Time) error {
+	// Keep the current month plus the previous (trafficDetailMonths-1)
+	// months as daily detail; anything strictly older is rolled up.
+	cutoffMonth := now.AddDate(0, -(trafficDetailMonths - 1), 0).Format("2006-01")
+	var pending int64
+	if err := d.QueryRow(`SELECT COUNT(*) FROM traffic_daily WHERE substr(day, 1, 7) < ?`, cutoffMonth).Scan(&pending); err != nil {
+		return err
+	}
+	if pending == 0 {
+		return nil
+	}
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO traffic_monthly(user_id, inbound_id, month, up, down)
+		SELECT user_id, inbound_id, substr(day, 1, 7), SUM(up), SUM(down)
+		FROM traffic_daily WHERE substr(day, 1, 7) < ?
+		GROUP BY user_id, inbound_id, substr(day, 1, 7)
+		ON CONFLICT(user_id, inbound_id, month) DO UPDATE SET
+		  up = traffic_monthly.up + excluded.up,
+		  down = traffic_monthly.down + excluded.down`, cutoffMonth); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`DELETE FROM traffic_daily WHERE substr(day, 1, 7) < ?`, cutoffMonth)
+	if err != nil {
+		return err
+	}
+	deleted, _ := res.RowsAffected()
+	if _, err := tx.Exec(`INSERT INTO pipeline_state(key, value) VALUES('traffic_pruned_rows', ?)
+		ON CONFLICT(key) DO UPDATE SET value = pipeline_state.value + excluded.value`, deleted); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO pipeline_state(key, value) VALUES('traffic_pruned_at', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, now.Unix()); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if deleted > 0 {
+		_, _ = d.Exec(`INSERT INTO audit(at, user_id, action, detail) VALUES(?, 0, 'traffic_retention_prune', ?)`,
+			now.Unix(), "traffic_daily: folded months before "+cutoffMonth+" into traffic_monthly, deleted "+itoa(deleted)+" daily rows")
+	}
 	return nil
+}
+
+// pruneAudit (v0.11.0 #5) drops audit rows older than the same
+// 13-month window the traffic detail keeps. The audit table feeds only
+// the recent-activity list, never an aggregate, so no rollup is kept.
+func pruneAudit(d *sql.DB, now time.Time) error {
+	cutoff := now.AddDate(0, -trafficDetailMonths, 0).Unix()
+	res, err := d.Exec(`DELETE FROM audit WHERE at < ?`, cutoff)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		pipelineStateSet(d, "audit_pruned_at", now.Unix())
+		_, _ = d.Exec(`INSERT INTO pipeline_state(key, value) VALUES('audit_pruned_rows', ?)
+			ON CONFLICT(key) DO UPDATE SET value = pipeline_state.value + excluded.value`, n)
+	}
+	return nil
+}
+
+func itoa(v int64) string {
+	return strconv.FormatInt(v, 10)
 }

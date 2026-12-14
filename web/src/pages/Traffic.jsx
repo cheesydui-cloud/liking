@@ -77,7 +77,7 @@ export default function Traffic() {
       setPollErr('实时刷新失败，显示的是上次成功数据')
       throw e
     }
-  }, 5000, { immediate: false }), [daysN])
+  }, 30000, { immediate: false }), [daysN])
 
   if (err && !d) return <div style={{ color: 'var(--color-danger)' }}>{err}</div>
   if (!d) return <div className="card"><SkeletonRows /></div>

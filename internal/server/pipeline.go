@@ -21,7 +21,7 @@ func (s *Server) recordProbe(targetType string, targetID int64, hopIndex int, ok
 	if s == nil || s.DB == nil {
 		return
 	}
-	_ = db.InsertProbeResult(s.DB, db.ProbeSample{
+	smp := db.ProbeSample{
 		TargetType: targetType,
 		TargetID:   targetID,
 		HopIndex:   hopIndex,
@@ -29,7 +29,39 @@ func (s *Server) recordProbe(targetType string, targetID int64, hopIndex int, ok
 		OK:         ok,
 		LatencyMS:  latencyMS,
 		Err:        errText,
-	})
+	}
+	// v0.11.0 #20: during a scheduler round, samples buffer in memory
+	// and flush as one transaction at round end (60–100 autocommit
+	// writes become 1). Manual probes keep the immediate single-row
+	// path — nothing about what is recorded changes, only when the
+	// round's rows hit disk.
+	s.probeBufMu.Lock()
+	if s.probeBatch {
+		s.probeBuf = append(s.probeBuf, smp)
+		s.probeBufMu.Unlock()
+		return
+	}
+	s.probeBufMu.Unlock()
+	_ = db.InsertProbeResult(s.DB, smp)
+}
+
+// beginProbeBatch / flushProbeBatch bracket one scheduler round.
+func (s *Server) beginProbeBatch() {
+	s.probeBufMu.Lock()
+	s.probeBatch = true
+	s.probeBuf = s.probeBuf[:0]
+	s.probeBufMu.Unlock()
+}
+
+func (s *Server) flushProbeBatch() {
+	s.probeBufMu.Lock()
+	batch := s.probeBuf
+	s.probeBuf = nil
+	s.probeBatch = false
+	s.probeBufMu.Unlock()
+	if len(batch) > 0 {
+		_ = db.InsertProbeResults(s.DB, batch)
+	}
 }
 
 // recordReach stores the measured segments of one hop-probe run.
@@ -120,28 +152,13 @@ func (s *Server) handleServersMetrics(w http.ResponseWriter, r *http.Request) {
 		if srv == nil {
 			continue
 		}
-		rows, err := db.ServerMetrics(s.DB, srv.ID, since)
+		rows, err := db.ServerMetricsDownsampled(s.DB, srv.ID, since, maxMetricPoints)
 		if err != nil || len(rows) == 0 {
 			continue
 		}
-		series[strconv.FormatInt(srv.ID, 10)] = downsampleMetrics(rows, maxMetricPoints)
+		series[strconv.FormatInt(srv.ID, 10)] = rows
 	}
 	jsonOK(w, map[string]any{"series": series})
-}
-
-func downsampleMetrics(rows []db.ServerMetric, max int) []db.ServerMetric {
-	if len(rows) <= max || max <= 0 {
-		return rows
-	}
-	step := (len(rows) + max - 1) / max
-	out := make([]db.ServerMetric, 0, max+1)
-	for i := 0; i < len(rows); i += step {
-		out = append(out, rows[i])
-	}
-	if out[len(out)-1].TSMin != rows[len(rows)-1].TSMin {
-		out = append(out, rows[len(rows)-1])
-	}
-	return out
 }
 
 // --- probe-driven duty-desk rules ----------------------------------------
@@ -287,11 +304,6 @@ func (s *Server) probeTargetLookup(targetType string, id int64) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func (s *Server) probeTargetName(targetType string, id int64) string {
-	name, _ := s.probeTargetLookup(targetType, id)
-	return name
 }
 
 // mergeTodos appends probe-driven to-dos to the base list and re-sorts

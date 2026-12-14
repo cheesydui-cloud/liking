@@ -1,5 +1,6 @@
 // DataPanel（蓝图组件）：深色数据面板。ServerDataPanel 为实例卡深炭面板；
 // UserDataPanel 为用户卡深炭面板（UserDataPanel.jsx）。
+import { memo } from 'react'
 import { Bars7, daily7Of } from '../../lib/cardBits'
 import { fmtBytes } from '../ui'
 
@@ -7,7 +8,7 @@ import { fmtBytes } from '../ui'
 // 近 24h CPU/内存曲线，面板只保留总用量大数字、配额条、近 7 日流量柱、
 // 环比胶囊与今日流量，高度与用户卡看齐。CPU/内存的采集、心跳字段与
 // server_metrics_min 落库、/api/servers/metrics 接口都不动，只是卡面不画。
-export function ServerDataPanel({ s, used, quotaPct }) {
+function ServerDataPanelInner({ s, used, quotaPct }) {
   const daily = daily7Of(s)
   const lim = Number(s.traffic_limit) || 0
   const barColor = quotaPct >= 90 ? 'linear-gradient(90deg,#D4705F,#BE4F40)' : quotaPct >= 70 ? 'linear-gradient(90deg,#E0B45E,#CE9A3E)' : 'linear-gradient(90deg,#45A869,#2F8F57)'
@@ -34,3 +35,12 @@ export function ServerDataPanel({ s, used, quotaPct }) {
   )
 }
 
+
+// v0.11.0 #18: memoized with a comparator over exactly the fields the
+// panel renders (the server object itself is a fresh JSON object on
+// every poll, so default shallow compare would never hit).
+export const ServerDataPanel = memo(ServerDataPanelInner, (a, b) =>
+  a.used === b.used &&
+  a.quotaPct === b.quotaPct &&
+  Number(a.s?.traffic_limit || 0) === Number(b.s?.traffic_limit || 0) &&
+  daily7Of(a.s) === daily7Of(b.s))

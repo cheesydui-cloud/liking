@@ -84,7 +84,7 @@ export default function MyNodes() {
       throw e
     }
     setReady(true)
-  }, 5000), [])
+  }, 15000), [])
 
   const nodes = asArray(payload.nodes)
   const hidden = asArray(payload.hidden)

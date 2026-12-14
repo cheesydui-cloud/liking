@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
+import { certDaysLeft, certExpiryTone, certExpiryText } from '../lib/display'
 import { useToast, useDialog, useUser } from '../components/Layout'
 import { Badge, Empty, Field, Icon, Modal, MoreMenu, PageHead, SearchInput, fmtBytes, fmtDate, fmtDateShort } from '../components/ui'
 
@@ -16,23 +17,6 @@ function sourceLabel(src) {
   if (src === 'acme-cf') return 'Let\'s Encrypt'
   if (src === 'selfsigned') return '自签'
   return '上传'
-}
-
-function expiryTone(ts) {
-  if (!ts) return 'muted'
-  const left = Number(ts) * 1000 - Date.now()
-  if (left < 0) return 'danger'
-  if (left < 14 * 86400 * 1000) return 'danger'
-  if (left < 30 * 86400 * 1000) return 'warn'
-  return 'ok'
-}
-
-function expiryText(ts) {
-  if (!ts) return '暂无到期时间'
-  const left = Number(ts) * 1000 - Date.now()
-  if (left < 0) return '已过期'
-  const days = Math.floor(left / 86400000)
-  return `${fmtDateShort(ts)}（剩 ${days} 天）`
 }
 
 function TotpBox() {
@@ -1045,7 +1029,7 @@ export default function Settings({ accountOnly = false }) {
     if (accountOnly) return
     api.get('/backup/summary').then(d => setStatusInfo(prev => ({ ...prev, backup: d }))).catch(() => {})
   }, [accountOnly])
-  const certDays = certs.length ? Math.floor((Math.min(...certs.map(c => Number(c.expires_at || 0)).filter(Boolean)) * 1000 - Date.now()) / 86400000) : null
+  const certDays = certDaysLeft(certs)
 
   const savePanel = async (e) => {
     e.preventDefault()
@@ -1264,7 +1248,7 @@ export default function Settings({ accountOnly = false }) {
                     </td>
                     <td><Badge tone={c.source === 'acme-cf' ? 'ok' : 'muted'}>{sourceLabel(c.source)}</Badge></td>
                     <td className="copy-text max-w-[16rem]">{c.domains || '暂无域名'}</td>
-                    <td><Badge tone={expiryTone(c.expires_at)}>{expiryText(c.expires_at)}</Badge></td>
+                    <td><Badge tone={certExpiryTone(c.expires_at)}>{certExpiryText(c.expires_at)}</Badge></td>
                     <td className="whitespace-nowrap">
                       <div className="icon-row">
                         <MoreMenu iconOnly items={[

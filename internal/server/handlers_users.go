@@ -283,6 +283,34 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, out)
 }
 
+// extendUserExpiry extends an expiry by whole days, counting from
+// now when the current expiry is already past. It reports false when
+// the result would overflow int64 — the single-edit path always had
+// this guard; the batch path silently wrapped before v0.11.0 #15
+// funnelled both through here.
+func extendUserExpiry(base, days, now int64) (int64, bool) {
+	if base < now {
+		base = now
+	}
+	delta := days * 24 * 3600
+	if base > math.MaxInt64-delta {
+		return 0, false
+	}
+	return base + delta, true
+}
+
+// syncUserPackageExpiry mirrors a user's expiry onto their package
+// binding (user_packages carries its own expires_at and UserAccessOK
+// checks both copies — see BUG-03). It writes the HTTP error itself
+// and reports whether the caller may continue.
+func (s *Server) syncUserPackageExpiry(w http.ResponseWriter, userID, expiresAt int64) bool {
+	if err := db.SetPackageExpiry(s.DB, userID, expiresAt); err != nil {
+		jsonErr(w, http.StatusInternalServerError, err.Error())
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	id, err := chiID(r, "id")
 	if err != nil {
@@ -381,17 +409,12 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if *req.ExtendDays > 0 {
-			base := u.ExpiresAt
-			now := time.Now().Unix()
-			if base < now {
-				base = now
-			}
-			delta := int64(*req.ExtendDays) * 24 * 3600
-			if base > math.MaxInt64-delta {
+			exp, ok := extendUserExpiry(u.ExpiresAt, int64(*req.ExtendDays), time.Now().Unix())
+			if !ok {
 				jsonErr(w, http.StatusBadRequest, "到期时间无效")
 				return
 			}
-			u.ExpiresAt = base + delta
+			u.ExpiresAt = exp
 		}
 	}
 	if len(req.TrafficLimit) > 0 && string(req.TrafficLimit) != "null" {
@@ -561,14 +584,12 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 				_ = db.UpdateUser(s.DB, u)
 			}
 		} else if req.ExpiresAt != nil || req.Days != nil || req.ExtendDays != nil {
-			if err := db.SetPackageExpiry(s.DB, u.ID, u.ExpiresAt); err != nil {
-				jsonErr(w, http.StatusInternalServerError, err.Error())
+			if !s.syncUserPackageExpiry(w, u.ID, u.ExpiresAt) {
 				return
 			}
 		}
 	} else if req.ExtendDays != nil || req.Days != nil || req.ExpiresAt != nil {
-		if err := db.SetPackageExpiry(s.DB, u.ID, u.ExpiresAt); err != nil {
-			jsonErr(w, http.StatusInternalServerError, err.Error())
+		if !s.syncUserPackageExpiry(w, u.ID, u.ExpiresAt) {
 			return
 		}
 	}
@@ -777,12 +798,13 @@ func (s *Server) handleBatchUsers(w http.ResponseWriter, r *http.Request) {
 		}
 		switch action {
 		case "extend":
-			base := u.ExpiresAt
-			now := time.Now().Unix()
-			if base < now {
-				base = now
+			exp, ok := extendUserExpiry(u.ExpiresAt, int64(req.Days), time.Now().Unix())
+			if !ok {
+				rec.Error = "到期时间无效"
+				out = append(out, rec)
+				continue
 			}
-			u.ExpiresAt = base + int64(req.Days)*24*3600
+			u.ExpiresAt = exp
 			if err := db.UpdateUser(s.DB, u); err != nil {
 				rec.Error = err.Error()
 				out = append(out, rec)

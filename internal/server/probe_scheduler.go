@@ -149,24 +149,32 @@ type probeJob struct {
 // inbound (LineKind "chain" or an exit URI), every port-forward
 // inbound, and every traffic forward.
 func (s *Server) collectProbeJobs() []probeJob {
-	var jobs []probeJob
-	if inbounds, err := db.ListInbounds(s.DB); err == nil {
-		for _, in := range inbounds {
-			if in == nil {
-				continue
-			}
-			if in.Profile != corecfg.ProfilePortForward && in.LineKind != "chain" && strings.TrimSpace(in.ExitURI) == "" {
-				continue
-			}
-			in := in
-			jobs = append(jobs, probeJob{
-				targetType: db.ProbeTargetHopInbound,
-				targetID:   in.ID,
-				run:        func() ([]reachSeg, error) { return s.probeInboundReach(in) },
-			})
-		}
-	} else {
+	inbounds, err := db.ListInbounds(s.DB)
+	if err != nil {
 		log.Printf("server: probe round: list inbounds: %v", err)
+		return nil
+	}
+	return s.collectProbeJobsFrom(inbounds)
+}
+
+// collectProbeJobsFrom is collectProbeJobs over a shared round
+// snapshot (v0.11.0 #20: the round used to ListInbounds twice —
+// once here, once for node jobs).
+func (s *Server) collectProbeJobsFrom(inbounds []*db.Inbound) []probeJob {
+	var jobs []probeJob
+	for _, in := range inbounds {
+		if in == nil {
+			continue
+		}
+		if in.Profile != corecfg.ProfilePortForward && in.LineKind != "chain" && strings.TrimSpace(in.ExitURI) == "" {
+			continue
+		}
+		in := in
+		jobs = append(jobs, probeJob{
+			targetType: db.ProbeTargetHopInbound,
+			targetID:   in.ID,
+			run:        func() ([]reachSeg, error) { return s.probeInboundReach(in) },
+		})
 	}
 	if forwards, err := db.ListTrafficForwards(s.DB); err == nil {
 		for _, fw := range forwards {
@@ -211,6 +219,10 @@ func (s *Server) collectNodeJobs() []*db.Inbound {
 		log.Printf("server: probe round: list inbounds for nodes: %v", err)
 		return nil
 	}
+	return s.collectNodeJobsFrom(inbounds)
+}
+
+func (s *Server) collectNodeJobsFrom(inbounds []*db.Inbound) []*db.Inbound {
 	out := make([]*db.Inbound, 0, len(inbounds))
 	for _, in := range inbounds {
 		if in == nil || !in.Enabled {
@@ -267,11 +279,18 @@ func (s *Server) runProbeRound() {
 	}()
 	deadline := time.Now().Add(probeRoundTimeout)
 	var wg sync.WaitGroup
+	s.beginProbeBatch()
+	defer s.flushProbeBatch()
+	// One inbound snapshot for both batches (v0.11.0 #20).
+	roundInbounds, lerr := db.ListInbounds(s.DB)
+	if lerr != nil {
+		log.Printf("server: probe round: list inbounds: %v", lerr)
+	}
 
 	// Chain batch.
 	var chainsTested, hopsDown atomic.Int64
 	chainSem := make(chan struct{}, probeChainConc)
-	for _, job := range s.collectProbeJobs() {
+	for _, job := range s.collectProbeJobsFrom(roundInbounds) {
 		job := job
 		wg.Add(1)
 		go func() {
@@ -307,7 +326,7 @@ func (s *Server) runProbeRound() {
 	// Node batch (separate semaphore, same round deadline).
 	var nodesTested, nodesDown atomic.Int64
 	nodeSem := make(chan struct{}, probeNodeConc)
-	for _, in := range s.collectNodeJobs() {
+	for _, in := range s.collectNodeJobsFrom(roundInbounds) {
 		in := in
 		wg.Add(1)
 		go func() {

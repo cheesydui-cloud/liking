@@ -115,17 +115,3 @@ func collectSpeedLimits(ins []*db.Inbound, clients map[int64][]*db.Client, speed
 	sort.Slice(out, func(i, j int) bool { return out[i].Mark < out[j].Mark })
 	return out
 }
-
-func clientSpeedMark(c *db.Client, speeds map[int64]int64) (uint32, bool) {
-	if c == nil || !c.Enabled || c.Email == "" {
-		return 0, false
-	}
-	if speeds[c.UserID] < 1 {
-		return 0, false
-	}
-	mark := SpeedMark(c.UserID)
-	if mark == 0 {
-		return 0, false
-	}
-	return mark, true
-}

@@ -242,17 +242,47 @@ func (c *Cores) settleCollect(commit bool, keepFrame bool, xrayOK bool, xrayNext
 	// Persist the new cursor position (T-02). A committed or discarded
 	// frame is settled and leaves the state file; an orphaned frame
 	// stays on disk so it can be re-delivered verbatim (T-01).
+	//
+	// Item 12: only the committed-cursor side of this write is
+	// throttled. Pending-frame persistence is never delayed:
+	//   - orphan (keepFrame): the frame must be on disk verbatim for
+	//     re-delivery — immediate write, exactly as before;
+	//   - discard of a registered frame: its removal must hit disk
+	//     immediately, otherwise a crash would resurrect a frame the
+	//     panel said was NOT persisted and the re-collected interval
+	//     would be billed twice. A discard with no pending frame
+	//     changes nothing on disk, so the write is skipped outright;
+	//   - commit: the write now exists only to persist committed
+	//     cursors, so it is coalesced to at most one per
+	//     statsCommittedFlushInterval (FlushStatsState on shutdown
+	//     covers the tail). A billable frame settled here is still on
+	//     disk as pending from RegisterPendingFrame; if we crash
+	//     before the throttled flush it is re-delivered, deduped by
+	//     frame ID at the panel (T-01), and its Next cursors are
+	//     applied on resolve — see the accepted-window note in
+	//     statsstate.go.
 	c.stateMu.Lock()
-	if keepFrame {
+	switch {
+	case keepFrame:
 		if c.pendingFrame != nil {
 			c.recoveredFrame = c.pendingFrame
 			c.pendingFrame = nil
 		}
-	} else {
+		c.saveStatsStateLocked()
+	case commit:
 		c.pendingFrame = nil
+		if time.Since(c.lastCommittedFlush) >= statsCommittedFlushInterval {
+			c.saveStatsStateLocked()
+		} else {
+			c.committedDirty = true
+		}
+	default: // discard
+		if c.pendingFrame != nil {
+			c.pendingFrame = nil
+			c.saveStatsStateLocked()
+		}
 	}
 	c.pendingNext = nil
-	c.saveStatsStateLocked()
 	c.stateMu.Unlock()
 	c.collectMu.Unlock()
 }

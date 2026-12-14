@@ -217,11 +217,8 @@ func (h *Hub) applyWGPeers(serverID int64, peers []wsproto.WGPeerStat) (map[stri
 	}
 
 	day := db.ClockDay(h.DB)
-	live := map[int64]map[int64]liveBytes{}
-	var items []db.TrafficWrite
-	touched := map[int64]struct{}{}
-	pkgCache := map[int64]*db.Package{}
-	pkgSeen := map[int64]struct{}{}
+	var asmInputs []trafficAssembleInput
+	var asmBills []bill
 	var save []bill
 	for _, b := range bills {
 		if b.up == 0 && b.down == 0 {
@@ -230,49 +227,25 @@ func (h *Hub) applyWGPeers(serverID int64, peers []wsproto.WGPeerStat) (map[stri
 		}
 		u, err := db.GetUser(h.DB, b.client.UserID)
 		if err != nil || u == nil {
+			// Not saved on purpose: the kernel deltas are recomputed
+			// next frame, exactly as before.
 			continue
 		}
-		mult := 1.0
-		if u.PackageID != nil {
-			pid := *u.PackageID
-			if _, ok := pkgSeen[pid]; !ok {
-				pkgSeen[pid] = struct{}{}
-				if p, err := db.GetPackage(h.DB, pid); err == nil {
-					pkgCache[pid] = p
-				}
-			}
-			mult = db.PackageMultiplier(pkgCache[pid], b.in.ID)
-		}
-		upB, okUp := billBytes(b.up, mult)
-		downB, okDown := billBytes(b.down, mult)
-		if !okUp || !okDown {
-			save = append(save, b)
-			continue
-		}
-		if b.live {
-			byIn := live[u.ID]
-			if byIn == nil {
-				byIn = map[int64]liveBytes{}
-				live[u.ID] = byIn
-			}
-			a := byIn[b.in.ID]
-			a.up += b.up
-			a.down += b.down
-			byIn[b.in.ID] = a
-		}
-		if upB != 0 || downB != 0 {
-			items = append(items, db.TrafficWrite{
-				UserID:     u.ID,
-				InboundID:  b.in.ID,
-				BilledUp:   upB,
-				BilledDown: downB,
-				RawUp:      b.up,
-				RawDown:    b.down,
-			})
-			touched[u.ID] = struct{}{}
-		}
-		save = append(save, b)
+		asmInputs = append(asmInputs, trafficAssembleInput{
+			User: u, In: b.in, Up: b.up, Down: b.down, Live: b.live,
+		})
+		asmBills = append(asmBills, b)
 	}
+	// v0.11.0 #15: billing assembly is shared with the stats path
+	// (assembleTrafficWrites, including the chain-entry multiplier
+	// rule — a no-op for platform WireGuard inbounds). Cursor saving
+	// below is deliberately unchanged: cursors advance only after the
+	// batch lands, and every resolved bill is saved, billed or not.
+	asm := assembleTrafficWrites(h.DB, asmInputs, false)
+	live := asm.Live
+	items := asm.Items
+	touched := asm.Touched
+	save = append(save, asmBills...)
 	if len(items) > 0 {
 		if err := db.AddTrafficBatch(h.DB, day, items); err != nil {
 			// Cursors are deliberately NOT saved on this path, so

@@ -30,6 +30,9 @@ import (
 
 // The table ships as base64 text (country_ipv4.b64) so the repository only
 // carries UTF-8 files; it decodes to the gzip stream gen-geoip.py produces.
+// (v0.11.0 #20 evaluated storing the raw gzip instead — worth ~0.37MB of
+// binary — but the release channel syncs UTF-8 text only, the same reason
+// the font shards travel as .b64, so the base64 form stays.)
 
 //go:embed country_ipv4.b64
 var compressedB64 string

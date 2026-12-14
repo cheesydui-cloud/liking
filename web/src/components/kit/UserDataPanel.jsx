@@ -1,3 +1,4 @@
+import { memo } from 'react'
 // UserDataPanel（蓝图组件 DataPanel 的用户变体）：v0.4.6 用户卡深炭面板等价抽取。
 function DarkRing({ pct, color }) {
   const r = 33
@@ -15,7 +16,7 @@ function DarkRing({ pct, color }) {
 }
 // 深炭数据面板：环 + 已用/总量/剩余 + 进度条 + 环比 + 近 7 日迷你柱。
 // 数据口径：daily 来自后端 traffic_daily 逐日聚合（daily7Of 归一），无记录就明说无记录，不编数。
-export function UserDataPanel({ used, cap, pct, disabled, daily }) {
+function UserDataPanelInner({ used, cap, pct, disabled, daily }) {
   const gib = 1073741824
   const unit = cap >= gib || used >= gib ? { d: gib, label: 'GB', dec: 2 } : { d: 1048576, label: 'MB', dec: 1 }
   const f = b => (Math.max(0, b) / unit.d).toFixed(unit.dec)
@@ -58,3 +59,7 @@ export function UserDataPanel({ used, cap, pct, disabled, daily }) {
     </div>
   )
 }
+
+// v0.11.0 #18: memoized — props are scalars plus the content-cached
+// daily7 object, so unchanged users skip re-rendering the panel on polls.
+export const UserDataPanel = memo(UserDataPanelInner)

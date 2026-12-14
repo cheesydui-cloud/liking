@@ -17,11 +17,35 @@ import (
 // restart (upgrade, crash, host reboot) re-baselined every counter and
 // silently dropped all traffic accrued while the agent was down. The
 // cursors now persist in stats-state.json next to the core configs:
-// every committed collect rewrites the file, and a frame that has been
-// sent but not yet acked is stored with its samples and its pending
-// cursors, so the next process (or the next connection) can re-deliver
-// the exact frame instead of re-collecting a superset. Combined with
-// the panel's frame-id dedupe (T-01) a re-delivery is billed once.
+// committed cursors are written back (subject to the committed-side
+// throttle below), and a frame that has been sent but not yet acked is
+// stored with its samples and its pending cursors, so the next process
+// (or the next connection) can re-deliver the exact frame instead of
+// re-collecting a superset. Combined with the panel's frame-id dedupe
+// (T-01) a re-delivery is billed once.
+//
+// Item 12 (write-amplification throttle): at a 5s stats tick the old
+// code rewrote + fsynced this whole file up to twice per billable
+// frame and once per empty frame — 17k–35k full rewrites per agent
+// per day of pure SSD wear. Only the *committed-cursor* side is
+// throttled: a commit's disk write is coalesced so committed state
+// hits disk at most once per statsCommittedFlushInterval (plus a
+// flush on clean shutdown via Cores.Close/FlushStatsState, and
+// piggybacked on any immediate write). Pending-frame writes are NOT
+// throttled: RegisterPendingFrame still persists the frame the moment
+// it is registered, settling a discard still erases it from disk
+// immediately, and an orphaned frame is still written out verbatim —
+// the T-01/T-02 durability semantics are unchanged.
+//
+// Accepted crash window (per the v0.10.1 optimisation scan, item 12):
+// if the process crashes inside the throttle window, the on-disk
+// committed cursors can lag the in-memory ones by up to one window
+// (45s of cursor advances). For a billable frame this loses nothing:
+// the frame itself is still on disk as pending, is re-delivered after
+// restart, the panel dedupes it by frame ID, and resolving it applies
+// its Next cursors. Only bare cursor advances with no pending frame
+// (empty/non-billable collects) can be lost, under-counting at most
+// the traffic of one throttle window.
 //
 // The WireGuard listen-port cursors are display-only rates and are
 // deliberately not persisted; they re-baseline on the first tick after
@@ -29,6 +53,11 @@ import (
 
 const statsStateFile = "stats-state.json"
 const statsStateVersion = 1
+
+// statsCommittedFlushInterval is the minimum spacing between disk
+// writes that exist only to persist committed cursors (item 12). It
+// never delays a pending-frame write. A var so tests can shrink it.
+var statsCommittedFlushInterval = 45 * time.Second
 
 type cursorSet struct {
 	Xray    map[string]bytePair
@@ -271,6 +300,24 @@ func (c *Cores) saveStatsStateLocked() {
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		log.Printf("agent: rename stats state: %v", err)
+		return
+	}
+	// Every successful write persists the full current state, so it
+	// also satisfies the committed-cursor throttle: reset its clock
+	// and clear the dirty flag (item 12).
+	c.lastCommittedFlush = time.Now()
+	c.committedDirty = false
+	c.statsStateWrites++
+}
+
+// FlushStatsState forces out committed cursors that the item-12
+// throttle is holding back. Cores.Close calls it, so a clean shutdown
+// (or a self-upgrade restart) loses nothing to the throttle window.
+func (c *Cores) FlushStatsState() {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	if c.committedDirty {
+		c.saveStatsStateLocked()
 	}
 }
 

@@ -93,14 +93,6 @@ export function BrandMark({ size = 28, className = '' }) {
   return <FoxMark size={size} className={className} />
 }
 
-export function machineTone(s) {
-  if (!s) return 'is-off'
-  if (s.over_quota) return 'is-fault'
-  if (s.online) return 'is-live'
-  if (s.last_error) return 'is-fault'
-  return 'is-off'
-}
-
 export function StatusWord({ online, fault }) {
   if (online) return <span className="status-word is-live">在线</span>
   if (fault) return <span className="status-word is-fault">故障</span>
@@ -191,12 +183,6 @@ export function billedBytes(u) {
   const up = Number(u.used_up) || 0
   const down = Number(u.used_down) || 0
   return u.direction === 'oneway' ? down : up + down
-}
-
-export function remainingBytes(u) {
-  const cap = Number(u?.traffic_cap) || 0
-  if (cap <= 0) return null
-  return Math.max(0, cap - billedBytes(u))
 }
 
 function hourLabel(hour) {
@@ -586,25 +572,6 @@ export function PageHead({ title, desc, actions }) {
         {desc && <p className="page-desc max-lg:mt-0 mt-1.5 max-w-2xl leading-relaxed">{desc}</p>}
       </div>
       {actions ? <div className="page-cta-bar">{actions}</div> : null}
-    </div>
-  )
-}
-
-export function Tabs({ value, onChange, items }) {
-  return (
-    <div className="lk-tabs" role="tablist">
-      {items.map(it => (
-        <button
-          key={it.id}
-          type="button"
-          role="tab"
-          aria-selected={value === it.id}
-          className={`lk-tab${value === it.id ? ' is-active' : ''}`}
-          onClick={() => onChange(it.id)}
-        >
-          {it.label}
-        </button>
-      ))}
     </div>
   )
 }

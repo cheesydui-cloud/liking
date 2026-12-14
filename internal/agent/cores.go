@@ -66,19 +66,26 @@ type Cores struct {
 	pendingNext    *cursorSet // cursor set the open collect will commit
 	pendingFrame   *pendingFrameState
 	recoveredFrame *pendingFrameState
-	clashPrimed    bool // clash cursor has seen its first snapshot this epoch
-	tracker        *clashTracker
-	trackerOnce    sync.Once
-	trackerSamples []wsproto.Sample // open collect's tracker-sourced clash deltas
-	wgDelayMu      sync.Mutex
-	wgDelayLn      net.Listener
-	wgDelayLns     map[int]net.Listener
-	wgDelayPort    int
-	wgDelayGen     uint64
-	applyGen       uint64
-	crashes        map[string][]time.Time
-	stopWatch      chan struct{}
-	stopOnce       sync.Once
+	// Item 12: committed-cursor write throttle bookkeeping, guarded
+	// by stateMu. lastCommittedFlush is the last successful stats
+	// state write of any kind; committedDirty means the in-memory
+	// committed cursors are newer than what is on disk.
+	lastCommittedFlush time.Time
+	committedDirty     bool
+	statsStateWrites   int64 // total successful stats-state writes (diagnostics/tests)
+	clashPrimed        bool  // clash cursor has seen its first snapshot this epoch
+	tracker            *clashTracker
+	trackerOnce        sync.Once
+	trackerSamples     []wsproto.Sample // open collect's tracker-sourced clash deltas
+	wgDelayMu          sync.Mutex
+	wgDelayLn          net.Listener
+	wgDelayLns         map[int]net.Listener
+	wgDelayPort        int
+	wgDelayGen         uint64
+	applyGen           uint64
+	crashes            map[string][]time.Time
+	stopWatch          chan struct{}
+	stopOnce           sync.Once
 }
 
 func NewCores(dir string) *Cores {
@@ -513,6 +520,55 @@ func rotateLog(path string) {
 	_ = os.Rename(path, path+".1")
 }
 
+// coreLogRotateBytes is the size at which a running core's log is
+// rotated by the watchdog. With one backup kept, each core's logs are
+// capped at roughly twice this (item 20). A var so tests can shrink it.
+var coreLogRotateBytes int64 = 8 << 20
+
+// rotateLogInPlace rotates a log whose writer is a running core that
+// holds the file open. Renaming (as rotateLog does at startup, before
+// the core starts) would not work here: the core would keep writing
+// to the renamed inode and the log would grow there unbounded. So
+// this is logrotate-style copytruncate: copy the current content to
+// path+".1" (replacing the previous backup), then truncate the live
+// file in place — the core's O_APPEND writes simply continue at the
+// new end. Bytes written between the copy and the truncate are lost;
+// that small loss is the standard copytruncate trade-off.
+func rotateLogInPlace(path string) {
+	st, err := os.Stat(path)
+	if err != nil || st.Size() < coreLogRotateBytes {
+		return
+	}
+	in, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	out, err := os.OpenFile(path+".1", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
+	if err != nil {
+		_ = in.Close()
+		return
+	}
+	_, copyErr := io.Copy(out, in)
+	_ = in.Close()
+	if err := out.Close(); copyErr == nil {
+		copyErr = err
+	}
+	if copyErr != nil {
+		return
+	}
+	_ = os.Truncate(path, 0)
+}
+
+// rotateCoreLogs bounds every known core's log file. Called from the
+// watchdog loop, so a long-running core that never restarts can no
+// longer grow its log past the cap (previously rotation only happened
+// in startLocked, i.e. at core start).
+func (c *Cores) rotateCoreLogs() {
+	for _, name := range []string{"xray", "singbox", "mita"} {
+		rotateLogInPlace(filepath.Join(c.dir, name+".log"))
+	}
+}
+
 // coreEnv is the process environment for a core we start.
 // Xray Vision splices the download in the kernel. user>>>downlink then
 // stays at the handshake size until the TCP connection closes, while the
@@ -628,6 +684,9 @@ func (c *Cores) Close() {
 			close(c.stopWatch)
 		}
 	})
+	// Item 12: flush any committed cursors the throttle is holding
+	// back, so a clean shutdown loses nothing to the throttle window.
+	c.FlushStatsState()
 	c.StopAll()
 }
 
@@ -641,6 +700,7 @@ func (c *Cores) watchLoop() {
 		case <-t.C:
 			c.watchOnce()
 			c.keepWireGuard()
+			c.rotateCoreLogs()
 		}
 	}
 }

@@ -108,7 +108,22 @@ func TestLoginAndServerAndInbound(t *testing.T) {
 	if len(listing.Inbounds) != 1 {
 		t.Fatalf("list %d", len(listing.Inbounds))
 	}
-	st, _ := listing.Inbounds[0]["settings"].(map[string]any)
+	// v0.11.0 #9: the list ships only structural settings keys; the
+	// generated reality keys live on the detail endpoint now.
+	lst, _ := listing.Inbounds[0]["settings"].(map[string]any)
+	if lst["public_key"] != nil || lst["private_key"] != nil {
+		t.Fatalf("list settings should be slim, got %+v", lst)
+	}
+	inID := int64(listing.Inbounds[0]["id"].(float64))
+	res, err = c.Get(ts.URL + "/api/inbounds/" + itoa(inID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var detail struct {
+		Inbound map[string]any `json:"inbound"`
+	}
+	decodeRes(t, res, &detail)
+	st, _ := detail.Inbound["settings"].(map[string]any)
 	if st["public_key"] == nil && st["private_key"] == nil {
 		t.Fatalf("settings %+v", st)
 	}

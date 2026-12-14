@@ -76,6 +76,57 @@ type Hub struct {
 	// here so the loss is at least visible and queryable.
 	trafficFailCount   atomic.Int64
 	trafficFailLogUnix atomic.Int64
+
+	// v0.11.0 #3: cores and last_seen used to be written to SQLite on
+	// every frame (~60% of all write transactions were value-identical
+	// rewrites). The in-memory copies below are the comparison source;
+	// the DB write happens only when the value actually changes
+	// (cores) or at most once per lastSeenFlushInterval (last_seen).
+	// Offline thresholds (90s/600s) are far above the flush interval.
+	persistMu       sync.Mutex
+	coresSeen       map[int64]string
+	lastSeenFlushAt map[int64]time.Time
+}
+
+const lastSeenFlushInterval = 30 * time.Second
+
+// setServerCores persists a server's core list only when it changed
+// since the last successful write this process made.
+func (h *Hub) setServerCores(serverID int64, cores []string) {
+	joined := strings.Join(cores, ",")
+	h.persistMu.Lock()
+	if h.coresSeen == nil {
+		h.coresSeen = map[int64]string{}
+	}
+	seen, ok := h.coresSeen[serverID]
+	h.persistMu.Unlock()
+	if ok && seen == joined {
+		return
+	}
+	if err := db.SetServerCores(h.DB, serverID, cores); err != nil {
+		return
+	}
+	h.persistMu.Lock()
+	h.coresSeen[serverID] = joined
+	h.persistMu.Unlock()
+}
+
+// touchServerLastSeen flushes last_seen to the DB at most once per
+// lastSeenFlushInterval per server; liveness in memory is unaffected.
+func (h *Hub) touchServerLastSeen(serverID int64) {
+	now := time.Now()
+	h.persistMu.Lock()
+	if h.lastSeenFlushAt == nil {
+		h.lastSeenFlushAt = map[int64]time.Time{}
+	}
+	last := h.lastSeenFlushAt[serverID]
+	if !last.IsZero() && now.Sub(last) < lastSeenFlushInterval {
+		h.persistMu.Unlock()
+		return
+	}
+	h.lastSeenFlushAt[serverID] = now
+	h.persistMu.Unlock()
+	_ = db.TouchServerLastSeen(h.DB, serverID)
 }
 
 // TrafficWriteFailures is the number of traffic batches that failed to
@@ -366,14 +417,14 @@ func (h *Hub) readerLoop(parent context.Context, ac *agentConn) {
 		case wsproto.TypePing:
 			pong, _ := json.Marshal(wsproto.Ping{TS: time.Now().UnixMilli()})
 			ac.enqueueWrite(wsproto.Envelope{Type: wsproto.TypePong, ID: env.ID, Payload: pong})
-			_ = db.TouchServerLastSeen(h.DB, ac.serverID)
+			h.touchServerLastSeen(ac.serverID)
 		case wsproto.TypeStats:
 			var st wsproto.Stats
 			if err := json.Unmarshal(env.Payload, &st); err != nil {
 				continue
 			}
 			if len(st.Cores) > 0 {
-				_ = db.SetServerCores(h.DB, ac.serverID, st.Cores)
+				h.setServerCores(ac.serverID, st.Cores)
 			}
 			h.noteLive(ac, st)
 			h.noteMetrics(ac, st)
@@ -483,7 +534,7 @@ func (h *Hub) SendApply(serverID int64, cfg wsproto.ApplyConfig) error {
 		return fmt.Errorf("malformed apply_ack: %w", err)
 	}
 	if len(ack.Cores) > 0 {
-		_ = db.SetServerCores(h.DB, serverID, ack.Cores)
+		h.setServerCores(serverID, ack.Cores)
 	}
 	if !ack.OK {
 		msg := strings.TrimSpace(ack.Error)
@@ -808,17 +859,59 @@ func (h *Hub) applyStats(serverID int64, samples []wsproto.Sample) {
 // re-delivered frame that already landed is a success with no writes.
 func (h *Hub) applySamples(serverID int64, samples []wsproto.Sample, skipWGEmail map[string]struct{}, frameID string) error {
 	day := db.ClockDay(h.DB)
-	touched := map[int64]struct{}{}
-	live := map[int64]map[int64]liveBytes{}
+	var touched map[int64]struct{}
+	var live map[int64]map[int64]liveBytes
 	var items []db.TrafficWrite
-	pkgCache := map[int64]*db.Package{}
-	pkgSeen := map[int64]struct{}{}
+	// v0.11.0 #6: batch preload. This loop used to run 4–5 queries per
+	// sample (client by identity, inbound, user, package); the frame's
+	// distinct identities / inbounds / users are now resolved in three
+	// queries total. A preload failure aborts the frame (the agent
+	// re-delivers it) instead of silently skipping billed samples.
+	var identities []string
 	for _, s := range samples {
 		if s.Email == "" || strings.HasPrefix(s.Email, "relay.") {
 			continue
 		}
-		c, err := db.ClientByIdentity(h.DB, s.Email)
-		if err != nil || c == nil {
+		if s.Up < 0 || s.Down < 0 || (s.Up == 0 && s.Down == 0) {
+			continue
+		}
+		identities = append(identities, s.Email)
+	}
+	clientsByIdentity, err := db.ClientsByIdentities(h.DB, identities)
+	if err != nil {
+		return err
+	}
+	inboundIDs := make([]int64, 0, len(clientsByIdentity))
+	userIDs := make([]int64, 0, len(clientsByIdentity))
+	{
+		seenIn := map[int64]struct{}{}
+		seenUser := map[int64]struct{}{}
+		for _, c := range clientsByIdentity {
+			if _, ok := seenIn[c.InboundID]; !ok {
+				seenIn[c.InboundID] = struct{}{}
+				inboundIDs = append(inboundIDs, c.InboundID)
+			}
+			if _, ok := seenUser[c.UserID]; !ok {
+				seenUser[c.UserID] = struct{}{}
+				userIDs = append(userIDs, c.UserID)
+			}
+		}
+	}
+	inboundsByID, err := db.InboundsByIDs(h.DB, inboundIDs)
+	if err != nil {
+		return err
+	}
+	usersByID, err := db.UsersByIDs(h.DB, userIDs)
+	if err != nil {
+		return err
+	}
+	var asmInputs []trafficAssembleInput
+	for _, s := range samples {
+		if s.Email == "" || strings.HasPrefix(s.Email, "relay.") {
+			continue
+		}
+		c := clientsByIdentity[s.Email]
+		if c == nil {
 			continue
 		}
 		up, down := s.Up, s.Down
@@ -828,8 +921,8 @@ func (h *Hub) applySamples(serverID int64, samples []wsproto.Sample, skipWGEmail
 		if up == 0 && down == 0 {
 			continue
 		}
-		in, err := db.GetInbound(h.DB, c.InboundID)
-		if err != nil || in == nil || in.ServerID != serverID {
+		in := inboundsByID[c.InboundID]
+		if in == nil || in.ServerID != serverID {
 			continue
 		}
 		if in.Profile == corecfg.ProfileWireGuard {
@@ -837,49 +930,21 @@ func (h *Hub) applySamples(serverID int64, samples []wsproto.Sample, skipWGEmail
 				continue
 			}
 		}
-		u, err := db.GetUser(h.DB, c.UserID)
-		if err != nil || u == nil {
+		u := usersByID[c.UserID]
+		if u == nil {
 			continue
 		}
-		mult := 1.0
-		if u.PackageID != nil {
-			pid := *u.PackageID
-			if _, ok := pkgSeen[pid]; !ok {
-				pkgSeen[pid] = struct{}{}
-				if p, err := db.GetPackage(h.DB, pid); err == nil {
-					pkgCache[pid] = p
-				}
-			}
-			billID := in.ID
-			if in.OwnerUserID != 0 && in.EntryInboundID != 0 {
-				billID = in.EntryInboundID
-			}
-			mult = db.PackageMultiplier(pkgCache[pid], billID)
-		}
-		upB, okUp := billBytes(up, mult)
-		downB, okDown := billBytes(down, mult)
-		if !okUp || !okDown {
-			continue
-		}
-		byIn := live[c.UserID]
-		if byIn == nil {
-			byIn = map[int64]liveBytes{}
-			live[c.UserID] = byIn
-		}
-		a := byIn[c.InboundID]
-		a.up += up
-		a.down += down
-		byIn[c.InboundID] = a
-		items = append(items, db.TrafficWrite{
-			UserID:     u.ID,
-			InboundID:  in.ID,
-			BilledUp:   upB,
-			BilledDown: downB,
-			RawUp:      up,
-			RawDown:    down,
+		asmInputs = append(asmInputs, trafficAssembleInput{
+			User: u, In: in, Up: up, Down: down, Live: true,
 		})
-		touched[u.ID] = struct{}{}
 	}
+	// v0.11.0 #15: multiplier/billing assembly is shared with the
+	// WireGuard path (assembleTrafficWrites); persistence below is
+	// unchanged, including the T-01 frame-idempotent write.
+	asm := assembleTrafficWrites(h.DB, asmInputs, true)
+	items = asm.Items
+	live = asm.Live
+	touched = asm.Touched
 	if len(items) > 0 {
 		if frameID != "" {
 			applied, err := db.AddTrafficBatchIdempotent(h.DB, day, items, serverID, frameID)

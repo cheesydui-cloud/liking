@@ -31,13 +31,25 @@ func (l *loginLimiter) Allow(ip string) bool {
 		return false
 	}
 	l.fails[ip] = append(kept, now)
+	// v0.11.0 #20: the key map only ever grew — one entry per source
+	// IP, forever. Opportunistically sweep expired keys once the map
+	// is large; entries inside the window are untouched, so limiting
+	// behaviour is identical.
+	if len(l.fails) > 512 {
+		for k, arr := range l.fails {
+			alive := false
+			for _, t := range arr {
+				if t.After(cut) {
+					alive = true
+					break
+				}
+			}
+			if !alive {
+				delete(l.fails, k)
+			}
+		}
+	}
 	return true
-}
-
-func (l *loginLimiter) Fail(ip string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.fails[ip] = append(l.fails[ip], time.Now())
 }
 
 func (l *loginLimiter) Clear(ip string) {

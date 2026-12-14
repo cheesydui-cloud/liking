@@ -6,8 +6,32 @@
 //   [{ day, up, down }, ...]                按日对象
 //   [{ day, total|bytes|value }, ...]
 // 返回 null（无可用数据）或 { values:number[], today:number, trendPct:number|null }
+// v0.11.0 #18: identity cache keyed by content. Poll responses are
+// fresh JSON objects every round, so without this the daily7 object
+// identity changes each poll and React.memo on the card data panels
+// can never hit. The cache is tiny and self-bounding.
+const daily7Cache = new Map()
+function daily7Key(raw) {
+  try {
+    return JSON.stringify(raw)
+  } catch {
+    return null
+  }
+}
+
 export function normalizeDaily7(raw) {
   if (!Array.isArray(raw) || !raw.length) return null
+  const key = daily7Key(raw)
+  if (key != null && daily7Cache.has(key)) return daily7Cache.get(key)
+  const out = normalizeDaily7Inner(raw)
+  if (key != null) {
+    if (daily7Cache.size > 256) daily7Cache.clear()
+    daily7Cache.set(key, out)
+  }
+  return out
+}
+
+function normalizeDaily7Inner(raw) {
   const values = raw.map(d => {
     if (d == null) return 0
     if (typeof d === 'number') return Number(d) || 0

@@ -499,7 +499,7 @@ export default function Nodes() {
         setPollErr('实时刷新失败，显示的是上次成功数据')
         throw e
       }
-    }, 5000, { immediate: false })
+    }, 15000, { immediate: false })
   }, [])
 
   const meta = profiles.find(p => p.id === f.profile)
@@ -572,11 +572,27 @@ export default function Nodes() {
 
   useEffect(() => () => { if (flashTimerRef.current) clearTimeout(flashTimerRef.current) }, [])
 
-  const startEdit = (inb) => {
-    setEditId(inb.id)
-    setF(formFromInbound(inb))
-    setShowAdv(hasAdvanced(inboundSettings(inb)))
+  // v0.11.0 #9: list rows no longer carry settings; edit / params /
+  // copy fetch the full inbound on demand.
+  const fetchDetail = async (inb) => {
+    try {
+      const d = await api.get(`/inbounds/${inb.id}`)
+      return d.inbound || inb
+    } catch {
+      return inb
+    }
+  }
+
+  const startEdit = async (inb) => {
+    const full = await fetchDetail(inb)
+    setEditId(full.id)
+    setF(formFromInbound(full))
+    setShowAdv(hasAdvanced(inboundSettings(full)))
     setLineOpen(true)
+  }
+
+  const openParams = async (inb) => {
+    setParamInb(await fetchDetail(inb))
   }
 
   const closeLine = () => {
@@ -760,7 +776,7 @@ export default function Nodes() {
       try {
         const d = await api.put(`/inbounds/${inb.id}`, {
           enabled: inb.enabled !== false, name: inb.name, port: inb.port, listen: inb.listen,
-          settings: inb.settings, line_kind: inb.line_kind, exit_inbound_id: inb.exit_inbound_id, exit_uri: inb.exit_uri || '', cert_id: inb.cert_id,
+          line_kind: inb.line_kind, exit_inbound_id: inb.exit_inbound_id, exit_uri: inb.exit_uri || '', cert_id: inb.cert_id,
           reject_cn: next,
         })
         noteApply(toast, d, next ? '已拒绝中国 IP' : '已允许中国 IP')
@@ -783,7 +799,7 @@ export default function Nodes() {
       try {
         const d = await api.put(`/inbounds/${inb.id}`, {
           enabled: next, name: inb.name, port: inb.port, listen: inb.listen,
-          settings: inb.settings, line_kind: inb.line_kind, exit_inbound_id: inb.exit_inbound_id, exit_uri: inb.exit_uri || '', cert_id: inb.cert_id,
+          line_kind: inb.line_kind, exit_inbound_id: inb.exit_inbound_id, exit_uri: inb.exit_uri || '', cert_id: inb.cert_id,
           reject_cn: !!inb.reject_cn,
         })
         noteApply(toast, d, '')
@@ -793,11 +809,12 @@ export default function Nodes() {
   }
 
   const copyParams = async (inb) => {
+    const full = await fetchDetail(inb)
     try {
-      await copyText(inboundParamLines(inb))
+      await copyText(inboundParamLines(full))
       toast('参数已复制')
     } catch {
-      setParamInb(inb)
+      setParamInb(full)
       toast('浏览器不允许自动复制，请手动选中', 'error')
     }
   }
@@ -1023,7 +1040,7 @@ export default function Nodes() {
                     const moreItems = [
                             { label: '编辑', onSelect: () => startEdit(inb) },
                             { label: '复制', onSelect: () => copyShare(inb) },
-                            { label: '参数', onSelect: () => setParamInb(inb) },
+                            { label: '参数', onSelect: () => openParams(inb) },
                             { label: '探测端口', onSelect: () => probeListen(inb) },
                             { sep: true },
                             ...(inb.profile === 'wireguard' ? [] : [{ label: inb.reject_cn ? '允许中国 IP' : '拒绝中国 IP', onSelect: () => toggleRejectCN(inb) }]),

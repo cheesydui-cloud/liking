@@ -20,10 +20,6 @@ func queryDays(r *http.Request) int {
 	return n
 }
 
-func dayRange(n int) (from, to string) {
-	return dayRangeAt(time.Now(), n)
-}
-
 func dayRangeAt(now time.Time, n int) (from, to string) {
 	if n < 1 {
 		n = 14

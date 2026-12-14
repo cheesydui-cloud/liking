@@ -113,6 +113,23 @@ func (s *Server) handleListInbounds(w http.ResponseWriter, r *http.Request) {
 	out := make([]map[string]any, 0, len(list))
 	for _, in := range list {
 		m := inboundJSON(in)
+		// v0.11.0 #9: the list payload used to carry every inbound's
+		// full core settings JSON (0.5–3KB each) on every poll. List
+		// rendering reads only four structural keys (chain hops, port
+		// network, mieru transport, WG exit server), so the list now
+		// ships just those; edit forms, parameter views and copy
+		// actions fetch GET /inbounds/{id} on demand, and update calls
+		// may simply omit settings (the update handler only overwrites
+		// it when a non-empty one is sent).
+		if st, ok := m["settings"].(corecfg.Settings); ok {
+			slim := corecfg.Settings{}
+			for _, k := range []string{"hops", "network", "transport", "exit_server_id"} {
+				if v, has := st[k]; has {
+					slim[k] = v
+				}
+			}
+			m["settings"] = slim
+		}
 		if t, ok := totals[in.ID]; ok {
 			m["used_up"] = t.Up
 			m["used_down"] = t.Down
@@ -129,6 +146,22 @@ func (s *Server) handleListInbounds(w http.ResponseWriter, r *http.Request) {
 		out = append(out, m)
 	}
 	jsonOK(w, map[string]any{"inbounds": out})
+}
+
+// handleGetInbound returns one inbound with its full settings —
+// the on-demand counterpart to the settings-free list (v0.11.0 #9).
+func (s *Server) handleGetInbound(w http.ResponseWriter, r *http.Request) {
+	id, err := chiID(r, "id")
+	if err != nil {
+		jsonErr(w, http.StatusBadRequest, "无效 ID")
+		return
+	}
+	in, err := db.GetInbound(s.DB, id)
+	if err != nil || in == nil {
+		jsonErr(w, http.StatusNotFound, "入站不存在")
+		return
+	}
+	jsonOK(w, map[string]any{"inbound": inboundJSON(in)})
 }
 
 func (s *Server) handleCreateInbound(w http.ResponseWriter, r *http.Request) {

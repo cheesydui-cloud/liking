@@ -649,7 +649,7 @@ func (s *Server) handleRemoveWG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ack.Cores != nil {
-		_ = db.SetServerCores(s.DB, id, ack.Cores)
+		s.Hub.setServerCores(id, ack.Cores)
 	}
 	if !ack.OK {
 		msg := strings.TrimSpace(ack.Error)
@@ -823,7 +823,7 @@ func (s *Server) handleCoreOp(w http.ResponseWriter, r *http.Request, typ, verb 
 	var ack wsproto.CoreOpAck
 	_ = json.Unmarshal(raw, &ack)
 	if len(ack.Cores) > 0 {
-		_ = db.SetServerCores(s.DB, id, ack.Cores)
+		s.Hub.setServerCores(id, ack.Cores)
 	}
 	if !ack.OK {
 		msg := strings.TrimSpace(ack.Error)

@@ -52,12 +52,6 @@ func init() {
 	}
 }
 
-func RuleCatalog() []RuleCategory {
-	out := make([]RuleCategory, len(ruleCatalog))
-	copy(out, ruleCatalog)
-	return out
-}
-
 func SubRuleCatalogPublic() []map[string]any {
 	out := make([]map[string]any, 0, len(ruleCatalog))
 	for _, c := range ruleCatalog {

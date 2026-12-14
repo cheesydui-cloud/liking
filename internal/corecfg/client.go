@@ -15,6 +15,88 @@ import (
 // itself, exactly as before.
 type ProvisionContext struct {
 	totals map[int64]db.TrafficSum
+
+	// v0.11.0 #11: per-round entity caches. One enforce round used to
+	// read the same package three times per user (enforceOnce,
+	// provisionUser, InboundIDsForUser — and GetPackage itself is
+	// several queries), plus a GetServer/GetInbound per client. The
+	// caches below are round-scoped snapshots (30s granularity), so a
+	// package edited mid-round takes effect next round at the latest.
+	pkgs     map[int64]*db.Package
+	pkgSeen  map[int64]struct{}
+	servers  map[int64]*db.Server
+	inbounds map[int64]*db.Inbound
+}
+
+// Package returns the round-cached package, loading it once. A nil
+// result means the load failed or the package is gone, exactly like a
+// failed GetPackage in the uncached code paths.
+func (ctx *ProvisionContext) Package(d *sql.DB, id int64) *db.Package {
+	if ctx == nil {
+		p, err := db.GetPackage(d, id)
+		if err != nil {
+			return nil
+		}
+		return p
+	}
+	if ctx.pkgs == nil {
+		ctx.pkgs = map[int64]*db.Package{}
+		ctx.pkgSeen = map[int64]struct{}{}
+	}
+	if _, ok := ctx.pkgSeen[id]; ok {
+		return ctx.pkgs[id]
+	}
+	ctx.pkgSeen[id] = struct{}{}
+	if p, err := db.GetPackage(d, id); err == nil {
+		ctx.pkgs[id] = p
+	}
+	return ctx.pkgs[id]
+}
+
+// Server returns the round-cached server snapshot.
+func (ctx *ProvisionContext) Server(d *sql.DB, id int64) *db.Server {
+	if ctx == nil {
+		s, err := db.GetServer(d, id)
+		if err != nil {
+			return nil
+		}
+		return s
+	}
+	if ctx.servers == nil {
+		ctx.servers = map[int64]*db.Server{}
+	}
+	if s, ok := ctx.servers[id]; ok {
+		return s
+	}
+	s, err := db.GetServer(d, id)
+	if err != nil {
+		return nil
+	}
+	ctx.servers[id] = s
+	return s
+}
+
+// Inbound returns the round-cached inbound snapshot.
+func (ctx *ProvisionContext) Inbound(d *sql.DB, id int64) *db.Inbound {
+	if ctx == nil {
+		in, err := db.GetInbound(d, id)
+		if err != nil {
+			return nil
+		}
+		return in
+	}
+	if ctx.inbounds == nil {
+		ctx.inbounds = map[int64]*db.Inbound{}
+	}
+	if in, ok := ctx.inbounds[id]; ok {
+		return in
+	}
+	in, err := db.GetInbound(d, id)
+	if err != nil {
+		return nil
+	}
+	ctx.inbounds[id] = in
+	return in
 }
 
 // NewProvisionContext snapshots the aggregates for one round. Errors
@@ -39,13 +121,10 @@ func ProvisionUserWithContext(d *sql.DB, u *db.User, ctx *ProvisionContext) ([]i
 func provisionUser(d *sql.DB, u *db.User, ctx *ProvisionContext) ([]int64, error) {
 	var pkg *db.Package
 	if u.PackageID != nil {
-		p, err := db.GetPackage(d, *u.PackageID)
-		if err == nil {
-			pkg = p
-		}
+		pkg = ctx.Package(d, *u.PackageID)
 	}
 	ok := db.UserAccessOK(u, pkg)
-	ids, err := db.InboundIDsForUser(d, u)
+	ids, err := db.InboundIDsForUserWithPackage(d, u, pkg)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +149,7 @@ func provisionUser(d *sql.DB, u *db.User, ctx *ProvisionContext) ([]int64, error
 		if _, ok := keep[c.InboundID]; ok {
 			continue
 		}
-		if in, err := db.GetInbound(d, c.InboundID); err == nil && in != nil {
+		if in := ctx.Inbound(d, c.InboundID); in != nil {
 			touched[in.ServerID] = struct{}{}
 		}
 	}
@@ -85,8 +164,8 @@ func provisionUser(d *sql.DB, u *db.User, ctx *ProvisionContext) ([]int64, error
 		totals, _ = db.ServerQuotaTotals(d, srvs, db.ClockNow(d))
 	}
 	for _, iid := range ids {
-		in, err := db.GetInbound(d, iid)
-		if err != nil {
+		in := ctx.Inbound(d, iid)
+		if in == nil {
 			continue
 		}
 		if !UserFacing(in.Profile) {
@@ -118,7 +197,7 @@ func provisionUser(d *sql.DB, u *db.User, ctx *ProvisionContext) ([]int64, error
 		} else if err != nil {
 			return nil, err
 		}
-		srv, _ := db.GetServer(d, in.ServerID)
+		srv := ctx.Server(d, in.ServerID)
 		used := totals[in.ServerID]
 		over := db.ServerOverQuota(srv, used.Up+used.Down)
 		wantEnabled := ok && in.Enabled && !over
