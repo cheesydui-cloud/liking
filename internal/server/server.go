@@ -44,6 +44,7 @@ type Server struct {
 	probeTodosMu    sync.Mutex // O-N2 probeTodos result cache
 	probeTodosAt    time.Time
 	probeTodosCache []dashTodo
+	tsSync          tsState // v0.15.0 Tailscale sync round outcome
 	tgKBClear       sync.Mutex
 	certCache       panelCertCache
 	CFAPI           string // test override for Cloudflare API base URL
@@ -111,6 +112,7 @@ func New(d *sql.DB) (*Server, error) {
 	go s.telegramScanLoop()
 	go s.probeSchedulerLoop()
 	go s.kidsSyncLoop()
+	go s.tsSyncLoop()
 	return s, nil
 }
 
@@ -167,6 +169,11 @@ func (s *Server) Router() http.Handler {
 		r.Get("/api/me/telegram", s.handleTGMe)
 		r.Post("/api/me/telegram/bind", s.handleTGBindCode)
 		r.Delete("/api/me/telegram", s.handleTGUnbind)
+		r.Get("/api/me/tailscale", s.handleMeTailscale)
+		r.Post("/api/me/tailscale/desktop-key", s.handleMeTSDesktopKey)
+		r.Post("/api/me/tailscale/register", s.handleMeTSRegister)
+		r.Put("/api/me/tailscale/devices/{id}", s.handleMeTSRenameDevice)
+		r.Delete("/api/me/tailscale/devices/{id}", s.handleMeTSDeleteDevice)
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAdmin)
@@ -236,6 +243,8 @@ func (s *Server) Router() http.Handler {
 			r.Get("/api/users/{id}/traffic", s.handleUserTraffic)
 			r.Get("/api/users/{id}/nodes", s.handleUserNodes)
 			r.Put("/api/users/{id}/wg-dial-host", s.handleAdminSetUserDialHost)
+			r.Post("/api/users/{id}/tailscale/register", s.handleAdminTSRegister)
+			r.Get("/api/tailscale/status", s.handleTSStatus)
 			r.Post("/api/users/{id}/reset-traffic", s.handleResetTraffic)
 			r.Post("/api/users/{id}/used-traffic", s.handleSetUserTraffic)
 			r.Post("/api/users/{id}/rotate-sub", s.handleRotateSub)
@@ -263,6 +272,7 @@ func (s *Server) Router() http.Handler {
 			r.Put("/api/card-order", s.handleCardOrder)
 			r.Get("/api/settings", s.handleGetSettings)
 			r.Put("/api/settings", s.handlePutSettings)
+			r.Post("/api/settings/headscale/check", s.handleHeadscaleCheck)
 			r.Post("/api/settings/telegram/test", s.handleTGTest)
 			r.Post("/api/settings/telegram/link", s.handleTGAdminLink)
 			r.Get("/api/panel/upgrade", s.handlePanelUpgradeInfo)

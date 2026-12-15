@@ -39,6 +39,13 @@ func collectSubItems(d *sql.DB, u *db.User, clients []*db.Client, over map[int64
 		if err != nil {
 			continue
 		}
+		if in.Profile == corecfg.ProfileTailscale {
+			// Tailscale has no subscription form in any format; the
+			// client row is an entitlement anchor only. Skipping here
+			// (the one choke point for URI/Clash/sing-box) keeps every
+			// other profile's output byte-identical.
+			continue
+		}
 		if !inboundLive(d, in, over) {
 			continue
 		}

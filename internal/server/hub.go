@@ -71,6 +71,16 @@ type Hub struct {
 	wgCursor map[string]wgCursor // serverID:clientID -> last kernel reading
 	wgReport map[int64]wgReport
 
+	// Tailscale billing cursors (v0.15.0), keyed serverID:deviceID —
+	// per device, not per client, because one user has many devices
+	// with independent counters. tsUnmatched accumulates bytes whose
+	// device the panel cannot name; they are billed to nobody, ever
+	// (no exclusion-style claiming, same rule as WG since v0.13.0).
+	tsMu        sync.Mutex
+	tsCursor    map[string]wgCursor
+	tsUnmatched map[int64]int64 // serverID -> unattributed bytes
+	tsExitRep   map[int64]tsExitReport
+
 	// O-B8: traffic persistence failures used to be a lone log line
 	// while the bytes were silently lost (BUG-02). They are counted
 	// here so the loss is at least visible and queryable.
@@ -429,6 +439,7 @@ func (h *Hub) readerLoop(parent context.Context, ac *agentConn) {
 			h.noteLive(ac, st)
 			h.noteMetrics(ac, st)
 			h.notePorts(ac.serverID, st)
+			h.noteTSExit(ac.serverID, st.TSExit)
 			statsErr := h.consumeStats(ac.serverID, st)
 			// BUG-02: agents that tag their stats frame with an ID
 			// wait for this ack before advancing their sample
@@ -805,6 +816,11 @@ func (h *Hub) consumeStats(serverID int64, st wsproto.Stats) error {
 		}
 	}
 	h.noteWGReport(serverID, reported, st.WGPeers, len(skipWGEmail))
+	if st.HasTSPeers && len(st.TSPeers) > 0 {
+		if err := h.applyTSPeers(serverID, st.TSPeers); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
 	if err := h.applySamples(serverID, st.Samples, skipWGEmail, st.FrameID); err != nil && firstErr == nil {
 		firstErr = err
 	}

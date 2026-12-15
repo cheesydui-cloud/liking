@@ -981,9 +981,14 @@ export default function Settings({ accountOnly = false }) {
     panel_name: '', panel_url: '', acme_email: '', cf_api_token: '',
     announce: '', admin_cidrs: '', timezone: 'Asia/Shanghai', panel_tls_cert_id: '',
     probe_auto_enabled: false, probe_interval_min: '5', kids_sub_url: '', wg_direct_enabled: false,
+    tailscale_enabled: false, headscale_url: '', headscale_api_key: '', ts_device_limit: '3',
   })
   const [kidsInfo, setKidsInfo] = useState({ set: false, host: '', sync: null })
   const [kidsClear, setKidsClear] = useState(false)
+  const [hsInfo, setHsInfo] = useState({ keySet: false, status: null })
+  const [hsKeyClear, setHsKeyClear] = useState(false)
+  const [hsCheck, setHsCheck] = useState(null)
+  const [hsBusy, setHsBusy] = useState(false)
   const [tokenSet, setTokenSet] = useState(false)
   const [tlsActive, setTlsActive] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -1007,13 +1012,20 @@ export default function Settings({ accountOnly = false }) {
       probe_interval_min: String(Math.min(60, Math.max(1, Math.round(Number(d.probe_interval_min) || 5)))),
       wg_direct_enabled: !!d.wg_direct_enabled,
       kids_sub_url: '',
+      tailscale_enabled: !!d.tailscale_enabled,
+      headscale_url: d.headscale_url || '',
+      headscale_api_key: '',
+      ts_device_limit: String(Math.min(20, Math.max(1, Math.round(Number(d.ts_device_limit) || 3)))),
     })
+    setHsInfo({ keySet: !!d.headscale_api_key_set, status: d.ts_status || null })
+    setHsKeyClear(false)
+    setHsCheck(null)
     setKidsInfo({ set: !!d.kids_sub_url_set, host: d.kids_sub_host || '', sync: d.kids_sync || null })
     setKidsClear(false)
     setTokenSet(!!d.cf_api_token_set)
     setTlsActive(!!d.tls_active)
     setStatusInfo(prev => ({ ...prev, telegram: !!d.tg_enabled, backupHour: d.backup_hour, backupKeep: d.backup_keep }))
-    setPanelSaved({ panel_name: d.panel_name || '', panel_url: d.panel_url || '', announce: d.announce || '', timezone: d.timezone || 'Asia/Shanghai', panel_tls_cert_id: d.panel_tls_cert_id || '', probe_auto_enabled: !!d.probe_auto_enabled, probe_interval_min: String(Math.min(60, Math.max(1, Math.round(Number(d.probe_interval_min) || 5)))), wg_direct_enabled: !!d.wg_direct_enabled })
+    setPanelSaved({ panel_name: d.panel_name || '', panel_url: d.panel_url || '', announce: d.announce || '', timezone: d.timezone || 'Asia/Shanghai', panel_tls_cert_id: d.panel_tls_cert_id || '', probe_auto_enabled: !!d.probe_auto_enabled, probe_interval_min: String(Math.min(60, Math.max(1, Math.round(Number(d.probe_interval_min) || 5)))), wg_direct_enabled: !!d.wg_direct_enabled, tailscale_enabled: !!d.tailscale_enabled, headscale_url: d.headscale_url || '', ts_device_limit: String(Math.min(20, Math.max(1, Math.round(Number(d.ts_device_limit) || 3)))) })
   }).catch(e => toast(e.message, 'error'))
 
   const loadCerts = () => api.get('/certs').then(d => setCerts(d.certs || [])).catch(e => toast(e.message, 'error'))
@@ -1024,8 +1036,9 @@ export default function Settings({ accountOnly = false }) {
     loadCerts()
   }, [accountOnly])
 
-  const panelDirty = (panelSaved ? ['panel_name','panel_url','announce','timezone','panel_tls_cert_id','probe_auto_enabled','probe_interval_min','wg_direct_enabled'].some(k => String(f[k] ?? '') !== String(panelSaved[k] ?? '')) : false)
+  const panelDirty = (panelSaved ? ['panel_name','panel_url','announce','timezone','panel_tls_cert_id','probe_auto_enabled','probe_interval_min','wg_direct_enabled','tailscale_enabled','headscale_url','ts_device_limit'].some(k => String(f[k] ?? '') !== String(panelSaved[k] ?? '')) : false)
     || String(f.kids_sub_url || '').trim() !== '' || kidsClear
+    || String(f.headscale_api_key || '').trim() !== '' || hsKeyClear
   const goTab = async (id) => {
     if (tab === 'panel' && panelDirty && id !== 'panel') {
       if (!(await dialog.confirm({ title: '未保存的修改', message: '面板设置有未保存的修改，离开将丢失。确定离开？', okText: '离开' }))) return
@@ -1051,7 +1064,12 @@ export default function Settings({ accountOnly = false }) {
         probe_auto_enabled: !!f.probe_auto_enabled,
         probe_interval_min: Math.min(60, Math.max(1, Math.round(Number(f.probe_interval_min) || 5))),
         wg_direct_enabled: !!f.wg_direct_enabled,
+        tailscale_enabled: !!f.tailscale_enabled,
+        headscale_url: String(f.headscale_url || '').trim(),
+        ts_device_limit: Math.min(20, Math.max(1, Math.round(Number(f.ts_device_limit) || 3))),
       }
+      if (hsKeyClear) payload.headscale_api_key_clear = true
+      else if (String(f.headscale_api_key || '').trim() !== '') payload.headscale_api_key = String(f.headscale_api_key).trim()
       if (kidsClear) payload.kids_sub_url_clear = true
       else if (String(f.kids_sub_url || '').trim() !== '') payload.kids_sub_url = String(f.kids_sub_url).trim()
       const data = await api.put('/settings', payload)
@@ -1213,6 +1231,72 @@ export default function Settings({ accountOnly = false }) {
               <span className="block text-[12px] text-ink-mut mt-0.5">开启后才能新建 WireGuard 节点：节点建在哪台实例，用户就直连哪台，流量从这台机器直接出网。关闭只拦新建，不影响已有节点和订阅。</span>
             </span>
           </label>
+          <label className="flex items-start gap-2.5 text-[13px] leading-relaxed cursor-pointer">
+            <input type="checkbox" className="mt-1" checked={!!f.tailscale_enabled} onChange={e => setF({ ...f, tailscale_enabled: e.target.checked })} />
+            <span>
+              Tailscale 出口节点
+              <span className="block text-[12px] text-ink-mut mt-0.5">开启后才能新建 Tailscale 节点（实例当出口，用户用官方 Tailscale App 连接）。关闭只拦新建，不影响已注册设备。需要先在下方配好 Headscale 控制端。</span>
+            </span>
+          </label>
+        </div>
+        <div className="border-t border-line pt-4 space-y-4">
+          <div>
+            <div className="text-[13px] font-semibold text-ink">Headscale 控制端</div>
+            <p className="text-[12px] text-ink-mut mt-0.5 leading-relaxed">Tailscale 节点靠自建 Headscale 管理用户与设备。Headscale 与面板同机部署，用独立子域名 + HTTPS（不要走 Cloudflare 代理）；出口机不能和它同机。API Key 在 Headscale 上用 <span className="font-mono">headscale apikeys create</span> 生成，有效期 90 天，到期前换新。</p>
+          </div>
+          <Field label="Headscale 地址" hint="用户设备也要连这个地址，必须是公网可达的 HTTPS 地址，例如 https://hs.example.com。">
+            <input className="input-field font-mono" type="text" autoComplete="off" value={f.headscale_url}
+              onChange={e => setF({ ...f, headscale_url: e.target.value })} placeholder="https://hs.example.com" />
+          </Field>
+          <Field
+            label="Headscale API Key"
+            hint={hsKeyClear ? '保存后清除，Tailscale 同步随之停用。' : hsInfo.keySet ? '已配置。留空则不改；填新值保存后替换。' : '在 Headscale 机器上生成后填入，只存面板设置，页面不回显。'}
+          >
+            <div className="flex items-center gap-2">
+              <input
+                className="input-field font-mono"
+                type="password"
+                autoComplete="off"
+                disabled={hsKeyClear}
+                value={f.headscale_api_key}
+                onChange={e => setF({ ...f, headscale_api_key: e.target.value })}
+                placeholder={hsInfo.keySet ? '••••••••（已配置，填新值替换）' : 'hskey-api-…'}
+              />
+              {hsInfo.keySet ? (
+                <button type="button" className="btn-ghost h-10 shrink-0" onClick={() => setHsKeyClear(v => !v)}>
+                  {hsKeyClear ? '撤销清除' : '清除'}
+                </button>
+              ) : null}
+            </div>
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="每用户设备上限" hint="1–20 台。超额的新设备会被断开，最早注册的优先保留。">
+              <input className="input-field" type="number" min={1} max={20} step={1} value={f.ts_device_limit}
+                onChange={e => setF({ ...f, ts_device_limit: e.target.value })}
+                onBlur={e => setF({ ...f, ts_device_limit: String(Math.min(20, Math.max(1, Math.round(Number(e.target.value) || 3)))) })} />
+            </Field>
+            <Field label="同步状态" hint="面板每分钟与 Headscale 同步一次设备与出口状态。">
+              <div className="flex items-center gap-2 h-10">
+                <span className="text-[13px] text-ink-soft">
+                  {hsInfo.status
+                    ? hsInfo.status.ok
+                      ? `正常 · ${hsInfo.status.nodes || 0} 台设备 / ${hsInfo.status.users || 0} 个用户${hsInfo.status.api_key_exp ? ` · Key 到期 ${new Date(hsInfo.status.api_key_exp * 1000).toLocaleDateString()}` : ''}`
+                      : `异常：${hsInfo.status.error || '未知'}`
+                    : '尚未同步'}
+                </span>
+                <button type="button" className="btn-ghost h-9 shrink-0" disabled={hsBusy || panelDirty} title={panelDirty ? '先保存再自检' : ''} onClick={async () => {
+                  setHsBusy(true)
+                  try {
+                    const d = await api.post('/settings/headscale/check', {})
+                    setHsCheck(d)
+                    setHsInfo(prev => ({ ...prev, status: { ok: true, nodes: d.nodes, users: d.users, api_key_exp: d.api_key_exp || 0 } }))
+                  } catch (e) { setHsCheck({ ok: false, error: e.message }) }
+                  finally { setHsBusy(false) }
+                }}>{hsBusy ? '自检中…' : '连通性自检'}</button>
+              </div>
+              {hsCheck ? <p className={`text-[12px] mt-1 ${hsCheck.ok ? 'text-emerald-600' : 'text-red-500'}`}>{hsCheck.ok ? `连通正常：${hsCheck.users} 个用户、${hsCheck.nodes} 台设备${hsCheck.api_key_exp ? `，当前 Key 到期 ${new Date(hsCheck.api_key_exp * 1000).toLocaleDateString()}` : ''}。` : `自检失败：${hsCheck.error || ''}`}</p> : null}
+            </Field>
+          </div>
         </div>
         <Field
           label="kids 订阅 URL（管理员自用）"

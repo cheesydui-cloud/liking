@@ -1,7 +1,7 @@
 package version
 
 // Version is the panel/agent release string. Install and hello frames report it.
-const Version = "0.14.1"
+const Version = "0.15.0"
 
 // VersionMarkerPrefix is searched for in the agent file. A bare version is not
 // enough: the linker glues adjacent rodata, so v0.3.0's only copy of "0.3.0"
@@ -11,7 +11,7 @@ const VersionMarkerPrefix = "liking-version="
 
 // VersionMarker is one string literal. A const concatenation can be split, and
 // then the agent file would not contain the bytes the panel looks for.
-const VersionMarker = "liking-version=0.14.1"
+const VersionMarker = "liking-version=0.15.0"
 
 // linkedMarker is read at init so the linker keeps VersionMarker in every
 // binary that imports this package. A const-only use can be folded away.
@@ -26,6 +26,24 @@ func init() {
 	}
 }
 
+// v0.15.0: Tailscale node type, phase 1 — an instance can run as a
+// Tailscale exit node against a self-hosted Headscale control server
+// (pinned to the 0.29.x API; all calls converge in internal/headscale).
+// Users register devices (desktop pre-auth key command, mobile auth-id
+// approval), pick the exit inside the official app, and are billed
+// per device from the exit's tailscaled peer counters through the
+// stats-frame + cursor machinery (first sight is a baseline only —
+// a TS client's billed total spans devices and is never split by
+// guessing; unmapped peers are billed to nobody). Entitlement loss
+// expires devices (re-registration required after renewal, stated in
+// the portal), a per-user device limit (default 3) expires the newest
+// excess, and the phase-1 ACL lets panel users reach only
+// autogroup:internet. Creation is gated by the tailscale_enabled gray
+// switch (default off, create only); an exit may not share a machine
+// with the Headscale control server. Tailscale never enters a
+// subscription format. Migration 0038 is additive only (ts_users /
+// ts_devices); v0.14.1 opens the migrated DB unchanged.
+//
 // v0.14.1: hotfix — the server binary now embeds the IANA tz database
 // (_ "time/tzdata" in cmd/server). The production image is FROM
 // scratch and ships no /usr/share/zoneinfo, so time.LoadLocation

@@ -22,12 +22,14 @@ const (
 	ProfileMieru              = "mieru"
 	ProfileSOCKS5             = "socks5"
 	ProfileWireGuard          = "wireguard"
+	ProfileTailscale          = "tailscale"
 	ProfilePortForward        = "port-forward"
 
 	CoreXray      = "xray"
 	CoreSingbox   = "singbox"
 	CoreMita      = "mita"
 	CoreWireGuard = "wireguard"
+	CoreTailscale = "tailscale"
 
 	DefaultRealityDest   = "www.cloudflare.com:443"
 	DefaultHy2Masquerade = "https://www.cloudflare.com"
@@ -56,6 +58,7 @@ func Catalog() []Meta {
 		{ID: ProfileMieru, Title: "Mieru", Core: CoreMita, Direct: true, Desc: "只当入口，不能当链式落地。一台实例只能开一条。BOTH 同时开 TCP 和 UDP。"},
 		{ID: ProfileSOCKS5, Title: "SOCKS5", Core: CoreSingbox, Landing: true, Direct: true, Desc: "用户名密码认证，可 UDP。浏览器和 Clash 可直连。走 sing-box。可当链式落地。"},
 		{ID: ProfileWireGuard, Title: "WireGuard", Core: CoreWireGuard, Direct: true, Desc: "节点建在哪台实例，用户就直连哪台，流量从这台机器直接出网，不需要第二台机器。每个用户一把独立密钥、一个独立隧道地址，停用即摘除。勾进套餐后，用户在订阅里拿到配置导入客户端即可用。"},
+		{ID: ProfileTailscale, Title: "Tailscale", Core: CoreTailscale, Direct: true, Desc: "节点建在哪台实例，哪台就是 Tailscale 出口：用户装官方 Tailscale App 登录面板的自建控制端（Headscale），在 App 里选这台当出口即可出网。一台实例只能建一个。用户按设备注册，按设备计费，停用即让设备过期下线。Tailscale 不进订阅，用户在门户的 Tailscale 卡片里连接。"},
 	}
 }
 
@@ -85,6 +88,8 @@ func CoreFor(profile string) string {
 		return CoreMita
 	case ProfileWireGuard:
 		return CoreWireGuard
+	case ProfileTailscale:
+		return CoreTailscale
 	default:
 		return CoreXray
 	}
@@ -139,6 +144,8 @@ func Spec(profile string) (protocol, network, security string) {
 		return "socks", "tcp", "none"
 	case ProfileWireGuard:
 		return "wireguard", "udp", "none"
+	case ProfileTailscale:
+		return "tailscale", "udp", "none"
 	case ProfilePortForward:
 		return "dokodemo-door", "tcp", "none"
 	default:
@@ -457,6 +464,21 @@ func Normalize(in *db.Inbound, exit *db.Inbound) error {
 		in.RejectCN = false
 		delete(st, "hops")
 		if err := normalizeWireGuard(st); err != nil {
+			return err
+		}
+	case ProfileTailscale:
+		if in.LineKind == "chain" || strings.TrimSpace(in.ExitURI) != "" || (in.ExitInboundID != nil && *in.ExitInboundID != 0) {
+			return fmt.Errorf("Tailscale 不能当链式入口或落地")
+		}
+		in.LineKind = "direct"
+		in.ExitInboundID = nil
+		in.ExitURI = ""
+		// Tailscale admission is registration + ACL, not source-IP
+		// rules on a core listen port; the node-level reject-CN switch
+		// does not apply (same reasoning as WireGuard, see plan §2.3).
+		in.RejectCN = false
+		delete(st, "hops")
+		if err := normalizeTailscale(st); err != nil {
 			return err
 		}
 	case ProfilePortForward:

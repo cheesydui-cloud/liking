@@ -116,6 +116,26 @@ func (s *Server) handleListInbounds(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			m["settings"] = slim
+			if in.Profile == corecfg.ProfileTailscale {
+				// Tailscale node state is a sync state, not a probe:
+				// joined (the control side knows the exit) plus the
+				// agent's own latest report when fresh. No latency is
+				// ever shown — nothing measures it.
+				ts := map[string]any{
+					"joined":     st.String("hs_node_id") != "",
+					"tailnet_ip": st.String("tailnet_ip"),
+					"online":     false,
+					"dns_intact": true,
+				}
+				if rep := s.Hub.TSExitStatus(in.ServerID); rep != nil {
+					ts["online"] = rep.LoggedIn && rep.Online
+					ts["dns_intact"] = rep.DNSIntact
+					if rep.NodeID != "" {
+						ts["joined"] = true
+					}
+				}
+				m["ts"] = ts
+			}
 		}
 		if t, ok := totals[in.ID]; ok {
 			m["used_up"] = t.Up
@@ -167,6 +187,29 @@ func (s *Server) handleCreateInbound(w http.ResponseWriter, r *http.Request) {
 	if req.Profile == corecfg.ProfileWireGuard && !wgDirectEnabledSetting(s.DB) {
 		jsonErr(w, http.StatusBadRequest, "WireGuard 单机直出还没开启，先到设置里打开「WireGuard 单机直出」开关")
 		return
+	}
+	// v0.15.0: Tailscale creation is gated the same way, plus it needs
+	// a configured Headscale, and the exit machine must not be the
+	// Headscale machine (same-host client joins are a known-broken
+	// Headscale configuration, plan §7-1).
+	if req.Profile == corecfg.ProfileTailscale {
+		if !tsEnabledSetting(s.DB) {
+			jsonErr(w, http.StatusBadRequest, "Tailscale 还没开启，先到设置里打开「Tailscale 出口」开关")
+			return
+		}
+		if !headscaleConfigured(s.DB) {
+			jsonErr(w, http.StatusBadRequest, "先到设置里填好 Headscale 地址和 API key，再建 Tailscale 节点")
+			return
+		}
+		if srv, err := db.GetServer(s.DB, req.ServerID); err == nil && srv != nil {
+			hs := tsBareHost(headscaleURL(s.DB))
+			for _, cand := range []string{srv.PublicHost, srv.ConnectIP} {
+				if cand != "" && tsBareHost(cand) == hs && hs != "" {
+					jsonErr(w, http.StatusBadRequest, "出口机不能和 Headscale 控制端是同一台机器，换一台实例建节点")
+					return
+				}
+			}
+		}
 	}
 	in := &db.Inbound{
 		ServerID:      req.ServerID,
@@ -392,6 +435,9 @@ func (s *Server) prepareInbound(in *db.Inbound) error {
 	} else {
 		in.ExitInboundID = nil
 	}
+	if in.Profile == corecfg.ProfileTailscale && in.Port == 0 {
+		in.Port = corecfg.TSDefaultPort
+	}
 	used, err := db.ListenPortsUsed(s.DB, in.ServerID, in.ID, 0)
 	if err != nil {
 		return err
@@ -402,6 +448,9 @@ func (s *Server) prepareInbound(in *db.Inbound) error {
 	}
 	corecfg.MarkReservedPorts(used, ins)
 	if err := corecfg.MieruConflict(in, ins); err != nil {
+		return err
+	}
+	if err := corecfg.TailscaleConflict(in, ins); err != nil {
 		return err
 	}
 	if in.Port == 0 {

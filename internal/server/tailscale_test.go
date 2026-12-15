@@ -1,0 +1,505 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"liking/internal/corecfg"
+	"liking/internal/db"
+	"liking/internal/headscale"
+	"liking/internal/wsproto"
+)
+
+// fakeHeadscale is an in-memory Headscale 0.29 double for the sync /
+// entitlement / accounting tests. It records the calls the panel
+// makes so tests can assert on expiries, route approvals and policy
+// writes.
+type fakeHeadscale struct {
+	mu        sync.Mutex
+	users     []headscale.User
+	nodes     []headscale.Node
+	nextUID   int64
+	nextNID   int64
+	keySeq    int
+	expired   []string
+	deleted   []string
+	approved  map[string][]string
+	policy    string
+	policySet int
+	authIDs   map[string]string // authId -> user name to register under
+}
+
+func newFakeHeadscale(t *testing.T) (*fakeHeadscale, string) {
+	t.Helper()
+	f := &fakeHeadscale{nextUID: 1, nextNID: 1000, approved: map[string][]string{}, authIDs: map[string]string{}}
+	mux := http.NewServeMux()
+	write := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	mux.HandleFunc("/api/v1/user", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if r.Method == http.MethodPost {
+			var body struct {
+				Name string `json:"name"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			u := headscale.User{ID: headscale.ID(strconv.FormatInt(f.nextUID, 10)), Name: body.Name}
+			f.nextUID++
+			f.users = append(f.users, u)
+			write(w, map[string]any{"user": u})
+			return
+		}
+		write(w, map[string]any{"users": f.users})
+	})
+	mux.HandleFunc("/api/v1/preauthkey", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		var body struct {
+			User       string `json:"user"`
+			Reusable   bool   `json:"reusable"`
+			Expiration string `json:"expiration"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.keySeq++
+		k := headscale.PreAuthKey{ID: headscale.ID(strconv.Itoa(f.keySeq)), User: headscale.User{ID: headscale.ID(body.User)},
+			Key: fmt.Sprintf("tskey-auth-%d", f.keySeq), Reusable: body.Reusable, Expiration: body.Expiration}
+		write(w, map[string]any{"preAuthKey": k})
+	})
+	mux.HandleFunc("/api/v1/preauthkey/expire", func(w http.ResponseWriter, r *http.Request) {
+		write(w, map[string]any{})
+	})
+	mux.HandleFunc("/api/v1/node", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		write(w, map[string]any{"nodes": f.nodes})
+	})
+	mux.HandleFunc("/api/v1/node/", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v1/node/"), "/")
+		id := parts[0]
+		switch {
+		case len(parts) == 2 && parts[1] == "expire":
+			f.expired = append(f.expired, id)
+			for i := range f.nodes {
+				if f.nodes[i].ID.String() == id {
+					f.nodes[i].Expiry = time.Now().UTC().Format(time.RFC3339)
+				}
+			}
+		case len(parts) == 2 && parts[1] == "approve_routes":
+			var body struct {
+				Routes []string `json:"routes"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			f.approved[id] = body.Routes
+		case len(parts) == 2 && parts[1] == "rename":
+			var body struct {
+				Name string `json:"name"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			for i := range f.nodes {
+				if f.nodes[i].ID.String() == id {
+					f.nodes[i].Name = body.Name
+				}
+			}
+		case r.Method == http.MethodDelete:
+			f.deleted = append(f.deleted, id)
+			kept := f.nodes[:0]
+			for _, n := range f.nodes {
+				if n.ID.String() != id {
+					kept = append(kept, n)
+				}
+			}
+			f.nodes = kept
+		}
+		write(w, map[string]any{"node": headscale.Node{ID: headscale.ID(id)}})
+	})
+	mux.HandleFunc("/api/v1/auth/register", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		var body struct {
+			User   string `json:"user"`
+			AuthID string `json:"authId"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		name, ok := f.authIDs[body.AuthID]
+		if !ok {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"message":"unknown auth id"}`))
+			return
+		}
+		n := headscale.Node{ID: headscale.ID(strconv.FormatInt(f.nextNID, 10)), Name: "localhost", GivenName: "localhost",
+			NodeKey: "nodekey:mob1", User: headscale.User{Name: name}, Online: true,
+			IPAddresses: []string{"100.64.9.9"}, RegisterMethod: "authkey",
+			LastSeen: time.Now().UTC().Format(time.RFC3339), CreatedAt: time.Now().UTC().Format(time.RFC3339)}
+		f.nextNID++
+		f.nodes = append(f.nodes, n)
+		write(w, map[string]any{"node": n})
+	})
+	mux.HandleFunc("/api/v1/policy", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if r.Method == http.MethodPut {
+			var body struct {
+				Policy string `json:"policy"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			f.policy = body.Policy
+			f.policySet++
+		}
+		write(w, map[string]any{"policy": f.policy, "updatedAt": "2026-01-01T00:00:00Z"})
+	})
+	mux.HandleFunc("/api/v1/apikey", func(w http.ResponseWriter, r *http.Request) {
+		write(w, map[string]any{"apiKeys": []headscale.APIKey{{ID: "1", Prefix: "testkey", Expiration: time.Now().Add(30 * 24 * time.Hour).UTC().Format(time.RFC3339)}}})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return f, srv.URL
+}
+
+// tsFixture wires a memory DB + fake Headscale + one exit server with
+// one TS inbound + one entitled user.
+type tsFixture struct {
+	s     *Server
+	hs    *fakeHeadscale
+	srv   *db.Server
+	in    *db.Inbound
+	user  *db.User
+	pkg   *db.Package
+	hsURL string
+}
+
+func newTSFixture(t *testing.T) *tsFixture {
+	t.Helper()
+	d, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	hs, url := newFakeHeadscale(t)
+	for _, kv := range [][2]string{
+		{corecfg.SettingHeadscaleURL, url},
+		{corecfg.SettingHeadscaleAPIKey, "testkey"},
+		{corecfg.SettingTSEnabled, "1"},
+	} {
+		if err := db.SetSetting(d, kv[0], kv[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &Server{DB: d, Hub: NewHub(d)}
+	tok, err := db.RandomHex(8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := db.CreateServer(d, "exit1", "203.0.113.10", tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := db.CreateInbound(d, &db.Inbound{
+		ServerID: srv.ID, Name: "ts-us", Profile: corecfg.ProfileTailscale,
+		Protocol: "tailscale", Network: "udp", Security: "none", Core: "tailscale",
+		Listen: "0.0.0.0", Port: corecfg.TSDefaultPort, Enabled: true,
+		Settings: `{"hostname":"exit-a"}`, LineKind: "direct",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := HashPassword("alice12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := db.CreateUser(d, "alice", hash, "user", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := db.CreatePackage(d, "tspack", 0, 30, 1, "oneway")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetPackageInbounds(d, pkg.ID, []int64{in.ID}, []float64{1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.BindUserPackage(d, u.ID, pkg.ID, time.Now().Add(30*24*time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := db.GetUser(d, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := corecfg.ProvisionUser(d, fresh); err != nil {
+		t.Fatal(err)
+	}
+	return &tsFixture{s: s, hs: hs, srv: srv, in: in, user: u, pkg: pkg, hsURL: url}
+}
+
+// addExitNode registers the exit machine on the fake control side.
+func (f *fakeHeadscale) addExitNode() headscale.Node {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// The exits user is the first user the panel creates on the fake
+	// (ID 1); syncTSExits matches exit nodes by that user ID.
+	n := headscale.Node{ID: headscale.ID(strconv.FormatInt(f.nextNID, 10)), Name: "exit-a", GivenName: "exit-a",
+		User: headscale.User{ID: "1", Name: corecfg.TSExitsUserName}, NodeKey: "nodekey:exit",
+		Online: true, IPAddresses: []string{"100.64.0.1"},
+		RegisterMethod: "authkey"}
+	f.nextNID++
+	f.nodes = append(f.nodes, n)
+	return n
+}
+
+func (f *fakeHeadscale) addDeviceNode(userName, name, nodeKey string, lastSeen time.Time) headscale.Node {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := headscale.Node{ID: headscale.ID(strconv.FormatInt(f.nextNID, 10)), Name: name, GivenName: name,
+		User: headscale.User{Name: userName}, NodeKey: nodeKey,
+		Online: true, IPAddresses: []string{"100.64.0.55"},
+		LastSeen: lastSeen.UTC().Format(time.RFC3339),
+		CreatedAt: lastSeen.UTC().Format(time.RFC3339), RegisterMethod: "authkey"}
+	f.nextNID++
+	f.nodes = append(f.nodes, n)
+	return n
+}
+
+func TestTSSyncExitJoinDevicesAndPolicy(t *testing.T) {
+	f := newTSFixture(t)
+	exit := f.hs.addExitNode()
+	dev := f.hs.addDeviceNode(corecfg.TSHeadscaleUserName(f.user.ID), "phone", "nodekey:dev1", time.Now())
+	f.s.syncTailscaleOnce()
+
+	// Exit identity landed in the inbound settings.
+	in, err := db.GetInbound(f.s.DB, f.in.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := corecfg.Settings{}
+	_ = json.Unmarshal([]byte(in.Settings), &st)
+	if st.String("hs_node_id") != exit.ID.String() || st.String("tailnet_ip") != "100.64.0.1" {
+		t.Fatalf("exit settings: %v", st)
+	}
+	// Exit routes approved.
+	f.hs.mu.Lock()
+	routes := f.hs.approved[exit.ID.String()]
+	policySet := f.hs.policySet
+	f.hs.mu.Unlock()
+	if len(routes) == 0 {
+		t.Fatal("exit routes were not approved")
+	}
+	// Policy installed exactly once, with the internet-only rule.
+	if policySet != 1 {
+		t.Fatalf("policy PUT count %d", policySet)
+	}
+	if !strings.Contains(f.hs.policy, "autogroup:internet") || !strings.Contains(f.hs.policy, "group:ts-users") {
+		t.Fatalf("policy content: %s", f.hs.policy)
+	}
+	// Device synced + adopted into ts_users.
+	devices, err := db.ListTSDevicesByUser(f.s.DB, f.user.ID)
+	if err != nil || len(devices) != 1 {
+		t.Fatalf("devices: %v %+v", err, devices)
+	}
+	if devices[0].HSNodeID != dev.ID.String() || !devices[0].Online || devices[0].TailnetIP != "100.64.0.55" {
+		t.Fatalf("device row %+v", devices[0])
+	}
+	row, err := db.GetTSUser(f.s.DB, f.user.ID)
+	if err != nil || row == nil || row.HSName != corecfg.TSHeadscaleUserName(f.user.ID) {
+		t.Fatalf("ts_users row: %v %+v", err, row)
+	}
+	// Second sync: no duplicate policy write, exit key reused.
+	f.s.syncTailscaleOnce()
+	f.hs.mu.Lock()
+	if f.hs.policySet != 1 {
+		t.Fatalf("policy rewritten on second sync: %d", f.hs.policySet)
+	}
+	f.hs.mu.Unlock()
+	// Exits user + key were provisioned into settings.
+	if got, _ := db.GetSetting(f.s.DB, corecfg.SettingTSExitsUserID); got == "" {
+		t.Fatal("exits user id not cached")
+	}
+	if got, _ := db.GetSetting(f.s.DB, corecfg.SettingTSExitAuthKey); got == "" {
+		t.Fatal("exit auth key not stored")
+	}
+}
+
+func TestTSEntitlementLossExpiresDevices(t *testing.T) {
+	f := newTSFixture(t)
+	f.hs.addExitNode()
+	dev := f.hs.addDeviceNode(corecfg.TSHeadscaleUserName(f.user.ID), "phone", "nodekey:dev1", time.Now())
+	f.s.syncTailscaleOnce()
+	devices, _ := db.ListTSDevicesByUser(f.s.DB, f.user.ID)
+	if len(devices) != 1 || devices[0].Expired {
+		t.Fatalf("precondition devices %+v", devices)
+	}
+	// Entitlement goes away.
+	if err := db.UnbindUserPackage(f.s.DB, f.user.ID); err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := db.GetUser(f.s.DB, f.user.ID)
+	if _, err := corecfg.ProvisionUser(f.s.DB, fresh); err != nil {
+		t.Fatal(err)
+	}
+	f.s.syncTailscaleOnce()
+	f.hs.mu.Lock()
+	expired := append([]string(nil), f.hs.expired...)
+	f.hs.mu.Unlock()
+	found := false
+	for _, id := range expired {
+		if id == dev.ID.String() {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("device not expired on entitlement loss: %v", expired)
+	}
+	row, _ := db.GetTSUser(f.s.DB, f.user.ID)
+	if row == nil || row.Notice == "" {
+		t.Fatalf("re-register notice missing: %+v", row)
+	}
+	devices, _ = db.ListTSDevicesByUser(f.s.DB, f.user.ID)
+	if len(devices) != 1 || !devices[0].Expired {
+		t.Fatalf("device row not marked expired: %+v", devices)
+	}
+}
+
+func TestTSDeviceLimitTrimsNewest(t *testing.T) {
+	f := newTSFixture(t)
+	if err := db.SetSetting(f.s.DB, corecfg.SettingTSDeviceLimit, "3"); err != nil {
+		t.Fatal(err)
+	}
+	f.hs.addExitNode()
+	name := corecfg.TSHeadscaleUserName(f.user.ID)
+	base := time.Now().Add(-time.Hour)
+	var ids []string
+	for i := 0; i < 4; i++ {
+		n := f.hs.addDeviceNode(name, fmt.Sprintf("dev-%d", i), fmt.Sprintf("nodekey:d%d", i), base.Add(time.Duration(i)*time.Minute))
+		ids = append(ids, n.ID.String())
+	}
+	f.s.syncTailscaleOnce()
+	f.hs.mu.Lock()
+	expired := append([]string(nil), f.hs.expired...)
+	f.hs.mu.Unlock()
+	if len(expired) != 1 || expired[0] != ids[3] {
+		t.Fatalf("want only the newest (4th) device expired, got %v (ids %v)", expired, ids)
+	}
+	row, _ := db.GetTSUser(f.s.DB, f.user.ID)
+	if row == nil || !strings.Contains(row.Notice, "上限") {
+		t.Fatalf("limit notice: %+v", row)
+	}
+}
+
+func TestTSAccountingAttributionAndReset(t *testing.T) {
+	f := newTSFixture(t)
+	// Device row + anchor client (ProvisionUser already made one).
+	if err := db.UpsertTSDevice(f.s.DB, &db.TSDevice{
+		UserID: f.user.ID, HSNodeID: "2001", NodeKey: "nodekey:dev1",
+		Name: "phone", TailnetIP: "100.64.0.55", Online: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	peers := func(rx, tx int64, extra ...wsproto.TSPeerStat) []wsproto.TSPeerStat {
+		return append([]wsproto.TSPeerStat{{NodeID: "2001", PublicKey: "nodekey:dev1", Rx: rx, Tx: tx}}, extra...)
+	}
+	// First sight: baseline only, nothing billed.
+	if err := f.s.Hub.applyTSPeers(f.srv.ID, peers(1000, 2000)); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := db.GetUser(f.s.DB, f.user.ID)
+	if u.UsedUp != 0 || u.UsedDown != 0 {
+		t.Fatalf("first sight billed %+v", u)
+	}
+	// Growth bills the delta (Rx=up, Tx=down).
+	if err := f.s.Hub.applyTSPeers(f.srv.ID, peers(1500, 2600)); err != nil {
+		t.Fatal(err)
+	}
+	u, _ = db.GetUser(f.s.DB, f.user.ID)
+	if u.UsedUp != 500 || u.UsedDown != 600 {
+		t.Fatalf("delta billed up=%d down=%d", u.UsedUp, u.UsedDown)
+	}
+	// Unknown peer: billed to nobody, counted as unmatched.
+	unknown := wsproto.TSPeerStat{NodeID: "9999", PublicKey: "nodekey:ghost", Rx: 700, Tx: 800}
+	if err := f.s.Hub.applyTSPeers(f.srv.ID, peers(1500, 2600, unknown)); err != nil {
+		t.Fatal(err)
+	}
+	u, _ = db.GetUser(f.s.DB, f.user.ID)
+	if u.UsedUp != 500 || u.UsedDown != 600 {
+		t.Fatalf("unknown peer leaked into billing: up=%d down=%d", u.UsedUp, u.UsedDown)
+	}
+	if got := f.s.Hub.TSUnmatchedBytes(f.srv.ID); got != 1500 {
+		t.Fatalf("unmatched = %d, want 1500", got)
+	}
+	// tailscaled restart: counters drop. First low frame bills 0,
+	// the confirming frame bills growth since the first low reading.
+	if err := f.s.Hub.applyTSPeers(f.srv.ID, peers(10, 20)); err != nil {
+		t.Fatal(err)
+	}
+	u, _ = db.GetUser(f.s.DB, f.user.ID)
+	if u.UsedUp != 500 || u.UsedDown != 600 {
+		t.Fatalf("low frame billed: up=%d down=%d", u.UsedUp, u.UsedDown)
+	}
+	if err := f.s.Hub.applyTSPeers(f.srv.ID, peers(60, 120)); err != nil {
+		t.Fatal(err)
+	}
+	u, _ = db.GetUser(f.s.DB, f.user.ID)
+	if u.UsedUp != 550 || u.UsedDown != 700 {
+		t.Fatalf("post-reset growth billed up=%d down=%d, want 550/700", u.UsedUp, u.UsedDown)
+	}
+}
+
+func TestTSRegisterAuthIDFlow(t *testing.T) {
+	f := newTSFixture(t)
+	name := corecfg.TSHeadscaleUserName(f.user.ID)
+	f.hs.authIDs["reg-code-1"] = name
+	rec := httptest.NewRecorder()
+	f.s.tsRegisterDevice(rec, f.user.ID, "reg-code-1")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("register: %d %s", rec.Code, rec.Body.String())
+	}
+	devices, err := db.ListTSDevicesByUser(f.s.DB, f.user.ID)
+	if err != nil || len(devices) != 1 {
+		t.Fatalf("devices after register: %v %+v", err, devices)
+	}
+	if devices[0].TailnetIP != "100.64.9.9" || devices[0].Expired {
+		t.Fatalf("registered device %+v", devices[0])
+	}
+	rec = httptest.NewRecorder()
+	f.s.tsRegisterDevice(rec, f.user.ID, "bogus")
+	if rec.Code == http.StatusOK {
+		t.Fatal("bogus auth id must fail")
+	}
+}
+
+// Regression (live 0.29.8 drill): the API-key list masks prefixes
+// ("hskey-api-XXXX-***"); the panel's own-key expiry lookup must
+// still match. And an empty ACL group must serialize as [], not
+// null — HuJSON rejects null group values.
+func TestTSOwnAPIKeyExpiryMaskedPrefix(t *testing.T) {
+	keys := []headscale.APIKey{{ID: "1", Prefix: "hskey-api-2jbJDXdTNcEj-***",
+		Expiration: time.Now().Add(90 * 24 * time.Hour).UTC().Format(time.RFC3339)}}
+	own := "hskey-api-2jbJDXdTNcEj-PryGEMTo5Ox2RK6vkacOQ12ncooNCOBvZE0oY1APnR96ZLSebRkcSbF6h1qt3ZYI"
+	if got := tsOwnAPIKeyExpiry(keys, own); got <= 0 {
+		t.Fatal("masked prefix must match the panel's own key")
+	}
+	if got := tsOwnAPIKeyExpiry(keys, "hskey-api-zzzzzzzzzzzzzz-other"); got != 0 {
+		t.Fatalf("foreign key must not match, got %d", got)
+	}
+}
+
+func TestTSPolicyDocEmptyGroupIsArray(t *testing.T) {
+	doc := tsPolicyDoc(nil)
+	if !strings.Contains(doc, `"group:ts-users":[]`) {
+		t.Fatalf("empty group must serialize as []: %s", doc)
+	}
+	// Members carry the "@" user-reference suffix the 0.29 policy
+	// parser requires (live-verified).
+	doc = tsPolicyDoc([]string{"u7", "u3"})
+	if !strings.Contains(doc, `"group:ts-users":["u3@","u7@"]`) {
+		t.Fatalf("members must be sorted with @ suffix: %s", doc)
+	}
+}

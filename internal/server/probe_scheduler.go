@@ -228,7 +228,7 @@ func (s *Server) collectNodeJobsFrom(inbounds []*db.Inbound) []*db.Inbound {
 		if in == nil || !in.Enabled {
 			continue
 		}
-		if in.Profile == corecfg.ProfilePortForward || in.Profile == corecfg.ProfileWireGuard {
+		if in.Profile == corecfg.ProfilePortForward || in.Profile == corecfg.ProfileWireGuard || in.Profile == corecfg.ProfileTailscale {
 			continue
 		}
 		if inboundReachProto(in) == "udp" {

@@ -3774,7 +3774,7 @@ html.dark .node-row:hover{background:var(--color-fill)}
 .proto-vless{background:#EDE9FE;color:#6D28D9}.proto-trojan{background:#FFEDD5;color:#C2410C}
 .proto-ss{background:#DBEAFE;color:#1D4ED8}.proto-hy2{background:#CCFBF1;color:#0F766E}
 .proto-anytls{background:#FCE7F3;color:#BE185D}.proto-mieru{background:#DCFCE7;color:#15803D}
-.proto-wg{background:#E2E8F0;color:#334155}.proto-socks{background:#F1F5F9;color:#475569}
+.proto-wg{background:#E2E8F0;color:#334155}.proto-ts{background:#E0E7FF;color:#3730A3}.proto-socks{background:#F1F5F9;color:#475569}
 .status-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:1px}
 .status-dot.is-ok{background:#22C55E;box-shadow:0 0 0 3px #DCFCE7}
 .status-dot.is-bad{background:#EF4444;box-shadow:0 0 0 3px #FEE2E2}
@@ -4251,7 +4251,7 @@ html.dark .lk-mini-stats.is-light{background:var(--color-fill);border-color:var(
 .proto-hy2{background:#E6F4F1;color:#2C7A6B;border-color:#C4E2DA}
 .proto-anytls{background:#FAEAF2;color:#B04A7E;border-color:#F0CBDD}
 .proto-mieru{background:#EAF4EC;color:#3D7A4C;border-color:#CBE2D2}
-.proto-wg,.proto-socks{background:#EDF0F3;color:#55606E;border-color:#D8DEE5}
+.proto-wg,.proto-socks,.proto-ts{background:#EDF0F3;color:#55606E;border-color:#D8DEE5}
 /* 套餐：状态描边胶囊 + 流量主角条 + 特性对勾行 */
 .pk-status{display:inline-flex;align-items:center;gap:6px;font-size: var(--fs-caption);font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid #CFE6D6;background:#F7FAF7;color:#2F7D4F;flex:none}
 .pk-status i{width:6px;height:6px;border-radius:50%;background:#2F9E5B;display:block}

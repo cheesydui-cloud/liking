@@ -152,7 +152,7 @@ const emptyLine = {
   dest: 'www.cloudflare.com:443', sni: '', path: '', host: '', mode: 'auto',
   method: '2022-blake3-aes-256-gcm', transport: 'BOTH',
   obfs: true, masquerade: 'https://www.cloudflare.com', up_mbps: '', down_mbps: '',
-  wg_network: '10.7.0.0/24', wg_address: '10.7.0.1/24',
+  wg_network: '10.7.0.0/24', wg_address: '10.7.0.1/24', ts_hostname: '',
   fingerprint: DEFAULT_FINGERPRINT, short_ids: '', xver: 0, spider_x: '',
   min_version: '1.3', alpn: 'h2,http/1.1', reject_unknown_sni: true,
   rotate_keys: false, settings: {},
@@ -304,6 +304,7 @@ function protoShort(profile) {
     case 'mieru': return 'Mieru'
     case 'socks5': return 'SOCKS5'
     case 'wireguard': return 'WireGuard'
+    case 'tailscale': return 'Tailscale'
     case 'port-forward': return '中转'
     default: return profile || ''
   }
@@ -312,7 +313,7 @@ function protoShort(profile) {
 const PROTO_TONES = [
   [/vless/, 'proto-vless'], [/trojan/, 'proto-trojan'], [/ss2022|shadowsocks/, 'proto-ss'],
   [/hysteria/, 'proto-hy2'], [/anytls/, 'proto-anytls'], [/mieru/, 'proto-mieru'],
-  [/wireguard/, 'proto-wg'], [/socks/, 'proto-socks'],
+  [/wireguard/, 'proto-wg'], [/socks/, 'proto-socks'], [/tailscale/, 'proto-ts'],
 ]
 function protoTone(profile) {
   const hit = PROTO_TONES.find(([re]) => re.test(String(profile || '')))
@@ -385,6 +386,7 @@ function formFromInbound(inb) {
     rotate_keys: false,
     wg_network: st.network || '10.7.0.0/24',
     wg_address: st.address || '10.7.0.1/24',
+    ts_hostname: st.hostname || '',
     settings: st,
   }
 }
@@ -425,9 +427,11 @@ export default function Nodes() {
   // 只有被自动测过的节点才有条目（WG / 纯 UDP / 停用节点不会出现）；失败时静默保留上次数据。
   const [autoLat, setAutoLat] = useState({})
   // v0.13.0 灰度开关：wg_direct_enabled 关时新建 WireGuard 节点被拦（后端同样拦），编辑不受影响。
+  // v0.15.0 同理：tailscale_enabled 关时新建 Tailscale 节点被拦。
   const [wgDirect, setWgDirect] = useState(false)
+  const [tsEnabled, setTsEnabled] = useState(false)
   useEffect(() => {
-    api.get('/settings').then(d => setWgDirect(!!d.wg_direct_enabled)).catch(() => {})
+    api.get('/settings').then(d => { setWgDirect(!!d.wg_direct_enabled); setTsEnabled(!!d.tailscale_enabled) }).catch(() => {})
   }, [])
   const [closedGroups, setClosedGroups] = useState({})
   const ops = useRef(createOpLock())
@@ -653,6 +657,13 @@ export default function Nodes() {
     }
     if (profile === 'ss2022') settings.method = f.method
     if (profile === 'mieru') settings.transport = f.transport
+    if (profile === 'tailscale') {
+      const hn = String(f.ts_hostname || '').trim().toLowerCase()
+      if (hn) settings.hostname = hn
+      else delete settings.hostname
+      // Control-side identity is written by the sync loop, never by
+      // the form: keep whatever is already stored.
+    }
     if (profile === 'wireguard') {
       const network = String(f.wg_network || '').trim()
       const address = String(f.wg_address || '').trim()
@@ -676,7 +687,7 @@ export default function Nodes() {
       listen: f.listen || '0.0.0.0',
       line_kind: chain ? 'chain' : 'direct',
       enabled: f.enabled !== false,
-      reject_cn: profile === 'wireguard' ? false : !!f.reject_cn,
+      reject_cn: profile === 'wireguard' || profile === 'tailscale' ? false : !!f.reject_cn,
       settings,
     }
     if (chain) {
@@ -1067,12 +1078,21 @@ export default function Nodes() {
                               <span className="lk-db"><i className="is-dn" style={{ width: `${showRates ? rateBarPct(inb.net_down_bps) : 0}%` }} /></span>
                             </div>
                             <div className="lk-ms">
-                              <div className="lk-ms-k">延迟</div>
-                              {lat === undefined ? <div className="lk-ms-v is-mut">未测</div>
-                                : lat < 0 ? <div className="lk-ms-v is-bad">超时</div>
-                                : <div className={`lk-ms-v ${latTone}`}>{lat} <small>ms</small></div>}
-                              <div className="lk-gauge"><b className={latTone} style={{ left: `${latPos}%` }} /></div>
-                              {latIsAuto ? <div style={{ fontSize: 'var(--fs-micro)', color: 'var(--color-ink-mut)', marginTop: 4 }}>{autoAgeText(autoSample.ts)}</div> : null}
+                              <div className="lk-ms-k">{inb.profile === 'tailscale' ? '出口状态' : '延迟'}</div>
+                              {inb.profile === 'tailscale' ? (
+                                <>
+                                  <div className={`lk-ms-v ${inb.ts?.online ? 'is-ok' : 'is-mut'}`}>{inb.ts?.online ? '在线' : inb.ts?.joined ? '已加入 · 离线' : '待加入'}</div>
+                                  <div style={{ fontSize: 'var(--fs-micro)', color: 'var(--color-ink-mut)', marginTop: 4 }}>{inb.ts?.tailnet_ip || '状态同步，不测延迟'}{inb.ts && inb.ts.dns_intact === false ? ' · DNS 被改动' : ''}</div>
+                                </>
+                              ) : (
+                                <>
+                                  {lat === undefined ? <div className="lk-ms-v is-mut">未测</div>
+                                    : lat < 0 ? <div className="lk-ms-v is-bad">超时</div>
+                                    : <div className={`lk-ms-v ${latTone}`}>{lat} <small>ms</small></div>}
+                                  <div className="lk-gauge"><b className={latTone} style={{ left: `${latPos}%` }} /></div>
+                                  {latIsAuto ? <div style={{ fontSize: 'var(--fs-micro)', color: 'var(--color-ink-mut)', marginTop: 4 }}>{autoAgeText(autoSample.ts)}</div> : null}
+                                </>
+                              )}
                             </div>
                           </div>
                           {/* 今日行固定渲染：daily 为 null 表示没有逐日流量记录（字段缺失或近 7 日全为 0），
@@ -1155,14 +1175,16 @@ export default function Nodes() {
               {protoList.map(p => {
                 const on = f.profile === p.id
                 const wgBlocked = p.id === 'wireguard' && !editId && !wgDirect
+                const tsBlocked = p.id === 'tailscale' && !editId && !tsEnabled
+                const blocked = wgBlocked || tsBlocked
                 return (
                   <button
                     type="button"
                     key={p.id}
                     className={`node-pick ${on ? 'is-on' : ''}`}
-                    disabled={!!editId || wgBlocked}
+                    disabled={!!editId || blocked}
                     aria-pressed={on}
-                    onClick={() => setF(p.id === 'wireguard' && !editId ? { ...f, profile: p.id, ...nextWireGuardNet(list) } : { ...f, profile: p.id })}
+                    onClick={() => setF(p.id === 'wireguard' && !editId ? { ...f, profile: p.id, ...nextWireGuardNet(list) } : p.id === 'tailscale' && !editId ? { ...f, profile: p.id, port: f.port === '' || f.port == null ? '41641' : f.port } : { ...f, profile: p.id })}
                   >
                     <span className="min-w-0 flex-1 text-left">
                       <span className="flex items-center gap-1.5 flex-wrap">
@@ -1170,7 +1192,7 @@ export default function Nodes() {
                         {p.id === 'vless-reality-vision' ? <Capsule tone="ok">推荐</Capsule> : null}
                         {p.need_tls ? <Capsule tone="muted">需证书</Capsule> : null}
                         {p.landing === false ? <Capsule tone="muted">仅入口</Capsule> : null}
-                        {wgBlocked ? <Capsule tone="muted">设置里开启后可新建</Capsule> : null}
+                        {blocked ? <Capsule tone="muted">设置里开启后可新建</Capsule> : null}
                       </span>
                       {p.desc && on ? <span className="block text-[12px] text-ink-mut mt-0.5 leading-snug">{p.desc}</span> : null}
                     </span>
@@ -1186,7 +1208,7 @@ export default function Nodes() {
           <Field label="端口" hint={selectedServer ? usedPortsText(selectedServer, list, editId) : '不填则随机，避开已用端口'}>
             <input className="input-field" type="number" min="1" max="65535" value={f.port} onChange={e => setF({ ...f, port: e.target.value })} placeholder={selectedServer ? `随机 ${formatPortRange(selectedServer)}` : '随机'} />
           </Field>
-          {f.profile !== 'wireguard' && (
+          {f.profile !== 'wireguard' && f.profile !== 'tailscale' && (
           <label className="flex items-start gap-2 sm:col-span-2 text-[13px] text-ink-soft select-none">
             <input type="checkbox" className="mt-0.5" checked={!!f.reject_cn} onChange={e => setF({ ...f, reject_cn: e.target.checked })} />
             <span>
@@ -1266,20 +1288,28 @@ export default function Nodes() {
               <div className="notice sm:col-span-2">单机直出：节点建在哪台实例，用户就直连哪台，流量从这台机器直接出网，不需要第二台机器。每个用户一把独立密钥、一个独立隧道地址（从 .10 起分），停用即摘除。勾进套餐后，用户在订阅里拿到配置导入 WireGuard 客户端即可用。这台实例的 Agent 要升到这个版本。</div>
             </>
           )}
+          {f.profile === 'tailscale' && (
+            <>
+              <Field label="出口主机名" hint="用户在 Tailscale App 的出口列表里看到的名字。留空按节点名生成；只能用小写字母、数字和连字符。">
+                <input className="input-field font-mono" value={f.ts_hostname} onChange={e => setF({ ...f, ts_hostname: e.target.value })} placeholder="按节点名生成" />
+              </Field>
+              <div className="notice sm:col-span-2">这台实例将作为 Tailscale 出口：Agent 会装好 tailscaled 并登录面板的 Headscale 控制端，面板自动批准出口。端口是 tailscaled 的 UDP 直连口（默认 41641），防火墙要放行 UDP。一台实例只能建一个 Tailscale 节点，且不能和 Headscale 控制端同机。用户在门户的 Tailscale 卡片里注册设备连接，不进订阅。这台实例的 Agent 要升到这个版本。</div>
+            </>
+          )}
           {destIsSelf && (
             <div className="notice sm:col-span-2">dest 指向了这台机器自己，伪装会失效，也无法保存。请改成别的公开网站，不要用苹果的网站。</div>
           )}
           {sniDiffers && (
             <div className="notice sm:col-span-2">SNI 和伪装目标的域名不一样。对得上证书就可以用，对不上时客户端会连不上。</div>
           )}
-          {f.profile !== 'wireguard' && (
+          {f.profile !== 'wireguard' && f.profile !== 'tailscale' && (
           <div className="sm:col-span-2">
             <button type="button" className="row-act" onClick={() => setShowAdv(v => !v)} aria-expanded={showAdv}>
               {showAdv ? '收起高级选项' : '高级选项 / SNI / 指纹 / 密钥'}
             </button>
           </div>
           )}
-          {showAdv && f.profile !== 'wireguard' && (
+          {showAdv && f.profile !== 'wireguard' && f.profile !== 'tailscale' && (
             <>
               <Field label="监听地址" hint="一般保持 0.0.0.0">
                 <input className="input-field" value={f.listen} onChange={e => setF({ ...f, listen: e.target.value })} />
@@ -1399,7 +1429,7 @@ export default function Nodes() {
           {Number(f.port) === 443 && !isReality(f.profile) && f.profile !== 'wireguard' && f.profile !== 'hysteria2' && (
             <div className="notice sm:col-span-2">443 很容易被 Nginx / 其它面板占用。建议改成 8443 或其它空闲端口。</div>
           )}
-          {missingCore && f.profile !== 'wireguard' && (
+          {missingCore && f.profile !== 'wireguard' && f.profile !== 'tailscale' && (
             <div className="notice sm:col-span-2">这台实例还没有 {meta.core}。创建后会自动从 GitHub 下载并拉起，第一次可能要等一会儿。实例需要能访问 GitHub。</div>
           )}
         </form>

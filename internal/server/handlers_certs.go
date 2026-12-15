@@ -381,6 +381,11 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"probe_auto_enabled":  probeAutoEnabledSetting(s.DB),
 		"probe_interval_min":  probeIntervalMinutesSetting(s.DB),
 		"wg_direct_enabled":   wgDirectEnabledSetting(s.DB),
+		"headscale_url":       headscaleURL(s.DB),
+		"headscale_api_key_set": headscaleAPIKey(s.DB) != "",
+		"tailscale_enabled":   tsEnabledSetting(s.DB),
+		"ts_device_limit":     tsDeviceLimit(s.DB),
+		"ts_status":           s.tsStateJSON(),
 		"kids_sub_url_set":    kidsSubURL(s.DB) != "",
 		"kids_sub_host":       kidsSubHost(s.DB),
 		"kids_sync":           kidsStatusJSON(s.DB),
@@ -414,6 +419,11 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		ProbeAutoEnabled  *bool             `json:"probe_auto_enabled"`
 		ProbeIntervalMin  *int              `json:"probe_interval_min"`
 		WGDirectEnabled   *bool             `json:"wg_direct_enabled"`
+		HeadscaleURL      *string           `json:"headscale_url"`
+		HeadscaleAPIKey   *string           `json:"headscale_api_key"`
+		HeadscaleKeyClear *bool             `json:"headscale_api_key_clear"`
+		TailscaleEnabled  *bool             `json:"tailscale_enabled"`
+		TSDeviceLimit     *int              `json:"ts_device_limit"`
 		KidsSubURL        *string           `json:"kids_sub_url"`
 		KidsSubURLClear   *bool             `json:"kids_sub_url_clear"`
 		TGEnabled         *bool             `json:"tg_enabled"`
@@ -541,6 +551,36 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if req.WGDirectEnabled != nil {
 		writes = append(writes, settingWrite{settingWGDirectEnabled, strconv.FormatBool(*req.WGDirectEnabled)})
 	}
+	if req.HeadscaleURL != nil {
+		raw := strings.TrimSpace(*req.HeadscaleURL)
+		if raw != "" {
+			u, err := url.Parse(raw)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				jsonErr(w, http.StatusBadRequest, "Headscale 地址无效")
+				return
+			}
+			raw = strings.TrimRight(raw, "/")
+		}
+		writes = append(writes, settingWrite{corecfg.SettingHeadscaleURL, raw})
+	}
+	if req.HeadscaleKeyClear != nil && *req.HeadscaleKeyClear {
+		writes = append(writes, settingWrite{corecfg.SettingHeadscaleAPIKey, ""})
+	} else if req.HeadscaleAPIKey != nil && strings.TrimSpace(*req.HeadscaleAPIKey) != "" {
+		writes = append(writes, settingWrite{corecfg.SettingHeadscaleAPIKey, strings.TrimSpace(*req.HeadscaleAPIKey)})
+	}
+	if req.TailscaleEnabled != nil {
+		writes = append(writes, settingWrite{corecfg.SettingTSEnabled, strconv.FormatBool(*req.TailscaleEnabled)})
+	}
+	if req.TSDeviceLimit != nil {
+		n := *req.TSDeviceLimit
+		if n < 1 {
+			n = 1
+		}
+		if n > 20 {
+			n = 20
+		}
+		writes = append(writes, settingWrite{corecfg.SettingTSDeviceLimit, strconv.Itoa(n)})
+	}
 	if req.KidsSubURLClear != nil && *req.KidsSubURLClear {
 		writes = append(writes, settingWrite{settingKidsSubURL, ""})
 	} else if req.KidsSubURL != nil && strings.TrimSpace(*req.KidsSubURL) != "" {
@@ -574,6 +614,12 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		// v0.12.0: a fresh kids URL syncs in the background right away so
 		// the self-use picker has a pool without waiting for the loop.
 		go s.syncKidsNow()
+	}
+	if req.HeadscaleURL != nil || req.HeadscaleAPIKey != nil || req.HeadscaleKeyClear != nil {
+		// v0.15.0: a fresh Headscale connection syncs right away so
+		// exits join and the status block is live without waiting
+		// for the loop.
+		go s.syncTailscaleOnce()
 	}
 	jsonOK(w, map[string]any{"ok": true, "tls_active": s.TLSActive})
 }

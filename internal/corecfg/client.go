@@ -304,6 +304,11 @@ func newClient(u *db.User, in *db.Inbound) (*db.Client, error) {
 		c.Password = pw
 	case ProfileWireGuard:
 		return nil, fmt.Errorf("WireGuard 客户端要分配隧道地址")
+	case ProfileTailscale:
+		// Entitlement anchor only: no per-node credential exists.
+		// The user's devices live in the ts_devices map, keyed to
+		// this row's (inbound, user) pair for billing.
+		_ = st
 	default:
 		id, err := NewUUID()
 		if err != nil {

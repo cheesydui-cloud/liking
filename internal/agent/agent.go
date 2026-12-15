@@ -382,6 +382,7 @@ func (a *Agent) session(ctx context.Context) error {
 			samples, session := a.cores.BeginCollect()
 			ports, hasPorts := a.cores.TakePorts()
 			wgPeers, hasWG := a.cores.TakeWGPeers()
+			tsPeers, tsExit, hasTS := a.cores.TakeTSStatus()
 			up, down, hasNet := snapshotNet()
 			diskFree, diskTotal := snapshotDisk()
 			memAvail, memTotal := snapshotMem()
@@ -393,7 +394,7 @@ func (a *Agent) session(ctx context.Context) error {
 			// fire-and-forget commit; frames carrying traffic
 			// wait for the panel's stats_ack (BUG-02) and carry
 			// a durable frame ID (T-01/T-02).
-			billable := len(samples) > 0 || hasWG || hasPorts
+			billable := len(samples) > 0 || hasWG || hasPorts || hasTS
 			var frameID string
 			if billable {
 				frameID = a.cores.RegisterPendingFrame(samples)
@@ -416,6 +417,9 @@ func (a *Agent) session(ctx context.Context) error {
 				HasPorts:     hasPorts,
 				WGPeers:      wgPeers,
 				HasWGPeers:   hasWG,
+				TSPeers:      tsPeers,
+				HasTSPeers:   hasTS,
+				TSExit:       tsExit,
 				HasClock:     hasClock,
 				ClockSkewMS:  skewMS,
 				NTPSynced:    ntpOn,

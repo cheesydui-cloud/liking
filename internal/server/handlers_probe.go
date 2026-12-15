@@ -144,6 +144,10 @@ func (s *Server) handleListenProbe(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusNotFound, "入站不存在")
 		return
 	}
+	if in.Profile == corecfg.ProfileTailscale {
+		jsonErr(w, http.StatusBadRequest, "Tailscale 节点不做手动探测，状态看节点列表的状态同步")
+		return
+	}
 	host := corecfg.ShareHost(in)
 	port := in.Port
 	if host == "" {

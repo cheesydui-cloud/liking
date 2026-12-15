@@ -1,0 +1,225 @@
+package server
+
+import (
+	"strconv"
+	"time"
+
+	"liking/internal/db"
+	"liking/internal/wsproto"
+)
+
+// Tailscale billing (v0.15.0). The exit agent reports cumulative
+// per-device counters from `tailscale status --json`; this file turns
+// them into traffic_daily rows through the same assembly as every
+// other protocol (multiplier included), reusing the WireGuard cursor
+// state machine (wgStep) — tailscaled counters have exactly the WG
+// kernel counters' semantics, including reset-to-zero on daemon
+// restart, which wgStep already handles (first drop ignored, second
+// consecutive low reading confirms the reset).
+//
+// Attribution is by device identity only: node public key first
+// (stable), Headscale node id second. A peer the device map cannot
+// name is billed to NOBODY and accumulated in Hub.tsUnmatched for the
+// admin status view — the v0.13.0 rule (no exclusion claiming) holds
+// here without exception.
+//
+// One deliberate difference from WG: no catch-up on first sight. WG
+// can reconcile a first reading against the client's billed totals
+// because one client has exactly one peer; a Tailscale client can
+// have several devices whose counters sum to the same totals, so a
+// first reading cannot be split without guessing. First sight is a
+// baseline; the under-count is bounded by the traffic between a
+// panel restart and the first frame (one stats tick), and it errs
+// in the user's favour.
+
+func tsCursorKey(serverID, deviceID int64) string {
+	return "ts:" + strconv.FormatInt(serverID, 10) + ":" + strconv.FormatInt(deviceID, 10)
+}
+
+func (h *Hub) tsDeviceForPeer(p wsproto.TSPeerStat) *db.TSDevice {
+	if dv, err := db.TSDeviceByNodeKey(h.DB, p.PublicKey); err == nil && dv != nil {
+		return dv
+	}
+	if dv, err := db.TSDeviceByHSNodeID(h.DB, p.NodeID); err == nil && dv != nil {
+		return dv
+	}
+	return nil
+}
+
+// applyTSPeers bills one frame of exit counters. The error return
+// mirrors applyWGPeers: a failed traffic write is reported so the
+// stats ack can hold the frame (cursors only advance after the batch
+// lands).
+func (h *Hub) applyTSPeers(serverID int64, peers []wsproto.TSPeerStat) error {
+	if len(peers) == 0 {
+		return nil
+	}
+	in, err := db.TSInboundOnServer(h.DB, serverID)
+	if err != nil || in == nil {
+		// Counters from a server with no Tailscale node: nothing to
+		// attribute to (the agent only sends them when it runs an
+		// exit, so this is a stale-config race, not a billing gap).
+		return nil
+	}
+	type resolved struct {
+		peer   wsproto.TSPeerStat
+		device *db.TSDevice
+		client *db.Client
+	}
+	var found []resolved
+	var unmatched int64
+	for _, p := range peers {
+		if p.Rx < 0 || p.Tx < 0 {
+			continue
+		}
+		dv := h.tsDeviceForPeer(p)
+		if dv == nil {
+			unmatched += p.Rx + p.Tx
+			continue
+		}
+		c, err := db.GetClient(h.DB, in.ID, dv.UserID)
+		if err != nil || c == nil {
+			// A registered device whose owner holds no client on
+			// this node (entitlement lapsed; the sync loop is
+			// expiring the device). Its bytes are not billed to
+			// anyone else, and not to a guessed client.
+			unmatched += p.Rx + p.Tx
+			continue
+		}
+		found = append(found, resolved{peer: p, device: dv, client: c})
+	}
+	if unmatched > 0 {
+		h.tsMu.Lock()
+		if h.tsUnmatched == nil {
+			h.tsUnmatched = map[int64]int64{}
+		}
+		h.tsUnmatched[serverID] += unmatched
+		h.tsMu.Unlock()
+	}
+	if len(found) == 0 {
+		return nil
+	}
+
+	type bill struct {
+		client   *db.Client
+		up, down int64
+		live     bool
+		key      string
+		next     wgCursor
+	}
+	h.tsMu.Lock()
+	snap := map[string]wgCursor{}
+	for _, r := range found {
+		key := tsCursorKey(serverID, r.device.ID)
+		if h.tsCursor != nil {
+			snap[key] = h.tsCursor[key]
+		}
+	}
+	h.tsMu.Unlock()
+
+	var bills []bill
+	for _, r := range found {
+		key := tsCursorKey(serverID, r.device.ID)
+		cur := snap[key]
+		// First sight: baseline only (see the file header). wgStep
+		// with catch-up 0 does exactly that.
+		next, up, down, live := wgStep(cur, r.peer.Rx, r.peer.Tx, 0, 0)
+		if up == 0 && down == 0 && next == cur {
+			continue
+		}
+		bills = append(bills, bill{client: r.client, up: up, down: down, live: live, key: key, next: next})
+	}
+	if len(bills) == 0 {
+		return nil
+	}
+
+	day := db.ClockDay(h.DB)
+	var asmInputs []trafficAssembleInput
+	var asmBills []bill
+	var save []bill
+	for _, b := range bills {
+		if b.up == 0 && b.down == 0 {
+			save = append(save, b)
+			continue
+		}
+		u, err := db.GetUser(h.DB, b.client.UserID)
+		if err != nil || u == nil {
+			continue
+		}
+		asmInputs = append(asmInputs, trafficAssembleInput{
+			User: u, In: in, Up: b.up, Down: b.down, Live: b.live,
+		})
+		asmBills = append(asmBills, b)
+	}
+	asm := assembleTrafficWrites(h.DB, asmInputs, false)
+	save = append(save, asmBills...)
+	if len(asm.Items) > 0 {
+		if err := db.AddTrafficBatch(h.DB, day, asm.Items); err != nil {
+			h.noteTrafficWriteFailure("tailscale", err)
+			return err
+		}
+	}
+	h.tsMu.Lock()
+	if h.tsCursor == nil {
+		h.tsCursor = map[string]wgCursor{}
+	}
+	for _, b := range save {
+		h.tsCursor[b.key] = b.next
+	}
+	h.tsMu.Unlock()
+	h.noteUserLive(serverID, asm.Live)
+	if h.OnTrafficUpdate != nil {
+		for uid := range asm.Touched {
+			h.OnTrafficUpdate(uid)
+		}
+	}
+	return nil
+}
+
+// tsExitReport is the last agent-reported exit status for a server.
+type tsExitReport struct {
+	stat *wsproto.TSExitStat
+	at   time.Time
+}
+
+func (h *Hub) noteTSExit(serverID int64, stat *wsproto.TSExitStat) {
+	if stat == nil {
+		return
+	}
+	h.tsMu.Lock()
+	defer h.tsMu.Unlock()
+	if h.tsExitRep == nil {
+		h.tsExitRep = map[int64]tsExitReport{}
+	}
+	cp := *stat
+	h.tsExitRep[serverID] = tsExitReport{stat: &cp, at: time.Now()}
+}
+
+// TSExitStatus returns the freshest agent-reported exit status for a
+// server (nil when the agent never reported one or it went stale).
+// This is a status sync, not a probe: no latency is ever derived.
+func (h *Hub) TSExitStatus(serverID int64) *wsproto.TSExitStat {
+	if h == nil {
+		return nil
+	}
+	h.tsMu.Lock()
+	defer h.tsMu.Unlock()
+	rep, ok := h.tsExitRep[serverID]
+	if !ok || time.Since(rep.at) > 3*time.Minute {
+		return nil
+	}
+	return rep.stat
+}
+
+// TSUnmatchedBytes reports the cumulative unattributed Tailscale
+// bytes for one server (admin status view). A nonzero value means
+// devices are moving traffic the panel cannot name — visible, never
+// silently billed.
+func (h *Hub) TSUnmatchedBytes(serverID int64) int64 {
+	if h == nil {
+		return 0
+	}
+	h.tsMu.Lock()
+	defer h.tsMu.Unlock()
+	return h.tsUnmatched[serverID]
+}

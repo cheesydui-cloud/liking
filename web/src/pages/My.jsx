@@ -36,6 +36,160 @@ function useRotateSub(refreshUser, toast, dialog) {
   return { rotating, onRotate }
 }
 
+
+// Tailscale 卡片（v0.15.0）：自带数据，控制端未配置或用户既无权限
+// 又无设备时整卡不渲染。桌面端走预授权密钥命令，移动端走 auth-id
+// 批准——两条路径、设备列表、出口列表都以服务端状态为准。
+function TailscaleCard() {
+  const toast = useToast()
+  const dialog = useDialog()
+  const [ts, setTs] = useState(null)
+  const [cmd, setCmd] = useState('')
+  const [authID, setAuthID] = useState('')
+  const [busy, setBusy] = useState('')
+  const [editID, setEditID] = useState(0)
+  const [editName, setEditName] = useState('')
+
+  const load = () => api.get('/me/tailscale').then(d => setTs(d)).catch(() => {})
+  useEffect(() => {
+    load()
+    const t = setInterval(load, 30000)
+    return () => clearInterval(t)
+  }, [])
+
+  if (!ts || !ts.configured) return null
+  const devices = asArray(ts.devices)
+  if (!ts.entitled && !devices.length) return null
+  const exits = asArray(ts.exits)
+  const canRegister = ts.entitled && ts.enabled
+
+  const getCmd = async () => {
+    setBusy('cmd')
+    try {
+      const d = await api.post('/me/tailscale/desktop-key', {})
+      setCmd(d.command || '')
+    } catch (e) { toast(e.message, 'error') }
+    finally { setBusy('') }
+  }
+  const copyCmd = async () => {
+    try { await copyText(cmd); toast('已复制命令') } catch { toast('复制失败，请手动选中复制', 'error') }
+  }
+  const approve = async () => {
+    const v = authID.trim()
+    if (!v) { toast('先把 App 里显示的注册码粘贴进来', 'error'); return }
+    setBusy('reg')
+    try {
+      await api.post('/me/tailscale/register', { auth_id: v })
+      setAuthID('')
+      toast('已批准，设备马上会出现在列表里')
+      load()
+    } catch (e) { toast(e.message, 'error') }
+    finally { setBusy('') }
+  }
+  const rename = async (d) => {
+    const name = editName.trim()
+    if (!name) { toast('名字不能为空', 'error'); return }
+    setBusy('ren')
+    try {
+      await api.put(`/me/tailscale/devices/${d.id}`, { name })
+      setEditID(0)
+      load()
+    } catch (e) { toast(e.message, 'error') }
+    finally { setBusy('') }
+  }
+  const del = async (d) => {
+    if (!(await dialog.confirm({ title: '删除设备', message: `删除「${d.name}」？这台设备会立刻断开，需要重新注册才能再连。`, okText: '删除' }))) return
+    setBusy('del')
+    try {
+      await api.del(`/me/tailscale/devices/${d.id}`)
+      toast('设备已删除')
+      load()
+    } catch (e) { toast(e.message, 'error') }
+    finally { setBusy('') }
+  }
+
+  return (
+    <div className="mp-card p-5 mb-4">
+      <div className="mp-chart-head">
+        <span className="mp-chart-title">Tailscale 出口</span>
+        <span className="mp-chart-sum">用官方 Tailscale App 连接，流量从所选出口出网</span>
+      </div>
+      {ts.notice ? <div className="alert-row is-warn mb-3">{ts.notice}</div> : null}
+      {!ts.entitled ? (
+        <p className="text-[13px] text-ink-soft leading-relaxed">你的套餐当前不可用（已停用、到期或流量用完），设备已被断开。<b>续费恢复后需要重新注册设备</b>，旧设备不会自动回来。</p>
+      ) : !ts.enabled ? (
+        <p className="text-[13px] text-ink-soft leading-relaxed">Tailscale 新注册已暂停，已注册的设备不受影响。</p>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <div>
+            <div className="text-[13px] font-medium mb-1">电脑（Windows / macOS / Linux）</div>
+            <p className="text-[12px] text-ink-mut leading-relaxed mb-2">装好官方 Tailscale 后，在终端运行下面这条命令就会自动登录并注册这台电脑。连上后点系统托盘里的 Tailscale 图标，在「Exit Node / 出口节点」里手动选一个出口。</p>
+            {cmd ? (
+              <div className="flex items-start gap-2">
+                <pre className="modal-code flex-1" style={{ margin: 0 }}><code>{cmd}</code></pre>
+                <button type="button" className="mp-copy shrink-0" onClick={copyCmd}>复制</button>
+              </div>
+            ) : (
+              <button type="button" className="btn-ghost h-9" disabled={busy === 'cmd'} onClick={getCmd}>{busy === 'cmd' ? '生成中…' : '获取连接命令'}</button>
+            )}
+            {ts.key_set ? <p className="text-[12px] text-ink-mut mt-1.5">注册密钥已生成，{ts.key_exp ? `到期 ${fmtDateShort(ts.key_exp)}，` : ''}过期后重新点一次获取即可。</p> : null}
+          </div>
+          <div>
+            <div className="text-[13px] font-medium mb-1">手机（iOS / Android）</div>
+            <p className="text-[12px] text-ink-mut leading-relaxed mb-2">打开 Tailscale App（版本需 ≥ 1.80），在登录页选择「使用自定义控制服务器 / Use alternate server」，填 <span className="font-mono">{ts.login_server}</span>，App 会显示一串注册码；把注册码粘到这里批准，手机就完成注册。连上后在 App 里手动选出口节点。iOS 上设备名会先显示为 localhost，注册后可以在下方改名。</p>
+            <div className="flex items-center gap-2">
+              <input className="input font-mono" style={{ maxWidth: 320 }} value={authID} onChange={e => setAuthID(e.target.value)} placeholder="粘贴 App 显示的注册码" />
+              <button type="button" className="btn-primary h-10 shrink-0" disabled={busy === 'reg'} onClick={approve}>{busy === 'reg' ? '批准中…' : '批准注册'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      <div className="mt-4">
+        <div className="text-[13px] font-medium mb-1.5">我的设备 <span className="text-[12px] text-ink-mut font-normal">已用 {devices.length} / 上限 {ts.device_limit || 3} 台</span></div>
+        {devices.length ? (
+          <div className="flex flex-col gap-2">
+            {devices.map(d => (
+              <div key={d.id} className="flex flex-wrap items-center gap-2">
+                <span className={`lk-dot ${d.expired ? 'is-bad' : d.online ? 'is-ok is-live' : 'is-off'}`} />
+                {editID === d.id ? (
+                  <>
+                    <input className="input" style={{ maxWidth: 220 }} value={editName} onChange={e => setEditName(e.target.value)} autoFocus />
+                    <button type="button" className="mp-copy" disabled={busy === 'ren'} onClick={() => rename(d)}>保存</button>
+                    <button type="button" className="mp-copy" onClick={() => setEditID(0)}>取消</button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-[13px] font-medium min-w-0 flex-1 truncate" title={d.name}>{d.name}</span>
+                    <span className="text-[12px] text-ink-mut font-mono">{d.tailnet_ip || '—'}</span>
+                    <span className="text-[12px] text-ink-mut">{d.expired ? '已断开' : d.online ? '在线' : `离线${d.last_seen ? ` · ${fmtDateShort(d.last_seen)}` : ''}`}</span>
+                    <button type="button" className="mp-copy" onClick={() => { setEditID(d.id); setEditName(d.name) }}>改名</button>
+                    <button type="button" className="mp-copy" disabled={busy === 'del'} onClick={() => del(d)}>删除</button>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[12px] text-ink-mut">还没有设备，按上面任一方式注册第一台。</p>
+        )}
+      </div>
+      <div className="mt-4">
+        <div className="text-[13px] font-medium mb-1.5">可用出口</div>
+        {exits.length ? (
+          <div className="flex flex-wrap gap-2">
+            {exits.map(x => (
+              <span key={x.id} className="lk-pill" title={x.hostname}>{x.name} · {x.online ? '在线' : x.joined ? '离线' : '等待加入'}</span>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[12px] text-ink-mut">暂无出口节点。</p>
+        )}
+        <p className="text-[12px] text-ink-mut mt-2 leading-relaxed">出口要在 App 里手动选，面板不能替你切换。设备之间互相不可见、不能互访。流量按设备汇总计入你的套餐。</p>
+      </div>
+    </div>
+  )
+}
+
 // 管理员自用（v0.12.0）：管理员的 /my 不再是全节点仪表盘，而是个人
 // 清单工作台——订阅获取 + 他拉进清单的节点（本地 + kids 外部）。
 function AdminMy() {
@@ -170,6 +324,8 @@ function AdminMy() {
           ) : null}
         </div>
       ) : null}
+
+      <TailscaleCard />
 
       {!ready ? (
         <div className="card overflow-hidden p-4"><div className="skeleton h-9" /></div>
@@ -372,6 +528,8 @@ export default function My() {
           </div>
         </div>
       ) : null}
+
+      <TailscaleCard />
 
       {asArray(traffic?.days).length ? (
         <div className="mp-card p-5 mb-4">

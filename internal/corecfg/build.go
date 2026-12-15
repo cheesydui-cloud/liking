@@ -94,6 +94,10 @@ func Build(d *sql.DB, serverID int64) (*Bundle, error) {
 	if err != nil {
 		return nil, err
 	}
+	ts, err := buildTailscale(d, ins)
+	if err != nil {
+		return nil, err
+	}
 
 	b := &Bundle{}
 	if xray != nil {
@@ -126,6 +130,16 @@ func Build(d *sql.DB, serverID int64) (*Bundle, error) {
 		}
 		b.Apply.WireGuard = raw
 	}
+	{
+		// Always present (even with zero exits) so a new agent can
+		// tell "panel knows Tailscale, nothing to run" apart from an
+		// old panel that never heard of it.
+		raw, err := json.Marshal(ts)
+		if err != nil {
+			return nil, err
+		}
+		b.Apply.Tailscale = raw
+	}
 	b.Apply.SpeedLimits = collectSpeedLimits(ins, clients, speeds)
 	b.Apply.AcctMarks = collectAcctMarks(ins, clients)
 	b.Apply.DisableIPv6 = srv.DisableIPv6
@@ -135,6 +149,7 @@ func Build(d *sql.DB, serverID int64) (*Bundle, error) {
 	sum.Write(b.Apply.Singbox)
 	sum.Write(b.Apply.Mita)
 	sum.Write(b.Apply.WireGuard)
+	sum.Write(b.Apply.Tailscale)
 	if raw, err := json.Marshal(b.Apply.SpeedLimits); err == nil {
 		sum.Write(raw)
 	}

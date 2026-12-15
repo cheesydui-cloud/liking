@@ -283,6 +283,17 @@ func (s *Server) localSelfuseInfo(in *db.Inbound, u *db.User, over map[int64]boo
 	default:
 		info.Avail = true
 	}
+	if in.Profile == corecfg.ProfileTailscale {
+		// Tailscale nodes never enter a subscription (no format can
+		// carry them); the pool lists the row with its reason instead
+		// of pretending it can be checked in. The admin connects from
+		// the portal Tailscale card like any other user.
+		info.Avail = false
+		info.HasSub = false
+		info.Reason = "Tailscale 节点不进订阅，在门户的 Tailscale 卡片里连接"
+		info.Note = "状态同步"
+		return info
+	}
 	if info.Avail {
 		if cl, err := db.GetClient(s.DB, in.ID, u.ID); err == nil && cl != nil && cl.Enabled {
 			info.HasSub = true

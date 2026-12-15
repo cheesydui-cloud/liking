@@ -1,6 +1,9 @@
 export function serverHasCore(s, core) {
   const want = String(core || 'xray').toLowerCase().replace('sing-box', 'singbox')
   if (want === 'wireguard') return true
+  // Tailscale is a daemon the agent installs on demand, not a core in
+  // the agent's core list; its presence is the join state on the node.
+  if (want === 'tailscale') return true
   if (!s?.cores) return true
   const have = String(s.cores).split(',').map(x => x.trim().toLowerCase().replace('sing-box', 'singbox')).filter(Boolean)
   if (!have.length) return true

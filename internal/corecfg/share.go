@@ -138,6 +138,10 @@ func ShareURI(in *db.Inbound, c *db.Client) (string, error) {
 		return fmt.Sprintf("hysteria2://%s@%s?%s#%s", url.PathEscape(c.Password), hp, q.Encode(), name), nil
 	case ProfilePortForward:
 		return "", fmt.Errorf("端口中转没有分享链接")
+	case ProfileTailscale:
+		// Tailscale has no share-URI form in any subscription format;
+		// users connect from the portal's Tailscale card instead.
+		return "", fmt.Errorf("Tailscale 节点不生成分享链接，请在门户的 Tailscale 卡片里连接")
 	case ProfileSOCKS5:
 		user := clientSocksUser(c)
 		if user == "" || strings.TrimSpace(c.Password) == "" {

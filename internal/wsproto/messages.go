@@ -118,6 +118,10 @@ type ApplyConfig struct {
 	Singbox     json.RawMessage `json:"singbox,omitempty"`
 	Mita        json.RawMessage `json:"mita,omitempty"`
 	WireGuard   json.RawMessage `json:"wireguard,omitempty"`
+	// Tailscale is always sent by a panel that knows Tailscale exits,
+	// including an empty exit list, so the agent can log a stale exit
+	// out. A missing field (old panel) must not be treated as empty.
+	Tailscale   json.RawMessage `json:"tailscale,omitempty"`
 	XrayAPI     string          `json:"xray_api,omitempty"`
 	SingboxAPI  string          `json:"singbox_api,omitempty"`
 	SpeedLimits []SpeedLimit    `json:"speed_limits,omitempty"`
@@ -149,6 +153,27 @@ type WireGuardConfig struct {
 	Conf    string            `json:"conf,omitempty"`
 	Peers   []WireGuardPeer   `json:"peers,omitempty"`
 	Tunnels []WireGuardTunnel `json:"tunnels,omitempty"`
+}
+
+// TailscaleExit is one exit node this machine must run: tailscaled
+// joins the panel's Headscale as an exit node under Hostname. AuthKey
+// is a reusable pre-auth key from the dedicated exits user; the agent
+// only uses it while logged out, so rotating it never disturbs a live
+// session.
+type TailscaleExit struct {
+	InboundID   int64  `json:"inbound_id"`
+	Hostname    string `json:"hostname"`
+	LoginServer string `json:"login_server"`
+	AuthKey     string `json:"auth_key"`
+	Port        int    `json:"port"`
+}
+
+// TailscaleConfig is the whole Tailscale desired state for one agent.
+// Phase 1 allows at most one exit per machine (one tailscaled can join
+// one tailnet), but the shape is a list so the wire format never has
+// to change.
+type TailscaleConfig struct {
+	Exits []TailscaleExit `json:"exits"`
 }
 
 type ApplyAck struct {
@@ -184,6 +209,15 @@ type Stats struct {
 	HasPorts     bool         `json:"has_ports,omitempty"`
 	WGPeers      []WGPeerStat `json:"wg_peers,omitempty"`
 	HasWGPeers   bool         `json:"has_wg_peers,omitempty"`
+	// TSPeers carries cumulative per-device counters from the local
+	// tailscaled (exit node view), same contract as WGPeers: Rx is
+	// bytes received from the device (its upload), Tx is bytes sent to
+	// it (its download). The panel decides who is billed.
+	TSPeers    []TSPeerStat `json:"ts_peers,omitempty"`
+	HasTSPeers bool         `json:"has_ts_peers,omitempty"`
+	// TSExit is this machine's own exit-node status as tailscaled sees
+	// it. Display/state only; the panel never bills from it.
+	TSExit *TSExitStat `json:"ts_exit,omitempty"`
 	// ClockSkewMS is local time minus the reference clock. Negative means
 	// the machine is slow. SS2022 rejects a difference over 30 seconds.
 	HasClock    bool  `json:"has_clock,omitempty"`
@@ -222,6 +256,31 @@ type WGPeerStat struct {
 	Email      string `json:"email,omitempty"`
 	Rx         int64  `json:"rx"`
 	Tx         int64  `json:"tx"`
+}
+
+// TSPeerStat is one tailnet device's cumulative transfer as reported
+// by the exit node's tailscaled. NodeID is the control server's node
+// id (Headscale numeric id, as a string); PublicKey is the device's
+// node key ("nodekey:…"). Either can key the panel's device map; the
+// public key is the stable one across control-server renumbering.
+type TSPeerStat struct {
+	NodeID    string `json:"node_id"`
+	PublicKey string `json:"public_key"`
+	Rx        int64  `json:"rx"`
+	Tx        int64  `json:"tx"`
+}
+
+// TSExitStat is the local tailscaled's self view: whether it is logged
+// in, its control-side node id and tailnet addresses, and whether the
+// host resolver file still matches what it was before tailscaled was
+// brought up with --accept-dns=false (it must never change).
+type TSExitStat struct {
+	NodeID    string   `json:"node_id,omitempty"`
+	IPs       []string `json:"ips,omitempty"`
+	Online    bool     `json:"online"`
+	LoggedIn  bool     `json:"logged_in"`
+	DNSIntact bool     `json:"dns_intact"`
+	Version   string   `json:"version,omitempty"`
 }
 
 type Upgrade struct {

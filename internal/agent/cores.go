@@ -82,7 +82,16 @@ type Cores struct {
 	wgDelayLns         map[int]net.Listener
 	wgDelayPort        int
 	wgDelayGen         uint64
-	applyGen           uint64
+	// Tailscale exit state (v0.15.0): desired config from the last
+	// apply plus reconcile bookkeeping. Guarded by tsMu; the actual
+	// join work runs in keepTailscale from the watchdog loop.
+	tsMu        sync.Mutex
+	tsWant      *wsproto.TailscaleConfig
+	tsSpecKey   string
+	tsLastTry   time.Time
+	tsDNSBase   string
+	tsDNSIntact bool
+	applyGen    uint64
 	crashes            map[string][]time.Time
 	stopWatch          chan struct{}
 	stopOnce           sync.Once
@@ -199,6 +208,9 @@ func (c *Cores) Apply(cfg wsproto.ApplyConfig) error {
 	take(singErr)
 	take(c.applyMita(cfg.Mita))
 	take(c.applyWireGuard(cfg.WireGuard))
+	// Tailscale reconcile is asynchronous (keepTailscale); recording
+	// the desired state never fails the apply.
+	c.applyTailscale(cfg.Tailscale)
 	c.acctMarks = append([]wsproto.AcctMark(nil), cfg.AcctMarks...)
 	applyAcctMarks(c.acctMarks)
 	if len(errs) > 0 {
@@ -700,6 +712,7 @@ func (c *Cores) watchLoop() {
 		case <-t.C:
 			c.watchOnce()
 			c.keepWireGuard()
+			c.keepTailscale()
 			c.rotateCoreLogs()
 		}
 	}
