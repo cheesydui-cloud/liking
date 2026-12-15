@@ -19,6 +19,20 @@ func normalizePackageRemark(raw string) (string, error) {
 	return s, nil
 }
 
+const packageGuideMax = 2000
+
+// normalizePackageGuide validates the user-visible package guide: plain
+// multi-line text (line breaks preserved, CRLF normalized), at most
+// packageGuideMax characters. Unlike the remark this text is written for
+// users — it is shown in the portal and printed into .conf headers.
+func normalizePackageGuide(raw string) (string, error) {
+	s := strings.TrimSpace(strings.ReplaceAll(raw, "\r\n", "\n"))
+	if utf8.RuneCountInString(s) > packageGuideMax {
+		return "", simpleError("使用说明最多 2000 字")
+	}
+	return s, nil
+}
+
 func (s *Server) handleListPackages(w http.ResponseWriter, r *http.Request) {
 	list, err := db.ListPackages(s.DB)
 	if err != nil {
@@ -150,6 +164,7 @@ func (s *Server) handleCreatePackage(w http.ResponseWriter, r *http.Request) {
 		ForwardIDs   []int64   `json:"forward_ids"`
 		Remark       string    `json:"remark"`
 		PriceCents   int64     `json:"price_cents"`
+		UserGuide    string    `json:"user_guide"`
 		packagePolicyReq
 	}
 	if err := decodeJSON(r, &req); err != nil {
@@ -190,6 +205,11 @@ func (s *Server) handleCreatePackage(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	guide, err := normalizePackageGuide(req.UserGuide)
+	if err != nil {
+		jsonErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if req.PriceCents < 0 || req.PriceCents > 100000000 {
 		jsonErr(w, http.StatusBadRequest, "价格无效")
 		return
@@ -199,7 +219,7 @@ func (s *Server) handleCreatePackage(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	p := &db.Package{Name: strings.TrimSpace(req.Name), TrafficBytes: req.TrafficBytes, CycleDays: req.CycleDays, ResetDay: req.ResetDay, ResetMode: resetMode, Direction: req.Direction, Remark: remark, PriceCents: req.PriceCents}
+	p := &db.Package{Name: strings.TrimSpace(req.Name), TrafficBytes: req.TrafficBytes, CycleDays: req.CycleDays, ResetDay: req.ResetDay, ResetMode: resetMode, Direction: req.Direction, Remark: remark, PriceCents: req.PriceCents, UserGuide: guide}
 	p.SpeedLimit = pol.SpeedLimit
 	p.SubRulePreset = pol.SubRulePreset
 	p.SubRuleCategories = pol.SubRuleCategories
@@ -268,6 +288,7 @@ func (s *Server) handleUpdatePackage(w http.ResponseWriter, r *http.Request) {
 		ForwardIDs   []int64   `json:"forward_ids"`
 		Remark       *string   `json:"remark"`
 		PriceCents   *int64    `json:"price_cents"`
+		UserGuide    *string   `json:"user_guide"`
 		packagePolicyReq
 	}
 	if err := decodeJSON(r, &req); err != nil {
@@ -320,6 +341,14 @@ func (s *Server) handleUpdatePackage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.Remark = remark
+	}
+	if req.UserGuide != nil {
+		guide, err := normalizePackageGuide(*req.UserGuide)
+		if err != nil {
+			jsonErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		p.UserGuide = guide
 	}
 	if req.PriceCents != nil {
 		if *req.PriceCents < 0 || *req.PriceCents > 100000000 {

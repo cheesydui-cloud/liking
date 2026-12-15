@@ -1,7 +1,7 @@
 package version
 
 // Version is the panel/agent release string. Install and hello frames report it.
-const Version = "0.13.0"
+const Version = "0.14.0"
 
 // VersionMarkerPrefix is searched for in the agent file. A bare version is not
 // enough: the linker glues adjacent rodata, so v0.3.0's only copy of "0.3.0"
@@ -11,7 +11,7 @@ const VersionMarkerPrefix = "liking-version="
 
 // VersionMarker is one string literal. A const concatenation can be split, and
 // then the agent file would not contain the bytes the panel looks for.
-const VersionMarker = "liking-version=0.13.0"
+const VersionMarker = "liking-version=0.14.0"
 
 // linkedMarker is read at init so the linker keeps VersionMarker in every
 // binary that imports this package. A const-only use can be folded away.
@@ -26,6 +26,22 @@ func init() {
 	}
 }
 
+// v0.14.0: WG rework phase 2 — per-user endpoint override and the
+// package usage guide. clients.wg_dial_host (migration 0037, additive)
+// holds one user's own front/relay address for one WG node: admin
+// ("专属连接地址") and user ("前置地址") write the same field, and
+// WGEndpoint resolves it ahead of the instance public address in all
+// four client outputs (URI / Clash / sing-box / .conf), so a
+// subscription refresh never washes it out and clearing restores the
+// default byte-for-byte. packages.user_guide (same migration) is the
+// user-visible usage guide, strictly separate from the admin-only
+// remark: it renders live in the portal (subscribe page + my-nodes)
+// and as a "# " comment header in generated .conf files, assembled at
+// generation time through one path for all four conf call sites;
+// subscription formats carry no text. With no override and no guide,
+// every output is byte-identical to v0.13.0, and v0.13.0 reads the
+// migrated DB unchanged (rollback-verified).
+//
 // v0.13.0: the WireGuard product rework — the forced dual-machine model
 // (entry + home exit) is retired and WG becomes a single-machine
 // direct-exit node: the node lives on one instance, users connect to

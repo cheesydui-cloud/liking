@@ -10,13 +10,19 @@ import (
 
 func ClashProxyYAML(in *db.Inbound, c *db.Client) (string, string, error) {
 	host := ShareHost(in)
-	if host == "" {
+	epHost, epPort := host, in.Port
+	if in.Profile == ProfileWireGuard {
+		// WireGuard honors the per-user endpoint override; every other
+		// profile keeps the instance address untouched.
+		epHost, epPort = WGEndpoint(in, c)
+	}
+	if epHost == "" {
 		return "", "", fmt.Errorf("服务器未填写公开地址")
 	}
 	st := ParseSettings(in.Settings)
 	name := in.Name
 	var b strings.Builder
-	fmt.Fprintf(&b, "  - name: %s\n    server: %s\n    port: %d\n", yq(name), yq(host), in.Port)
+	fmt.Fprintf(&b, "  - name: %s\n    server: %s\n    port: %d\n", yq(name), yq(epHost), epPort)
 
 	switch in.Profile {
 	case ProfileVLESSReality, ProfileVLESSRealityVision:

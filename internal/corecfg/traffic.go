@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -68,6 +69,56 @@ func ValidDialHost(raw string) error {
 		}
 	}
 	return nil
+}
+
+// SplitWGDialHost parses a stored WireGuard endpoint override: "host" or
+// "host:port" (bracketed IPv6 allowed). Port 0 means "not specified".
+// ok=false means the value is empty or unusable and the caller should fall
+// back to the default endpoint. Stored values are validated on write by
+// ValidWGDialHost; this parser stays lenient so a legacy or hand-edited
+// row degrades to the default endpoint instead of breaking generation.
+func SplitWGDialHost(raw string) (host string, port int, ok bool) {
+	h := strings.TrimSpace(raw)
+	if h == "" {
+		return "", 0, false
+	}
+	if sh, sp, err := net.SplitHostPort(h); err == nil {
+		p, err := strconv.Atoi(sp)
+		if err != nil || p < 1 || p > 65535 || sh == "" {
+			return "", 0, false
+		}
+		return sh, p, true
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		return h, 0, true
+	}
+	if strings.Contains(h, ":") {
+		// A colon that SplitHostPort could not parse (e.g. a bare port
+		// suffix on a hostname is fine, but "host:" or "a:b:c" is not).
+		if strings.Count(h, ":") != 1 {
+			return "", 0, false
+		}
+	}
+	return h, 0, true
+}
+
+// ValidWGDialHost validates a user/admin-supplied WireGuard endpoint
+// override: empty (clear), a host, or host:port. The host part follows the
+// same rules as ValidDialHost; unlike it, one explicit port is allowed.
+func ValidWGDialHost(raw string) error {
+	h := strings.TrimSpace(raw)
+	if h == "" {
+		return nil
+	}
+	if strings.ContainsAny(h, " /?#\\") || strings.Contains(h, "://") {
+		return fmt.Errorf("连接地址无效")
+	}
+	host, port, ok := SplitWGDialHost(h)
+	if !ok {
+		return fmt.Errorf("连接地址无效")
+	}
+	_ = port
+	return ValidDialHost(host)
 }
 
 // TrafficRulesForServer returns the listen rules this instance should run

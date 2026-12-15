@@ -350,7 +350,8 @@ func localRowJSON(d *sql.DB, info selfuseLocalInfo, u *db.User, inList bool) map
 			row["uri"] = uri
 		}
 		if in.Profile == corecfg.ProfileWireGuard {
-			if conf, err := corecfg.WireGuardClientConf(in, cl); err == nil {
+			row["wg_dial_host"] = cl.WGDialHost
+			if conf, err := corecfg.WireGuardClientConf(in, cl, wgGuideForUserDB(d, u.ID)); err == nil {
 				row["conf"] = conf
 			}
 		}

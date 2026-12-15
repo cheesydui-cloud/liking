@@ -47,6 +47,10 @@ export default function MyNodes() {
   const [shareText, setShareText] = useState('')
   const [starBusy, setStarBusy] = useState(false)
 
+  const [dialNode, setDialNode] = useState(null)
+  const [dialValue, setDialValue] = useState('')
+  const [dialBusy, setDialBusy] = useState(false)
+
   const load = async () => {
     try {
       const d = await api.get('/me/nodes')
@@ -56,6 +60,8 @@ export default function MyNodes() {
         hidden: asArray(d.hidden),
         starred: asArray(d.starred),
         announce: d.announce || '',
+        package_name: d.package_name || '',
+        package_guide: d.package_guide || '',
       }
       setPayload(putList('me-nodes', next, g))
       setError('')
@@ -74,6 +80,8 @@ export default function MyNodes() {
         hidden: asArray(d.hidden),
         starred: asArray(d.starred),
         announce: d.announce || '',
+        package_name: d.package_name || '',
+        package_guide: d.package_guide || '',
       }
       setPayload(putList('me-nodes', next, g))
       setError('')
@@ -85,6 +93,21 @@ export default function MyNodes() {
     }
     setReady(true)
   }, 15000), [])
+
+  const saveDial = async () => {
+    if (!dialNode) return
+    setDialBusy(true)
+    try {
+      await api.put(`/me/nodes/${dialNode.id}/dial-host`, { wg_dial_host: dialValue.trim() })
+      toast(dialValue.trim() ? '前置地址已保存，订阅已用新地址' : '已清空，恢复默认地址')
+      setDialNode(null)
+      load()
+    } catch (e) {
+      toast(e.message, 'error')
+    } finally {
+      setDialBusy(false)
+    }
+  }
 
   const nodes = asArray(payload.nodes)
   const hidden = asArray(payload.hidden)
@@ -198,6 +221,15 @@ export default function MyNodes() {
         ) : null}
       />
       {error ? <div className="alert-row is-warn mb-4">{error}</div> : null}
+      {payload.package_guide ? (
+        <div className="mp-card p-5 mb-4">
+          <div className="mp-chart-head">
+            <span className="mp-chart-title">使用说明</span>
+            <span className="mp-chart-sum">{payload.package_name || '当前套餐'}</span>
+          </div>
+          <p className="whitespace-pre-wrap text-[13px] leading-relaxed">{payload.package_guide}</p>
+        </div>
+      ) : null}
       {nodes.length > 0 || q || kind ? (
         <div className="mp-filterrow flex flex-col sm:flex-row gap-2 mb-3">
           <SearchInput value={q} onChange={e => setQ(e.target.value)} placeholder="搜索名称 / 实例 / 地址" />
@@ -233,7 +265,11 @@ export default function MyNodes() {
               </div>
               <div className="machine-grid">
                 {g.nodes.map(n => (
-                  <NodeCard key={n.id} n={n} starBusy={starBusy} onStar={toggleStar} onCopy={copyNode} />
+                  <NodeCard key={n.id} n={n} starBusy={starBusy} onStar={toggleStar} onCopy={copyNode} extra={n.profile === 'wireguard' ? (
+                    <button type="button" className="mp-copy" onClick={() => { setDialNode(n); setDialValue(n.wg_dial_host || '') }}>
+                      {n.wg_dial_host ? '改前置' : '前置地址'}
+                    </button>
+                  ) : null} />
                 ))}
               </div>
             </section>
@@ -254,7 +290,11 @@ export default function MyNodes() {
                   </div>
                   <div className="machine-grid">
                     {g.nodes.map(n => (
-                      <NodeCard key={n.id} n={n} starBusy={starBusy} onStar={toggleStar} onCopy={copyNode} dim />
+                      <NodeCard key={n.id} n={n} starBusy={starBusy} onStar={toggleStar} onCopy={copyNode} dim extra={n.profile === 'wireguard' ? (
+                        <button type="button" className="mp-copy" onClick={() => { setDialNode(n); setDialValue(n.wg_dial_host || '') }}>
+                          {n.wg_dial_host ? '改前置' : '前置地址'}
+                        </button>
+                      ) : null} />
                     ))}
                   </div>
                 </section>
@@ -304,6 +344,28 @@ export default function MyNodes() {
       }>
         <p className="text-[12px] text-ink-mut mb-2">{String(shareText).includes('[Interface]') ? '保存成 .conf 后用官方 WireGuard 或 OpenWrt 导入。Clash 和 sing-box 订阅里已经带上这一条。' : '粘贴到小火箭 / v2rayN / Nekobox 即可导入。'}</p>
         <code className={`block text-[12px] font-mono p-3 ${String(shareText).includes('[Interface]') ? 'whitespace-pre-wrap' : 'break-all'}`} style={{ background: 'var(--color-fill)' }}>{shareText}</code>
+      </Modal>
+
+      <Modal open={!!dialNode} title={dialNode ? `前置地址 · ${dialNode.name}` : '前置地址'} onClose={() => setDialNode(null)} footer={
+        <>
+          <button type="button" className="btn-ghost" onClick={() => setDialNode(null)}>取消</button>
+          <button type="button" className="btn-primary" disabled={dialBusy} onClick={saveDial}>{dialBusy ? '保存中…' : '保存'}</button>
+        </>
+      }>
+        <p className="text-[12px] text-ink-mut mb-2">
+          有自己的中转服务器时填这里：填了之后，这个节点的订阅地址和配置文件会改成你填的地址，刷新订阅也不会被冲掉。
+          只填主机名或 IP 也行（端口沿用节点端口），带端口写成 主机:端口。留空保存 = 恢复默认地址。
+        </p>
+        <input
+          className="input-field font-mono"
+          value={dialValue}
+          onChange={e => setDialValue(e.target.value)}
+          placeholder={dialNode ? `${dialNode.host || '默认地址'}${dialNode.port ? `:${dialNode.port}` : ''}` : ''}
+          maxLength={270}
+        />
+        {dialNode?.wg_dial_host ? (
+          <p className="text-[12px] text-ink-mut mt-2">当前已设置：<span className="font-mono">{dialNode.wg_dial_host}</span></p>
+        ) : null}
       </Modal>
     </div>
   )

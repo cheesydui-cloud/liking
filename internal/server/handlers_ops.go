@@ -146,6 +146,9 @@ type facingNode struct {
 	URI          string `json:"uri,omitempty"`
 	Conf         string `json:"conf,omitempty"`
 	Starred      bool   `json:"starred,omitempty"`
+	// WGDialHost is the viewer's own WireGuard endpoint override for
+	// this node ("" = default endpoint). WireGuard nodes only.
+	WGDialHost string `json:"wg_dial_host,omitempty"`
 }
 
 type hiddenNode struct {
@@ -182,11 +185,14 @@ func (s *Server) handleMeNodes(w http.ResponseWriter, r *http.Request) {
 	nodes = append(nodes, extra...)
 	hidden = append(hidden, extraHidden...)
 	announce, _ := db.GetSetting(s.DB, "announce")
+	pkgName, pkgGuide, _ := db.UserPackageGuide(s.DB, u.ID)
 	jsonOK(w, map[string]any{
-		"nodes":    nodes,
-		"hidden":   hidden,
-		"starred":  starred,
-		"announce": announce,
+		"nodes":         nodes,
+		"hidden":        hidden,
+		"starred":       starred,
+		"announce":      announce,
+		"package_name":  pkgName,
+		"package_guide": pkgGuide,
 	})
 }
 
@@ -288,6 +294,17 @@ func (s *Server) handleUserNodes(w http.ResponseWriter, r *http.Request) {
 	extra, extraHidden := s.trafficNodesForUser(u, false)
 	nodes = append(nodes, extra...)
 	hidden = append(hidden, extraHidden...)
+	// The admin preview doubles as the place the admin maintains a
+	// user's WireGuard front address, so fill the current override in
+	// (the list call above runs viewer-less and never sees clients).
+	for i := range nodes {
+		if nodes[i].Profile != corecfg.ProfileWireGuard {
+			continue
+		}
+		if cl, err := db.GetClient(s.DB, nodes[i].ID, u.ID); err == nil && cl != nil {
+			nodes[i].WGDialHost = cl.WGDialHost
+		}
+	}
 	jsonOK(w, map[string]any{"nodes": nodes, "hidden": hidden})
 }
 
@@ -385,7 +402,8 @@ func (s *Server) listFacingNodes(ids []int64, viewer *db.User, withURI bool, sta
 					n.URI = uri
 				}
 				if in.Profile == corecfg.ProfileWireGuard {
-					if conf, err := corecfg.WireGuardClientConf(in, cl); err == nil {
+					n.WGDialHost = cl.WGDialHost
+					if conf, err := corecfg.WireGuardClientConf(in, cl, s.wgGuideForUser(viewer.ID)); err == nil {
 						n.Conf = conf
 					}
 				}

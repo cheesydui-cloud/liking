@@ -274,13 +274,15 @@ func attachPackage(d *sql.DB, u *User) {
 	var exp int64
 	var trafficBytes int64
 	var direction string
-	err := d.QueryRow(`SELECT p.id, p.name, p.traffic_bytes, p.direction, up.expires_at FROM user_packages up JOIN packages p ON p.id=up.package_id WHERE up.user_id=?`, u.ID).
-		Scan(&pid, &name, &trafficBytes, &direction, &exp)
+	var guide string
+	err := d.QueryRow(`SELECT p.id, p.name, p.traffic_bytes, p.direction, up.expires_at, p.user_guide FROM user_packages up JOIN packages p ON p.id=up.package_id WHERE up.user_id=?`, u.ID).
+		Scan(&pid, &name, &trafficBytes, &direction, &exp, &guide)
 	var pkg *Package
 	if err == nil {
 		u.PackageID = &pid
 		u.PackageName = name
 		u.PkgExpires = exp
+		u.PackageGuide = guide
 		pkg = &Package{ID: pid, Name: name, TrafficBytes: trafficBytes, Direction: direction}
 	}
 	applyUserBilling(u, pkg)

@@ -228,7 +228,7 @@ func TestWireGuardAddressesAndConf(t *testing.T) {
 	if ep == nil || ep["type"] != "wireguard" || ep["tag"] != "us" {
 		t.Fatalf("endpoint %+v", ep)
 	}
-	conf1, err := WireGuardClientConf(in, c1)
+	conf1, err := WireGuardClientConf(in, c1, "")
 	if err != nil || !strings.Contains(conf1, "AllowedIPs = 0.0.0.0/0\n") || strings.Contains(conf1, "::/0") || strings.Contains(conf1, "Table = off") {
 		t.Fatalf("client\n%s %v", conf1, err)
 	}

@@ -433,6 +433,7 @@ func (s *Server) handleTransitStatus(w http.ResponseWriter, r *http.Request) {
 			"ok":          hs.OK,
 			"ts":          hs.TS,
 			"err":         hs.Err,
+			"latency_ms":  hs.LatencyMS,
 		})
 	}
 	jsonOK(w, map[string]any{"items": items, "generated_at": time.Now().Unix()})

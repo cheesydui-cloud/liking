@@ -17,6 +17,10 @@ type User struct {
 	CreatedAt          int64    `json:"created_at"`
 	PackageID          *int64   `json:"package_id,omitempty"`
 	PackageName        string   `json:"package_name,omitempty"`
+	// PackageGuide is the bound package's user-visible guide, filled by
+	// attachPackage. It is delivery content for this user (portal), not
+	// an admin field.
+	PackageGuide string `json:"package_guide,omitempty"`
 	PkgExpires         int64    `json:"package_expires_at,omitempty"`
 	TrafficCap         int64    `json:"traffic_cap,omitempty"`
 	BilledBytes        int64    `json:"billed_bytes"`
@@ -157,6 +161,10 @@ type Package struct {
 	LeakProtect        bool      `json:"leak_protect"`
 	Remark             string    `json:"remark"`
 	PriceCents         int64     `json:"price_cents"` // 套餐售价（分）；0 = 未设置价格
+	// UserGuide is user-visible usage instructions (portal + .conf header).
+	// Unlike Remark (admin-only, never user-facing), this text is written
+	// for the package's users and is delivered to them.
+	UserGuide string `json:"user_guide"`
 }
 
 type Inbound struct {
@@ -198,6 +206,10 @@ type Client struct {
 	Password  string `json:"password"`
 	Username  string `json:"username"`
 	Enabled   bool   `json:"enabled"`
+	// WGDialHost is the per-user WireGuard endpoint override (host or
+	// host:port) for users who relay through their own front machine.
+	// Empty = the instance's public address. WireGuard clients only.
+	WGDialHost string `json:"wg_dial_host"`
 }
 
 type Audit struct {

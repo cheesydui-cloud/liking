@@ -9,8 +9,13 @@ import (
 
 func SingboxOutbound(in *db.Inbound, c *db.Client) (map[string]any, error) {
 	host := ShareHost(in)
-	if host == "" {
+	if host == "" && in.Profile != ProfileWireGuard {
 		return nil, fmt.Errorf("服务器未填写公开地址")
+	}
+	if in.Profile == ProfileWireGuard {
+		if eh, _ := WGEndpoint(in, c); eh == "" {
+			return nil, fmt.Errorf("服务器未填写公开地址")
+		}
 	}
 	st := ParseSettings(in.Settings)
 	tag := in.Name
@@ -131,6 +136,7 @@ func SingboxOutbound(in *db.Inbound, c *db.Client) (map[string]any, error) {
 		if strings.TrimSpace(c.Password) == "" || wgHost(c.UUID) == "" || st.String("public_key") == "" {
 			return nil, fmt.Errorf("WireGuard 客户端还没有密钥")
 		}
+		epHost, epPort := WGEndpoint(in, c)
 		epTag := tag
 		return map[string]any{
 			"tag": epTag,
@@ -141,8 +147,8 @@ func SingboxOutbound(in *db.Inbound, c *db.Client) (map[string]any, error) {
 				"address":     []string{strings.TrimSpace(c.UUID)},
 				"private_key": strings.TrimSpace(c.Password),
 				"peers": []any{map[string]any{
-					"address":                       host,
-					"port":                          in.Port,
+					"address":                       epHost,
+					"port":                          epPort,
 					"public_key":                    st.String("public_key"),
 					"allowed_ips":                   []string{"0.0.0.0/0"},
 					"persistent_keepalive_interval": st.Int("keepalive", WGDefaultKeepalive),

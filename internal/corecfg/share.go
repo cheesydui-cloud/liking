@@ -26,7 +26,14 @@ func ShareURI(in *db.Inbound, c *db.Client) (string, error) {
 	}
 	host := ShareHost(in)
 	if host == "" {
-		return "", fmt.Errorf("服务器未填写公开地址")
+		// A WireGuard user with their own front address can still get a
+		// link when the instance has no public address of its own.
+		if in.Profile != ProfileWireGuard {
+			return "", fmt.Errorf("服务器未填写公开地址")
+		}
+		if eh, _ := WGEndpoint(in, c); eh == "" {
+			return "", fmt.Errorf("服务器未填写公开地址")
+		}
 	}
 	st := ParseSettings(in.Settings)
 	name := url.QueryEscape(in.Name)

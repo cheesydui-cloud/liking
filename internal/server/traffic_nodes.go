@@ -112,7 +112,8 @@ func (s *Server) trafficFacing(packageID int64, byClient map[int64]*db.Client, u
 				n.URI = uri
 			}
 			if share.Profile == corecfg.ProfileWireGuard {
-				if conf, err := corecfg.WireGuardClientConf(share, c); err == nil {
+				n.WGDialHost = c.WGDialHost
+				if conf, err := corecfg.WireGuardClientConf(share, c, s.wgGuideForUser(c.UserID)); err == nil {
 					n.Conf = conf
 				}
 			}

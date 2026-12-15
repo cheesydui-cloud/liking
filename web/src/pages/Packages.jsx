@@ -14,7 +14,7 @@ import { SpeedField } from '../components/SpeedField'
 import { formatSpeedLimit, kbpsFromForm, speedFormFromKbps } from '../lib/speed'
 
 const emptyForm = {
-  name: '', remark: '', price: '', gb: '', direction: 'oneway', reset_mode: 'anniversary', inbound_ids: [], transit_ids: [], forward_ids: [], multipliers: {},
+  name: '', remark: '', user_guide: '', price: '', gb: '', direction: 'oneway', reset_mode: 'anniversary', inbound_ids: [], transit_ids: [], forward_ids: [], multipliers: {},
   speed_value: '', speed_unit: 'mbps', sub_rule_preset: '', sub_rule_categories: [],
   site_filter_mode: '', site_deny_categories: [], site_deny_domains: '',
   leak_protect: false,
@@ -303,6 +303,7 @@ export default function Packages() {
     setF({
       name: p.name || '',
       remark: p.remark || '',
+      user_guide: p.user_guide || '',
       price: p.price_cents ? String(p.price_cents / 100) : '',
       gb: p.traffic_bytes ? String(Math.round((p.traffic_bytes / 1024 / 1024 / 1024) * 1000) / 1000) : '',
       direction: p.direction || 'oneway',
@@ -355,6 +356,7 @@ export default function Packages() {
     const body = {
       name,
       remark: f.remark.trim(),
+      user_guide: f.user_guide || '',
       price_cents: Math.round(priceYuan * 100),
       traffic_bytes: Math.round(gb * 1024 * 1024 * 1024),
       cycle_days: 0,
@@ -667,10 +669,21 @@ export default function Packages() {
           <Field label="价格（元）" hint="留空 = 未设置价格。只作展示与记录，不参与计费。">
             <input className="input-field font-mono" type="number" min="0" step="0.01" value={f.price} onChange={e => setF({ ...f, price: e.target.value })} placeholder="例如 29.90" />
           </Field>
-          <Field label="备注" hint="只在管理面板显示，用户看不到">
+          <Field label="备注（仅管理员可见）" hint="只在管理面板显示，永远不会出现在用户侧">
             <input className="input-field" maxLength={200} value={f.remark} onChange={e => setF({ ...f, remark: e.target.value })} placeholder="例如：月付家宽，不写进订阅" />
           </Field>
           </div>
+          <Field label="使用说明（用户可见，会随配置下发）" hint="显示在用户的订阅页和「我的节点」页，并印在 WireGuard 配置文件的开头。纯文本，可换行；改完老用户刷新即见新版。订阅链接本身带不了文字。">
+            <textarea
+              className="input-field"
+              rows={5}
+              maxLength={2000}
+              value={f.user_guide}
+              onChange={e => setF({ ...f, user_guide: e.target.value })}
+              placeholder={'例如：\n1. 先装官方 WireGuard 客户端，导入本页复制的配置。\n2. 自备前置：在「我的节点」页给节点填前置地址，订阅会自动用新地址。\n3. 连不上先重启客户端，还不行再找管理员。'}
+            />
+            <div className="text-[12px] text-ink-mut mt-1">{(f.user_guide || '').length} / 2000</div>
+          </Field>
           <div>
             <div className="text-[12px] font-medium text-ink-soft mb-1.5">每月清零</div>
             <div className="seg" role="group" aria-label="每月清零">

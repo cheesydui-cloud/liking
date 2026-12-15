@@ -1541,7 +1541,7 @@ export default function Users() {
         <button type="button" className="btn-ghost" onClick={closePreview}>关闭</button>
       }>
         <p className="text-[12px] text-ink-mut mb-3">只读预览，不是管理员自己的订阅。不含该用户的分享链接。</p>
-        <NodePreviewList data={previewData} error={previewErr} loading={previewLoading} />
+        <NodePreviewList data={previewData} error={previewErr} loading={previewLoading} userId={previewUser?.id} onDialSaved={() => { if (previewUser) openPreview(previewUser) }} />
       </Modal>
       <Modal open={!!trafficUser} title={trafficUser ? `${trafficUser.username} 的流量` : '流量'} onClose={closeTraffic} size="lg" footer={
         <button type="button" className="btn-ghost" onClick={closeTraffic}>关闭</button>

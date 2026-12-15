@@ -134,7 +134,7 @@ func UpsertClient(d *sql.DB, c *Client) error {
 }
 
 func ListClientsByInbound(d *sql.DB, inboundID int64) ([]*Client, error) {
-	rows, err := d.Query(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled FROM clients WHERE inbound_id=? ORDER BY id`, inboundID)
+	rows, err := d.Query(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled,wg_dial_host FROM clients WHERE inbound_id=? ORDER BY id`, inboundID)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +143,7 @@ func ListClientsByInbound(d *sql.DB, inboundID int64) ([]*Client, error) {
 }
 
 func ListClientsByUser(d *sql.DB, userID int64) ([]*Client, error) {
-	rows, err := d.Query(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled FROM clients WHERE user_id=? ORDER BY id`, userID)
+	rows, err := d.Query(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled,wg_dial_host FROM clients WHERE user_id=? ORDER BY id`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +156,7 @@ func scanClients(rows *sql.Rows) ([]*Client, error) {
 	for rows.Next() {
 		c := &Client{}
 		var en int
-		if err := rows.Scan(&c.ID, &c.InboundID, &c.UserID, &c.Email, &c.UUID, &c.Password, &c.Username, &en); err != nil {
+		if err := rows.Scan(&c.ID, &c.InboundID, &c.UserID, &c.Email, &c.UUID, &c.Password, &c.Username, &en, &c.WGDialHost); err != nil {
 			return nil, err
 		}
 		c.Enabled = en == 1
@@ -180,8 +180,8 @@ func AddDailyTraffic(d *sql.DB, day string, userID, inboundID, up, down int64) e
 func ClientByEmail(d *sql.DB, email string) (*Client, error) {
 	c := &Client{}
 	var en int
-	err := d.QueryRow(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled FROM clients WHERE email=?`, email).
-		Scan(&c.ID, &c.InboundID, &c.UserID, &c.Email, &c.UUID, &c.Password, &c.Username, &en)
+	err := d.QueryRow(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled,wg_dial_host FROM clients WHERE email=?`, email).
+		Scan(&c.ID, &c.InboundID, &c.UserID, &c.Email, &c.UUID, &c.Password, &c.Username, &en, &c.WGDialHost)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +194,7 @@ func ClientsByUsernames(d *sql.DB, names []string) ([]*Client, error) {
 	if ph == "" {
 		return nil, nil
 	}
-	rows, err := d.Query(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled FROM clients WHERE username IN (`+ph+`) ORDER BY id`, args...)
+	rows, err := d.Query(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled,wg_dial_host FROM clients WHERE username IN (`+ph+`) ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +207,7 @@ func ClientsByUUIDs(d *sql.DB, ids []string) ([]*Client, error) {
 	if ph == "" {
 		return nil, nil
 	}
-	rows, err := d.Query(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled FROM clients WHERE uuid IN (`+ph+`) ORDER BY id`, args...)
+	rows, err := d.Query(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled,wg_dial_host FROM clients WHERE uuid IN (`+ph+`) ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -248,8 +248,8 @@ func ClientByIdentity(d *sql.DB, id string) (*Client, error) {
 	}
 	c = &Client{}
 	var en int
-	err = d.QueryRow(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled FROM clients WHERE username=? ORDER BY id LIMIT 1`, id).
-		Scan(&c.ID, &c.InboundID, &c.UserID, &c.Email, &c.UUID, &c.Password, &c.Username, &en)
+	err = d.QueryRow(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled,wg_dial_host FROM clients WHERE username=? ORDER BY id LIMIT 1`, id).
+		Scan(&c.ID, &c.InboundID, &c.UserID, &c.Email, &c.UUID, &c.Password, &c.Username, &en, &c.WGDialHost)
 	if err != nil {
 		return nil, err
 	}

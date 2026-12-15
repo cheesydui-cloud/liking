@@ -55,7 +55,7 @@ func ClientsByIdentities(d *sql.DB, identities []string) (map[string]*Client, er
 	}
 	in := strings.Join(ph, ",")
 	both := append(append([]any{}, args...), args...)
-	rows, err := d.Query(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled FROM clients
+	rows, err := d.Query(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled,wg_dial_host FROM clients
 		WHERE email IN (`+in+`) OR username IN (`+in+`) ORDER BY id`, both...)
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func ClientsByIdentities(d *sql.DB, identities []string) (map[string]*Client, er
 	for rows.Next() {
 		c := &Client{}
 		var en int
-		if err := rows.Scan(&c.ID, &c.InboundID, &c.UserID, &c.Email, &c.UUID, &c.Password, &c.Username, &en); err != nil {
+		if err := rows.Scan(&c.ID, &c.InboundID, &c.UserID, &c.Email, &c.UUID, &c.Password, &c.Username, &en, &c.WGDialHost); err != nil {
 			return nil, err
 		}
 		c.Enabled = en == 1
@@ -236,7 +236,7 @@ func PackagesByIDs(d *sql.DB, ids []int64) (map[int64]*Package, error) {
 		return out, nil
 	}
 	ph, args := idPlaceholders(ids)
-	rows, err := d.Query(`SELECT id,name,traffic_bytes,cycle_days,reset_day,direction,created_at,speed_limit,sub_rule_preset,sub_rule_categories,site_deny_categories,site_deny_domains,site_filter_mode,reset_mode,leak_protect,remark,price_cents FROM packages WHERE id IN (`+ph+`)`, args...)
+	rows, err := d.Query(`SELECT id,name,traffic_bytes,cycle_days,reset_day,direction,created_at,speed_limit,sub_rule_preset,sub_rule_categories,site_deny_categories,site_deny_domains,site_filter_mode,reset_mode,leak_protect,remark,price_cents,user_guide FROM packages WHERE id IN (`+ph+`)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +244,7 @@ func PackagesByIDs(d *sql.DB, ids []int64) (map[int64]*Package, error) {
 		p := &Package{}
 		var catsRaw, denyCatsRaw, denyDomsRaw string
 		var leak int
-		if err := rows.Scan(&p.ID, &p.Name, &p.TrafficBytes, &p.CycleDays, &p.ResetDay, &p.Direction, &p.CreatedAt, &p.SpeedLimit, &p.SubRulePreset, &catsRaw, &denyCatsRaw, &denyDomsRaw, &p.SiteFilterMode, &p.ResetMode, &leak, &p.Remark, &p.PriceCents); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.TrafficBytes, &p.CycleDays, &p.ResetDay, &p.Direction, &p.CreatedAt, &p.SpeedLimit, &p.SubRulePreset, &catsRaw, &denyCatsRaw, &denyDomsRaw, &p.SiteFilterMode, &p.ResetMode, &leak, &p.Remark, &p.PriceCents, &p.UserGuide); err != nil {
 			rows.Close()
 			return nil, err
 		}

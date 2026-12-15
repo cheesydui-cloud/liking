@@ -42,9 +42,9 @@ func insertPackageTx(tx *sql.Tx, p *Package) (int64, error) {
 	}
 	res, err := tx.Exec(`INSERT INTO packages(
 		name,traffic_bytes,cycle_days,reset_day,direction,created_at,speed_limit,
-		sub_rule_preset,sub_rule_categories,site_deny_categories,site_deny_domains,site_filter_mode,reset_mode,leak_protect,remark,price_cents
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, p.Name, p.TrafficBytes, cycleDays, p.ResetDay, direction, now(), p.SpeedLimit,
-		p.SubRulePreset, encodeStringSlice(p.SubRuleCategories), encodeStringSlice(p.SiteDenyCategories), encodeStringSlice(p.SiteDenyDomains), p.SiteFilterMode, mode, boolInt(p.LeakProtect), p.Remark, p.PriceCents)
+		sub_rule_preset,sub_rule_categories,site_deny_categories,site_deny_domains,site_filter_mode,reset_mode,leak_protect,remark,price_cents,user_guide
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, p.Name, p.TrafficBytes, cycleDays, p.ResetDay, direction, now(), p.SpeedLimit,
+		p.SubRulePreset, encodeStringSlice(p.SubRuleCategories), encodeStringSlice(p.SiteDenyCategories), encodeStringSlice(p.SiteDenyDomains), p.SiteFilterMode, mode, boolInt(p.LeakProtect), p.Remark, p.PriceCents, p.UserGuide)
 	if err != nil {
 		return 0, err
 	}
@@ -56,8 +56,8 @@ func updatePackageTx(tx *sql.Tx, p *Package) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE packages SET name=?, traffic_bytes=?, cycle_days=?, reset_day=?, direction=?, speed_limit=?, sub_rule_preset=?, sub_rule_categories=?, site_deny_categories=?, site_deny_domains=?, site_filter_mode=?, reset_mode=?, leak_protect=?, remark=?, price_cents=? WHERE id=?`,
-		p.Name, p.TrafficBytes, p.CycleDays, p.ResetDay, p.Direction, p.SpeedLimit, p.SubRulePreset, encodeStringSlice(p.SubRuleCategories), encodeStringSlice(p.SiteDenyCategories), encodeStringSlice(p.SiteDenyDomains), p.SiteFilterMode, mode, boolInt(p.LeakProtect), p.Remark, p.PriceCents, p.ID)
+	_, err = tx.Exec(`UPDATE packages SET name=?, traffic_bytes=?, cycle_days=?, reset_day=?, direction=?, speed_limit=?, sub_rule_preset=?, sub_rule_categories=?, site_deny_categories=?, site_deny_domains=?, site_filter_mode=?, reset_mode=?, leak_protect=?, remark=?, price_cents=?, user_guide=? WHERE id=?`,
+		p.Name, p.TrafficBytes, p.CycleDays, p.ResetDay, p.Direction, p.SpeedLimit, p.SubRulePreset, encodeStringSlice(p.SubRuleCategories), encodeStringSlice(p.SiteDenyCategories), encodeStringSlice(p.SiteDenyDomains), p.SiteFilterMode, mode, boolInt(p.LeakProtect), p.Remark, p.PriceCents, p.UserGuide, p.ID)
 	return err
 }
 
@@ -180,8 +180,8 @@ func GetPackage(d *sql.DB, id int64) (*Package, error) {
 	p := &Package{}
 	var catsRaw, denyCatsRaw, denyDomsRaw string
 	var leak int
-	err := d.QueryRow(`SELECT id,name,traffic_bytes,cycle_days,reset_day,direction,created_at,speed_limit,sub_rule_preset,sub_rule_categories,site_deny_categories,site_deny_domains,site_filter_mode,reset_mode,leak_protect,remark,price_cents FROM packages WHERE id=?`, id).
-		Scan(&p.ID, &p.Name, &p.TrafficBytes, &p.CycleDays, &p.ResetDay, &p.Direction, &p.CreatedAt, &p.SpeedLimit, &p.SubRulePreset, &catsRaw, &denyCatsRaw, &denyDomsRaw, &p.SiteFilterMode, &p.ResetMode, &leak, &p.Remark, &p.PriceCents)
+	err := d.QueryRow(`SELECT id,name,traffic_bytes,cycle_days,reset_day,direction,created_at,speed_limit,sub_rule_preset,sub_rule_categories,site_deny_categories,site_deny_domains,site_filter_mode,reset_mode,leak_protect,remark,price_cents,user_guide FROM packages WHERE id=?`, id).
+		Scan(&p.ID, &p.Name, &p.TrafficBytes, &p.CycleDays, &p.ResetDay, &p.Direction, &p.CreatedAt, &p.SpeedLimit, &p.SubRulePreset, &catsRaw, &denyCatsRaw, &denyDomsRaw, &p.SiteFilterMode, &p.ResetMode, &leak, &p.Remark, &p.PriceCents, &p.UserGuide)
 	if err != nil {
 		return nil, err
 	}
@@ -257,6 +257,24 @@ func ListPackages(d *sql.DB) ([]*Package, error) {
 	return out, nil
 }
 
+// UserPackageGuide returns the name and user-visible guide of the package
+// currently bound to a user ("" when unbound or the guide is empty). This
+// is the single resolution path for every place the guide is delivered:
+// the portal and the .conf header both read it live, so an admin edit is
+// visible to existing users on their next refresh or export.
+func UserPackageGuide(d *sql.DB, userID int64) (string, string, error) {
+	var name, guide string
+	err := d.QueryRow(`SELECT p.name, p.user_guide FROM user_packages up JOIN packages p ON p.id=up.package_id WHERE up.user_id=?`, userID).
+		Scan(&name, &guide)
+	if err == sql.ErrNoRows {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	return name, guide, nil
+}
+
 func SetPackageInbounds(d *sql.DB, pkgID int64, inboundIDs []int64, multipliers []float64) error {
 	tx, err := d.Begin()
 	if err != nil {
@@ -286,8 +304,8 @@ func UpdatePackage(d *sql.DB, p *Package) error {
 	if err != nil {
 		return err
 	}
-	_, err = d.Exec(`UPDATE packages SET name=?, traffic_bytes=?, cycle_days=?, reset_day=?, direction=?, speed_limit=?, sub_rule_preset=?, sub_rule_categories=?, site_deny_categories=?, site_deny_domains=?, site_filter_mode=?, reset_mode=?, leak_protect=?, remark=?, price_cents=? WHERE id=?`,
-		p.Name, p.TrafficBytes, p.CycleDays, p.ResetDay, p.Direction, p.SpeedLimit, p.SubRulePreset, encodeStringSlice(p.SubRuleCategories), encodeStringSlice(p.SiteDenyCategories), encodeStringSlice(p.SiteDenyDomains), p.SiteFilterMode, mode, boolInt(p.LeakProtect), p.Remark, p.PriceCents, p.ID)
+	_, err = d.Exec(`UPDATE packages SET name=?, traffic_bytes=?, cycle_days=?, reset_day=?, direction=?, speed_limit=?, sub_rule_preset=?, sub_rule_categories=?, site_deny_categories=?, site_deny_domains=?, site_filter_mode=?, reset_mode=?, leak_protect=?, remark=?, price_cents=?, user_guide=? WHERE id=?`,
+		p.Name, p.TrafficBytes, p.CycleDays, p.ResetDay, p.Direction, p.SpeedLimit, p.SubRulePreset, encodeStringSlice(p.SubRuleCategories), encodeStringSlice(p.SiteDenyCategories), encodeStringSlice(p.SiteDenyDomains), p.SiteFilterMode, mode, boolInt(p.LeakProtect), p.Remark, p.PriceCents, p.UserGuide, p.ID)
 	return err
 }
 

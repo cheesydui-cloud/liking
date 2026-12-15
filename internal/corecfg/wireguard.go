@@ -773,11 +773,59 @@ func wgMSSDownTable(st Settings, table string) string {
 	)
 }
 
-func WireGuardClientConf(in *db.Inbound, c *db.Client) (string, error) {
+// WGEndpoint resolves the endpoint a user's WireGuard client should dial
+// for one node: the per-user override (clients.wg_dial_host, written by the
+// admin or the user into the same field) wins as a whole — host and, when
+// present, port; a host-only override keeps the node port. With no usable
+// override it falls back to the instance public address and the node port.
+// Every WG client output (URI / Clash / sing-box / .conf) goes through
+// here so the four formats can never disagree about the endpoint.
+func WGEndpoint(in *db.Inbound, c *db.Client) (string, int) {
+	if in == nil {
+		return "", 0
+	}
+	if c != nil {
+		if host, port, ok := SplitWGDialHost(c.WGDialHost); ok {
+			if port == 0 {
+				port = in.Port
+			}
+			return host, port
+		}
+	}
+	return ShareHost(in), in.Port
+}
+
+// wgGuideHeader renders a package guide as a .conf comment block: every
+// line prefixed with "# ", a blank line before [Interface]. An empty (or
+// whitespace-only) guide renders nothing, so guide-less output stays
+// byte-identical to the pre-guide format.
+func wgGuideHeader(guide string) string {
+	g := strings.TrimSpace(strings.ReplaceAll(guide, "\r\n", "\n"))
+	if g == "" {
+		return ""
+	}
+	var b strings.Builder
+	for _, line := range strings.Split(g, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if line == "" {
+			b.WriteString("#\n")
+		} else {
+			fmt.Fprintf(&b, "# %s\n", line)
+		}
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
+// WireGuardClientConf builds the user's .conf. guide is the user-visible
+// usage instructions of the user's package ("" for none); callers resolve
+// it through db.UserPackageGuide so all four call sites emit the same
+// header. The guide is assembled at generation time, never cached.
+func WireGuardClientConf(in *db.Inbound, c *db.Client, guide string) (string, error) {
 	if in == nil || c == nil {
 		return "", fmt.Errorf("missing inbound/client")
 	}
-	host := ShareHost(in)
+	host, port := WGEndpoint(in, c)
 	if host == "" {
 		return "", fmt.Errorf("服务器未填写公开地址")
 	}
@@ -786,15 +834,16 @@ func WireGuardClientConf(in *db.Inbound, c *db.Client) (string, error) {
 		return "", fmt.Errorf("WireGuard 客户端还没有密钥")
 	}
 	var b strings.Builder
+	b.WriteString(wgGuideHeader(guide))
 	fmt.Fprintf(&b, "[Interface]\nPrivateKey = %s\nAddress = %s\nDNS = %s\nMTU = %d\n",
 		strings.TrimSpace(c.Password), strings.TrimSpace(c.UUID), WGClientDNS, st.Int("mtu", WGDefaultMTU))
 	fmt.Fprintf(&b, "\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = %d\n",
-		st.String("public_key"), hostPort(host, in.Port), st.Int("keepalive", WGDefaultKeepalive))
+		st.String("public_key"), hostPort(host, port), st.Int("keepalive", WGDefaultKeepalive))
 	return b.String(), nil
 }
 
 func wireGuardShareURI(in *db.Inbound, c *db.Client) (string, error) {
-	host := ShareHost(in)
+	host, port := WGEndpoint(in, c)
 	st := ParseSettings(in.Settings)
 	if strings.TrimSpace(c.Password) == "" || strings.TrimSpace(c.UUID) == "" || st.String("public_key") == "" {
 		return "", fmt.Errorf("WireGuard 客户端还没有密钥")
@@ -805,7 +854,7 @@ func wireGuardShareURI(in *db.Inbound, c *db.Client) (string, error) {
 	q.Set("mtu", strconv.Itoa(st.Int("mtu", WGDefaultMTU)))
 	q.Set("keepalive", strconv.Itoa(st.Int("keepalive", WGDefaultKeepalive)))
 	name := url.QueryEscape(in.Name)
-	return fmt.Sprintf("wireguard://%s@%s?%s#%s", url.User(strings.TrimSpace(c.Password)).String(), hostPort(host, in.Port), q.Encode(), name), nil
+	return fmt.Sprintf("wireguard://%s@%s?%s#%s", url.User(strings.TrimSpace(c.Password)).String(), hostPort(host, port), q.Encode(), name), nil
 }
 
 func cloneSettings(st Settings) Settings {

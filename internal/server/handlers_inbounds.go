@@ -325,7 +325,7 @@ func (s *Server) handleInboundShare(w http.ResponseWriter, r *http.Request) {
 		"profile":  in.Profile,
 	}
 	if in.Profile == corecfg.ProfileWireGuard {
-		if conf, err := corecfg.WireGuardClientConf(in, c); err == nil {
+		if conf, err := corecfg.WireGuardClientConf(in, c, s.wgGuideForUser(u.ID)); err == nil {
 			out["conf"] = conf
 		}
 	}

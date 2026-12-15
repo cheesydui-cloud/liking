@@ -522,11 +522,20 @@ func CountExitsTo(d *sql.DB, inboundID int64) (int, error) {
 	return n, err
 }
 
+// SetClientWGDialHost writes the per-user WireGuard endpoint override for
+// one (inbound, user) client row. Both the admin and the user write through
+// here so there is exactly one field and one validation outcome. An empty
+// value clears the override and restores the default endpoint.
+func SetClientWGDialHost(d *sql.DB, inboundID, userID int64, host string) error {
+	_, err := d.Exec(`UPDATE clients SET wg_dial_host=? WHERE inbound_id=? AND user_id=?`, host, inboundID, userID)
+	return err
+}
+
 func GetClient(d *sql.DB, inboundID, userID int64) (*Client, error) {
 	c := &Client{}
 	var en int
-	err := d.QueryRow(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled FROM clients WHERE inbound_id=? AND user_id=?`, inboundID, userID).
-		Scan(&c.ID, &c.InboundID, &c.UserID, &c.Email, &c.UUID, &c.Password, &c.Username, &en)
+	err := d.QueryRow(`SELECT id,inbound_id,user_id,email,uuid,password,username,enabled,wg_dial_host FROM clients WHERE inbound_id=? AND user_id=?`, inboundID, userID).
+		Scan(&c.ID, &c.InboundID, &c.UserID, &c.Email, &c.UUID, &c.Password, &c.Username, &en, &c.WGDialHost)
 	if err != nil {
 		return nil, err
 	}

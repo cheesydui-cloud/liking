@@ -4,7 +4,7 @@ import { api } from '../lib/api'
 import { cacheGen, peekList, putList } from '../lib/listCache'
 import { startPoll } from '../lib/poll'
 import { asArray, isAbort } from '../lib/safe'
-import { DayLines, PageHead, billedBytes, fmtBytes, fmtDateShort } from '../components/ui'
+import { DayLines, Modal, PageHead, billedBytes, fmtBytes, fmtDateShort } from '../components/ui'
 import { SubPanel } from '../components/SubPanel'
 import { copyText } from '../lib/copy'
 import { NodePoolPicker, SelfUseEnableCard, SelfUseList, selfuseCopyText, useSelfuseData } from './SelfUse'
@@ -201,7 +201,51 @@ export default function My() {
   const [payload, setPayload] = useState(() => cached ?? { nodes: [], hidden: [] })
   const [ready, setReady] = useState(() => cached !== undefined)
   const [error, setError] = useState('')
+  const [shareText, setShareText] = useState('')
+  const [dialNode, setDialNode] = useState(null)
+  const [dialValue, setDialValue] = useState('')
+  const [dialBusy, setDialBusy] = useState(false)
   const isAdmin = user?.role === 'admin'
+
+  const reloadNodes = async () => {
+    try {
+      const d = await api.get('/me/nodes')
+      const g = cacheGen()
+      setPayload(putList('me-nodes', {
+        nodes: asArray(d.nodes),
+        hidden: asArray(d.hidden),
+        starred: asArray(d.starred),
+        announce: d.announce || '',
+        package_name: d.package_name || '',
+        package_guide: d.package_guide || '',
+      }, g))
+    } catch { /* the 15s poll will catch up */ }
+  }
+
+  const saveDial = async () => {
+    if (!dialNode) return
+    setDialBusy(true)
+    try {
+      await api.put(`/me/nodes/${dialNode.id}/dial-host`, { wg_dial_host: dialValue.trim() })
+      toast(dialValue.trim() ? '前置地址已保存，订阅已用新地址' : '已清空，恢复默认地址')
+      setDialNode(null)
+      reloadNodes()
+    } catch (e) {
+      toast(e.message, 'error')
+    } finally {
+      setDialBusy(false)
+    }
+  }
+
+  const copyWGConf = async (n) => {
+    if (!n?.conf) {
+      toast('这个节点还没有配置', 'error')
+      return
+    }
+    setShareText(n.conf)
+    try { await copyText(n.conf); toast('已复制 WireGuard 配置') }
+    catch { toast('请从窗口里复制配置', 'error') }
+  }
 
   useEffect(() => { refreshUser() }, [refreshUser])
   useEffect(() => {
@@ -219,6 +263,8 @@ export default function My() {
           hidden: asArray(d.hidden),
           starred: asArray(d.starred),
           announce: d.announce || '',
+          package_name: d.package_name || '',
+          package_guide: d.package_guide || '',
         }
         setPayload(putList('me-nodes', next, g))
         setError('')
@@ -241,6 +287,7 @@ export default function My() {
   const period = sumDays(traffic?.days)
   const dir = sumDir(traffic?.days)
   const rawUsed = (Number(user?.used_up) || 0) + (Number(user?.used_down) || 0)
+  const wgNodes = asArray(payload?.nodes).filter(n => n.profile === 'wireguard')
 
   return (
     <div>
@@ -295,6 +342,37 @@ export default function My() {
         </div>
       ) : null}
 
+      {user?.package_guide ? (
+        <div className="mp-card p-5 mb-4">
+          <div className="mp-chart-head">
+            <span className="mp-chart-title">使用说明</span>
+            <span className="mp-chart-sum">{user?.package_name || '当前套餐'}</span>
+          </div>
+          <p className="whitespace-pre-wrap text-[13px] leading-relaxed">{user.package_guide}</p>
+        </div>
+      ) : null}
+
+      {wgNodes.length ? (
+        <div className="mp-card p-5 mb-4">
+          <div className="mp-chart-head">
+            <span className="mp-chart-title">WireGuard 节点</span>
+            <span className="mp-chart-sum">复制配置导入客户端；自备前置的在这里改连接地址</span>
+          </div>
+          <div className="flex flex-col gap-2">
+            {wgNodes.map(n => (
+              <div key={n.id} className="flex flex-wrap items-center gap-2">
+                <span className="text-[13px] font-medium min-w-0 flex-1 truncate" title={n.name}>{n.name}</span>
+                <span className="text-[12px] text-ink-mut font-mono">{n.wg_dial_host || (n.host ? `${n.host}:${n.port}` : '暂无地址')}</span>
+                <button type="button" className="mp-copy" onClick={() => { setDialNode(n); setDialValue(n.wg_dial_host || '') }}>
+                  {n.wg_dial_host ? '改前置' : '前置地址'}
+                </button>
+                <button type="button" className="mp-copy" disabled={!n.conf} onClick={() => copyWGConf(n)}>复制配置</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {asArray(traffic?.days).length ? (
         <div className="mp-card p-5 mb-4">
           <div className="mp-chart-head">
@@ -304,6 +382,29 @@ export default function My() {
           <DayLines days={asArray(traffic.days)} />
         </div>
       ) : null}
+
+      <Modal open={shareText !== ''} title="WireGuard 配置" onClose={() => setShareText('')} wide
+        footer={<>
+          <button className="btn" onClick={() => setShareText('')}>关闭</button>
+          <button className="btn btn-primary" onClick={async () => { try { await copyText(shareText); toast('已复制到剪贴板') } catch { toast('复制失败', 'error') } }}>复制</button>
+        </>}>
+        <p className="text-[12px] text-ink-mut mb-2">把下面的内容保存成 .conf 文件，在 WireGuard 客户端里导入。</p>
+        <pre className="modal-code"><code>{shareText}</code></pre>
+      </Modal>
+
+      <Modal open={!!dialNode} title={dialNode ? `前置地址 · ${dialNode.name}` : ''} onClose={() => setDialNode(null)}
+        footer={<>
+          <button className="btn" onClick={() => setDialNode(null)}>取消</button>
+          <button className="btn btn-primary" disabled={dialBusy} onClick={saveDial}>{dialBusy ? '保存中…' : '保存'}</button>
+        </>}>
+        <p className="text-[12px] text-ink-mut mb-2">
+          用你自己的服务器中转这个节点时填这里，客户端就改连你的服务器。填主机名或 IP，
+          也可以带端口（如 your-server.com:443）；不带端口时用节点自己的端口。留空保存 = 恢复默认地址。
+          改完订阅里的地址立刻生效，刷新订阅不会被冲掉。
+        </p>
+        <input className="input font-mono" value={dialValue} onChange={e => setDialValue(e.target.value)}
+          placeholder={dialNode?.host ? `${dialNode.host}:${dialNode.port}` : '如 your-server.com:443'} />
+      </Modal>
     </div>
   )
 }
