@@ -380,6 +380,9 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"tls_active":          s.TLSActive,
 		"probe_auto_enabled":  probeAutoEnabledSetting(s.DB),
 		"probe_interval_min":  probeIntervalMinutesSetting(s.DB),
+		"kids_sub_url_set":    kidsSubURL(s.DB) != "",
+		"kids_sub_host":       kidsSubHost(s.DB),
+		"kids_sync":           kidsStatusJSON(s.DB),
 		"sub_rule_preset":     preset,
 		"sub_rule_categories": cats,
 		"sub_rule_catalog":    corecfg.SubRuleCatalogPublic(),
@@ -409,6 +412,8 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		SubRuleCategories *[]string         `json:"sub_rule_categories"`
 		ProbeAutoEnabled  *bool             `json:"probe_auto_enabled"`
 		ProbeIntervalMin  *int              `json:"probe_interval_min"`
+		KidsSubURL        *string           `json:"kids_sub_url"`
+		KidsSubURLClear   *bool             `json:"kids_sub_url_clear"`
 		TGEnabled         *bool             `json:"tg_enabled"`
 		TGToken           *string           `json:"tg_bot_token"`
 		TGChat            *string           `json:"tg_admin_chat"`
@@ -531,6 +536,17 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if req.ProbeIntervalMin != nil {
 		writes = append(writes, settingWrite{settingProbeIntervalMin, probeIntervalSettingValue(*req.ProbeIntervalMin)})
 	}
+	if req.KidsSubURLClear != nil && *req.KidsSubURLClear {
+		writes = append(writes, settingWrite{settingKidsSubURL, ""})
+	} else if req.KidsSubURL != nil && strings.TrimSpace(*req.KidsSubURL) != "" {
+		raw := strings.TrimSpace(*req.KidsSubURL)
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			jsonErr(w, http.StatusBadRequest, "kids 订阅 URL 无效")
+			return
+		}
+		writes = append(writes, settingWrite{settingKidsSubURL, raw})
+	}
 	for _, wr := range writes {
 		if err := db.SetSetting(s.DB, wr.key, wr.value); err != nil {
 			jsonErr(w, http.StatusInternalServerError, "保存设置 "+wr.key+" 失败: "+err.Error())
@@ -548,6 +564,11 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if err := s.saveTelegramSettings(req.TGEnabled, req.TGToken, req.TGChat, req.TGBase, req.TGAlertServer, req.TGAlertCert, req.TGAlertBackup, req.TGAlertExpire, req.TGAlertTraffic); err != nil {
 		jsonErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if req.KidsSubURL != nil && strings.TrimSpace(*req.KidsSubURL) != "" {
+		// v0.12.0: a fresh kids URL syncs in the background right away so
+		// the self-use picker has a pool without waiting for the loop.
+		go s.syncKidsNow()
 	}
 	jsonOK(w, map[string]any{"ok": true, "tls_active": s.TLSActive})
 }

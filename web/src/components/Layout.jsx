@@ -174,9 +174,10 @@ const PAGE_TITLES = {
   '/subscribe': '分流',
   '/split': '分流',
   '/settings': '设置',
-  '/my': '订阅',
+  '/my': '管理员自用',
   '/my/nodes': '节点',
-  '/my/forwards': '中转',
+  '/my/forwards': '管理员自用 · 中转',
+  '/my/forwards/chains': '中转管理',
   '/my/settings': '设置',
 }
 
@@ -184,6 +185,56 @@ function pageTitleOf(path) {
   if (PAGE_TITLES[path]) return PAGE_TITLES[path]
   const hit = Object.keys(PAGE_TITLES).sort((a, b) => b.length - a.length).find(p => p !== '/' && path.startsWith(p))
   return hit ? PAGE_TITLES[hit] : ''
+}
+
+// 管理员自用入口（v0.12.0）：顶栏右上胶囊从「管理员」改成「管理员自用」
+// 下拉菜单——自用区（自用订阅 / 个人中转）是主入口；「查看用户页」按
+// 用户要求保留为次级项（沿用旧行为：跳到用户侧页面）；客户侧的中转
+// 列表（中转管理）也在菜单里，与个人中转分开。
+function AdminCapsuleMenu({ userView, username }) {
+  const [openMenu, setOpenMenu] = useState(false)
+  const wrapRef = useRef(null)
+  const navigate = useNavigate()
+  const loc = useLocation()
+  useEffect(() => { setOpenMenu(false) }, [loc.pathname])
+  useEffect(() => {
+    if (!openMenu) return
+    const onDown = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpenMenu(false)
+    }
+    const onKey = (e) => { if (e.key === 'Escape') setOpenMenu(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [openMenu])
+  const go = (to) => {
+    setOpenMenu(false)
+    navigate(to)
+  }
+  return (
+    <div className="admin-capsule-wrap" ref={wrapRef}>
+      <button type="button" className="admin-capsule" aria-haspopup="menu" aria-expanded={openMenu} onClick={() => setOpenMenu(v => !v)} title="管理员自用">
+        <span className="admin-ava">{(username || '管').slice(0, 1).toUpperCase()}</span>
+        <span className="admin-name">管理员自用</span>
+        <span className="admin-chev">⌄</span>
+      </button>
+      {openMenu ? (
+        <div className="admin-menu" role="menu">
+          <button type="button" role="menuitem" onClick={() => go('/my')}>自用订阅</button>
+          <button type="button" role="menuitem" onClick={() => go('/my/forwards')}>个人中转</button>
+          <button type="button" role="menuitem" onClick={() => go('/my/forwards/chains')}>中转管理（客户侧）</button>
+          <div className="admin-menu-sep" />
+          <button type="button" role="menuitem" onClick={() => go('/my')}>查看用户页</button>
+          {userView ? (
+            <button type="button" role="menuitem" onClick={() => go('/')}>回到管理页</button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
 }
 
 
@@ -203,7 +254,9 @@ export function Layout({ children }) {
   const scrollRef = useRef(null)
   const userRef = useRef(user)
   userRef.current = user
-  const pageTitle = pageTitleOf(loc.pathname)
+  const pageTitle = !isAdmin && loc.pathname === '/my' ? '我的订阅'
+    : !isAdmin && loc.pathname === '/my/forwards' ? '中转'
+    : pageTitleOf(loc.pathname)
   const announceText = (announce || '').trim()
   const announceLong = announceText.length > 80
 
@@ -330,10 +383,10 @@ export function Layout({ children }) {
     },
   ] : [
     { items: [
-      { to: '/my', end: true, icon: 'spark', label: isAdmin ? '订阅' : '我的订阅' },
+      { to: '/my', end: true, icon: 'spark', label: isAdmin ? '自用订阅' : '我的订阅' },
       ...(isAdmin ? [
         { to: '/my/nodes', icon: 'nodes', label: '节点' },
-        { to: '/my/forwards', icon: 'forward', label: '中转' },
+        { to: '/my/forwards', icon: 'forward', label: '个人中转' },
       ] : (user?.transit ? [
         { to: '/my/forwards', icon: 'forward', label: '中转' },
       ] : [])),
@@ -391,11 +444,7 @@ export function Layout({ children }) {
             </>
           ) : null}
           {isAdmin ? (
-            <Link to={userView ? '/' : '/my'} className="admin-capsule" title={userView ? '回到管理页' : '查看用户页'}>
-              <span className="admin-ava">{(user?.username || '管').slice(0, 1).toUpperCase()}</span>
-              <span className="admin-name">{isAdmin ? '管理员' : user?.username}</span>
-              <span className="admin-chev">⌄</span>
-            </Link>
+            <AdminCapsuleMenu userView={userView} username={user?.username} />
           ) : null}
           <Tip text={dark ? '切换浅色模式' : '切换深色模式'}>
             <button type="button" className="btn-ghost h-9 w-9 px-0" onClick={toggleTheme} aria-label={dark ? '切换浅色' : '切换深色'}>

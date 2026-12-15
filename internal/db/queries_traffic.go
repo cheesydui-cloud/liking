@@ -388,7 +388,11 @@ func UserNeedsProvision(d *sql.DB, u *User) (bool, error) {
 
 func InboundIDsForUser(d *sql.DB, u *User) ([]int64, error) {
 	if u.Role == "admin" {
-		return queryIDs(d, `SELECT id FROM inbounds WHERE owner_user_id=0 ORDER BY id`)
+		// v0.12.0: the admin's own self-built forwards (owner = himself)
+		// join his inbound set like any other user's, so his personal
+		// chain forwards are provisioned and can enter his subscription
+		// (through the personal list) instead of being invisible to him.
+		return queryIDs(d, `SELECT id FROM inbounds WHERE owner_user_id=0 OR owner_user_id=? ORDER BY id`, u.ID)
 	}
 	var shared []int64
 	if u.PackageID != nil {
@@ -698,7 +702,23 @@ func ValidatePackageNodes(d *sql.DB, inboundIDs, transitIDs []int64) error {
 
 func transitServerSet(d *sql.DB, u *User) (map[int64]struct{}, error) {
 	out := map[int64]struct{}{}
-	if u == nil || u.PackageID == nil {
+	if u == nil {
+		return out, nil
+	}
+	// v0.12.0: the admin has no package; his personal-transit entries are
+	// every platform node that may act as an entry (TransitEntryOK), so
+	// every server hosting one is an authorized transit server for him.
+	if u.Role == "admin" {
+		entries, err := adminTransitEntries(d)
+		if err != nil {
+			return out, err
+		}
+		for _, in := range entries {
+			out[in.ServerID] = struct{}{}
+		}
+		return out, nil
+	}
+	if u.PackageID == nil {
 		return out, nil
 	}
 	p, err := GetPackage(d, *u.PackageID)
@@ -734,8 +754,32 @@ func UserTransitServer(d *sql.DB, u *User, serverID int64) bool {
 	return ok
 }
 
+// adminTransitEntries lists every platform inbound that may act as a
+// personal-transit entry for the admin (v0.12.0: the admin has no
+// package transit marks, so all eligible platform nodes are his pool).
+func adminTransitEntries(d *sql.DB) ([]*Inbound, error) {
+	ids, err := queryIDs(d, `SELECT id FROM inbounds WHERE owner_user_id=0 ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	all, err := getInbounds(d, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*Inbound, 0, len(all))
+	for _, in := range all {
+		if TransitEntryOK(in) {
+			out = append(out, in)
+		}
+	}
+	return out, nil
+}
+
 // TransitEntries are the marked nodes this user may clone as a personal entry.
 func TransitEntries(d *sql.DB, u *User) ([]*Inbound, error) {
+	if u != nil && u.Role == "admin" {
+		return adminTransitEntries(d)
+	}
 	if u == nil || u.PackageID == nil {
 		return []*Inbound{}, nil
 	}
@@ -838,7 +882,7 @@ func UserAccessCertainlyOK(u *User) bool {
 func InboundIDsForUserWithPackage(d *sql.DB, u *User, pkg *Package) ([]int64, error) {
 	if u.PackageID == nil || (pkg != nil && pkg.ID == *u.PackageID) {
 		if u.Role == "admin" {
-			return queryIDs(d, `SELECT id FROM inbounds WHERE owner_user_id=0 ORDER BY id`)
+			return queryIDs(d, `SELECT id FROM inbounds WHERE owner_user_id=0 OR owner_user_id=? ORDER BY id`, u.ID)
 		}
 		var shared []int64
 		var err error

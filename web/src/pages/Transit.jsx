@@ -67,11 +67,155 @@ function probeDraftDirty(f, row) {
   return String(f.exit_uri || '').trim() !== String(row.exit_uri || '').trim()
 }
 
+function topoAgo(ts) {
+  if (!ts) return '暂无探测样本'
+  const sec = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts))
+  if (sec < 90) return '自动探测 · 刚刚更新'
+  if (sec < 3600) return `自动探测 · ${Math.floor(sec / 60)} 分钟前更新`
+  return `自动探测 · ${Math.floor(sec / 3600)} 小时前更新`
+}
+
+// 拓扑视图（v0.12.0）：只画链式中转，每段延迟 = 后台自动探测的逐跳
+// 实测样本（与列表点测是两套数据，页脚写明）；无样本段画「未测」灰
+// 虚线，断段标红写原因。端口中转没有链路，只在面板底部交代去向。
+function TopoPanel({ forwards, packageName }) {
+  const chains = forwards.filter(r => r.kind !== 'port' && r.topo)
+  const ports = forwards.filter(r => r.kind === 'port')
+  let okN = 0, midN = 0, badN = 0, noneN = 0, maxTS = 0
+  const chainData = chains.map(row => {
+    const segs = asArray(row.topo?.segs)
+    let total = 0, firstDown = -1, hasNone = false, hasMid = false
+    segs.forEach((s, i) => {
+      if (s.state === 'down' && firstDown < 0) firstDown = i
+      if (s.state === 'up') {
+        total += Number(s.latency_ms) || 0
+        if ((Number(s.latency_ms) || 0) >= 120) hasMid = true
+      }
+      if (s.state === 'none' || s.state === 'skip' || s.state === 'udp') hasNone = true
+      if (Number(row.topo?.updated_at) > maxTS) maxTS = Number(row.topo.updated_at)
+    })
+    let cls = 'none'
+    if (firstDown >= 0) { cls = 'bad'; badN++ }
+    else if (segs.length && !hasNone && !hasMid) { cls = 'ok'; okN++ }
+    else if (segs.length && !hasNone && hasMid) { cls = 'mid'; midN++ }
+    else { noneN++ }
+    return { row, segs, total, firstDown, cls }
+  })
+
+  const segView = (s) => {
+    switch (s.state) {
+      case 'up': {
+        const ms = Number(s.latency_ms) || 0
+        return { line: ms >= 120 ? 'mid' : '', pill: `${ms} ms`, pillCls: ms >= 120 ? 'mid' : '' }
+      }
+      case 'down': return { line: 'bad', pill: `✕ 不通${s.err ? ` · ${s.err}` : ''}`, pillCls: 'bad' }
+      case 'udp': return { line: 'non', pill: s.err || 'UDP 未测', pillCls: 'non' }
+      case 'skip': return { line: 'non', pill: s.err || '未测', pillCls: 'non' }
+      default: return { line: 'non', pill: '未测', pillCls: 'non' }
+    }
+  }
+
+  return (
+    <div className="tp-topo">
+      <div className="tp-head">
+        <span className="tp-tt">链路拓扑</span>
+        {okN ? <span className="tp-stat ok"><i />全通 {okN} 条</span> : null}
+        {midN ? <span className="tp-stat mid"><i />偏慢 {midN} 条</span> : null}
+        {badN ? <span className="tp-stat bad"><i />断链 {badN} 条</span> : null}
+        {noneN ? <span className="tp-stat"><i />未测 {noneN} 条</span> : null}
+        <span className="flex-1" />
+        <div className="tp-legend">
+          <span><span className="tp-sw" />通畅</span>
+          <span><span className="tp-sw mid" />偏高 ≥120ms</span>
+          <span><span className="tp-sw bad" />不通</span>
+          <span><span className="tp-sw non" />无样本</span>
+        </div>
+        <span className="tp-upd">{topoAgo(maxTS)}</span>
+      </div>
+      {chainData.length === 0 ? (
+        <div className="tp-empty">还没有链式中转，拓扑无从画起。端口中转在下面，链式中转新建后会出现在这里。</div>
+      ) : chainData.map(({ row, segs, total, firstDown, cls }) => {
+        const on = !!row.enabled && !row.auth_hold
+        const boxes = [{
+          cap: '入口', name: row.entry_name || row.server_name || '入口',
+          proto: protoShort(row.entry_profile || row.profile), addr: connectAddr(row), off: !on,
+        }]
+        segs.forEach((s, i) => {
+          boxes.push({
+            cap: i === segs.length - 1 ? '落地' : '中转',
+            name: s.to_name || '落地', proto: '', addr: hostPort(s.host, s.port), off: false,
+          })
+        })
+        return (
+          <div key={row.id} className="tp-chain">
+            <div className="tp-chead">
+              <span className="tp-kind">链式</span>
+              <span className="tp-cname">{cardTitle(row, packageName)}</span>
+              {row.auth_hold ? (
+                <span className="mp-pill is-warn"><i aria-hidden="true" />已取消授权</span>
+              ) : row.enabled ? (
+                <span className="mp-pill is-ok"><i aria-hidden="true" />启用中</span>
+              ) : (
+                <span className="mp-pill is-off"><i aria-hidden="true" />停用</span>
+              )}
+              <span className="tp-total">
+                {firstDown >= 0
+                  ? <>全程 <b className="bad">不通</b> · 断在第 {firstDown + 1} 跳</>
+                  : cls === 'ok' || cls === 'mid'
+                    ? <>全程 <b>{total} ms</b> · {segs.length} 跳</>
+                    : <>已测 <b>{total} ms</b> · 有段未测</>}
+              </span>
+            </div>
+            <div className="tp-flow">
+              {boxes.map((b, i) => (
+                <div key={i} style={{ display: 'contents' }}>
+                  {i > 0 ? (() => {
+                    const v = segView(segs[i - 1])
+                    return (
+                      <div className="tp-seg">
+                        <span className={`tp-ln ${v.line}`} />
+                        <span className={`tp-seglat ${v.pillCls}`}>{v.pill}</span>
+                        <span className={`tp-ln ${v.line}`} />
+                        <span className="tp-arr">→</span>
+                      </div>
+                    )
+                  })() : null}
+                  <div className={`tp-node${b.off ? ' is-off' : ''}`}>
+                    <span className="tp-cap"><span className={`tp-dot${b.off ? ' off' : ''}`} />{b.cap}{b.proto ? ` · ${b.proto}` : ''}</span>
+                    <span className="tp-v" title={b.name}>{b.name}</span>
+                    <span className="tp-s">{b.addr || ''}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+      <div className="tp-foot">
+        <span>端口中转没有链路，不画进拓扑：</span>
+        {ports.length ? ports.map(row => (
+          <span key={row.id} className="tp-pfchip">
+            <b>{cardTitle(row, packageName)}</b> {connectAddr(row) || ''} → {row.dest_host}:{row.dest_port}{row.enabled ? '' : ' · 停用中'}
+          </span>
+        )) : <span>无</span>}
+        <span style={{ marginLeft: 'auto' }}>要改配置切到「列表」视图操作（测延迟 / 复制 / 编辑都在列表里）。</span>
+      </div>
+    </div>
+  )
+}
+
 export default function Transit() {
   const toast = useToast()
   const dialog = useDialog()
   const { user } = useUser()
-  const packageName = user?.package_name || '套餐'
+  const isAdmin = user?.role === 'admin'
+  const packageName = isAdmin ? '本人' : (user?.package_name || '套餐')
+  const [view, setView] = useState(() => { try { return localStorage.getItem('lk-transit-view') === 'topo' ? 'topo' : 'list' } catch { return 'list' } })
+  const switchView = (v) => {
+    setView(v)
+    try { localStorage.setItem('lk-transit-view', v) } catch { /* ignore */ }
+    if (v === 'topo') load()
+  }
   const [entries, setEntries] = useState([])
   const [forwards, setForwards] = useState([])
   const [max, setMax] = useState(20)
@@ -263,12 +407,20 @@ export default function Transit() {
   return (
     <div>
       <PageHead
-        title="中转"
-        desc="用套餐授权的机器做入口，落地和目标由你填。这些转发只在这个账号里，流量也算在这个账号上。"
+        title={isAdmin ? '管理员自用 · 中转' : '中转'}
+        desc={isAdmin
+          ? '我个人自用的中转：自己新建、落地自己填，流量算我自己账上。客户的中转在管理区，不同步到这页。'
+          : '用套餐授权的机器做入口，落地和目标由你填。这些转发只在这个账号里，流量也算在这个账号上。'}
         actions={
-          <button type="button" className="mp-btn-pri" onClick={openCreate} disabled={!entries.length || atCap}>
-            <Icon name="plus" size={15} /> 新建
-          </button>
+          <>
+            <div className="su-vtoggle" role="group" aria-label="视图">
+              <button type="button" className={view === 'topo' ? 'on' : ''} onClick={() => switchView('topo')}>拓扑</button>
+              <button type="button" className={view === 'list' ? 'on' : ''} onClick={() => switchView('list')}>列表</button>
+            </div>
+            <button type="button" className="mp-btn-pri" onClick={openCreate} disabled={!entries.length || atCap}>
+              <Icon name="plus" size={15} /> 新建
+            </button>
+          </>
         }
       />
       {error ? <div className="alert-row is-warn mb-4">{error}</div> : null}
@@ -276,7 +428,17 @@ export default function Transit() {
         <div className="card overflow-hidden"><SkeletonRows /></div>
       ) : entries.length === 0 && forwards.length === 0 ? (
         <div className="card overflow-hidden">
-          <Empty title="还没有中转入口" hint="套餐里勾了「中转」之后，这里才能新建链式和端口转发。" />
+          <Empty title="还没有中转入口" hint={isAdmin ? '平台上还没有能作中转入口的节点（链式、端口和 WireGuard 不能当入口）。' : '套餐里勾了「中转」之后，这里才能新建链式和端口转发。'} />
+        </div>
+      ) : view === 'topo' && forwards.length > 0 ? (
+        <div>
+          {entries.length ? (
+            <div className="text-[13px] text-ink-soft mb-3">
+              共 {forwards.length} 条 · 链式 {forwards.filter(r => r.kind !== 'port').length} 条 · 端口 {forwards.filter(r => r.kind === 'port').length} 条 · 拓扑按自动探测逐跳绘制
+            </div>
+          ) : null}
+          <TopoPanel forwards={forwards} packageName={packageName} />
+          <p className="mp-tfoot">拓扑每段延迟 = 后台自动探测的逐跳实测样本；列表里的「测延迟」是点测值，两套数据分开标注，不混用。</p>
         </div>
       ) : (
         <div>
@@ -285,7 +447,7 @@ export default function Transit() {
               可用入口 {entries.length} 个{atCap ? `，已到 ${max} 条上限` : `，还可以建 ${Math.max(0, max - forwards.length)} 条（上限 ${max} 条）`}
             </div>
           ) : (
-            <div className="alert-row is-warn mb-4">入口授权已取消。已有的中转已停，重新授权后会自动恢复。</div>
+            <div className="alert-row is-warn mb-4">{isAdmin ? '暂无可用入口（平台节点都不能作中转入口时会出现）。' : '入口授权已取消。已有的中转已停，重新授权后会自动恢复。'}</div>
           )}
           {forwards.length === 0 ? (
             <div className="card overflow-hidden">

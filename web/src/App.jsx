@@ -75,7 +75,11 @@ function MySettings() {
 
 function MyTransit() {
   const { user } = useUser()
-  if (user?.role === 'admin') return <MyForwards />
+  // v0.12.0: the admin's /my/forwards is his PERSONAL transit page
+  // (Transit, owner-isolated self-built forwards). The customer-side
+  // chain list (MyForwards) moved to /my/forwards/chains and stays in
+  // the admin subscription context there.
+  if (user?.role === 'admin') return <Transit />
   if (!user?.transit) return <Navigate to="/my" replace />
   return <Transit />
 }
@@ -107,6 +111,7 @@ export default function App() {
               <Route path="/settings" element={<Settings />} />
               <Route path="/password" element={<Navigate to="/settings?tab=account" replace />} />
               <Route path="/my/nodes" element={<MyNodes />} />
+              <Route path="/my/forwards/chains" element={<MyForwards />} />
             </Route>
           </Route>
           <Route path="*" element={

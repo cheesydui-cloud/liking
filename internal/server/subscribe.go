@@ -167,24 +167,66 @@ func filterStarredClients(d *sql.DB, u *db.User, clients []*db.Client) []*db.Cli
 	if u == nil || u.Role != "admin" || len(clients) == 0 {
 		return clients
 	}
-	ids := loadStarredIDs(d, u.ID)
-	if len(ids) == 0 {
-		return clients
+	// v0.12.0: once the admin switched to personal-list mode, the list
+	// alone decides (see selfuse.go); otherwise the legacy starred
+	// semantics apply unchanged.
+	if selfuseModeOn(d, u.ID) {
+		return filterClientsSelfuse(d, u, clients)
 	}
-	allow := map[int64]struct{}{}
-	for _, id := range ids {
-		allow[id] = struct{}{}
+	return filterStarredClientsLegacy(d, u, clients)
+}
+
+// extNodesForSub resolves the admin's available external (kids) nodes
+// for one subscription build, uniquified against the local item names.
+func extNodesForSub(d *sql.DB, u *db.User, items []subItem) []extSubNode {
+	exts := selfuseExtSubNodes(d, u, len(items))
+	if len(exts) == 0 {
+		return nil
 	}
-	out := make([]*db.Client, 0, len(ids))
-	for _, c := range clients {
-		if c == nil {
-			continue
+	used := map[string]struct{}{}
+	for _, it := range items {
+		if it.in != nil {
+			used[it.in.Name] = struct{}{}
 		}
-		if _, ok := allow[c.InboundID]; ok {
-			out = append(out, c)
-		}
 	}
-	return out
+	for i := range exts {
+		exts[i].Name = uniqueSubName(exts[i].Name, used)
+	}
+	return exts
+}
+
+func extClashYAML(ext extSubNode) (string, bool) {
+	if strings.HasPrefix(ext.URI, "vmess://") {
+		t, err := corecfg.ParseVMessURI(ext.URI)
+		if err != nil {
+			return "", false
+		}
+		yaml, err := corecfg.VMessClashYAML(t, ext.Name)
+		return yaml, err == nil
+	}
+	t, err := corecfg.ParseShareURI(ext.URI)
+	if err != nil {
+		return "", false
+	}
+	yaml, err := corecfg.ShareClashYAML(t, ext.Name)
+	return yaml, err == nil
+}
+
+func extSingboxOutbound(ext extSubNode) (map[string]any, bool) {
+	if strings.HasPrefix(ext.URI, "vmess://") {
+		t, err := corecfg.ParseVMessURI(ext.URI)
+		if err != nil {
+			return nil, false
+		}
+		ob, err := corecfg.VMessSingboxOutbound(ext.Name, t)
+		return ob, err == nil
+	}
+	t, err := corecfg.ParseShareURI(ext.URI)
+	if err != nil {
+		return nil, false
+	}
+	ob, err := corecfg.ShareSingboxOutbound(ext.Name, t)
+	return ob, err == nil
 }
 
 func detectSubFormat(ua string) string {
@@ -211,6 +253,11 @@ func buildURIList(d *sql.DB, u *db.User, clients []*db.Client, over map[int64]bo
 			continue
 		}
 		lines = append(lines, rewriteSubURI(uri, item.in))
+	}
+	// External (kids) nodes pass through as raw URIs, renamed to the
+	// same display-name rule as local nodes.
+	for _, ext := range extNodesForSub(d, u, items) {
+		lines = append(lines, replaceFragment(ext.URI, ext.Name))
 	}
 	return strings.Join(lines, "\n"), nil
 }
@@ -272,6 +319,14 @@ func buildClash(d *sql.DB, u *db.User, clients []*db.Client, over map[int64]bool
 		names = append(names, name)
 		b.WriteString(yaml)
 	}
+	for _, ext := range extNodesForSub(d, u, items) {
+		yaml, ok := extClashYAML(ext)
+		if !ok {
+			continue // protocol not convertible to Clash; URI format keeps it
+		}
+		names = append(names, ext.Name)
+		b.WriteString(yaml)
+	}
 	return corecfg.ClashDocument(names, b.String(), subRuleNames(d, u), leak), nil
 }
 
@@ -322,6 +377,14 @@ func buildSingboxSub(d *sql.DB, u *db.User, clients []*db.Client, over map[int64
 		if tag, ok := ob["tag"].(string); ok {
 			tags = append(tags, tag)
 		}
+	}
+	for _, ext := range extNodesForSub(d, u, items) {
+		ob, ok := extSingboxOutbound(ext)
+		if !ok {
+			continue // protocol not convertible to sing-box; URI format keeps it
+		}
+		outs = append(outs, ob)
+		tags = append(tags, ext.Name)
 	}
 	doc := corecfg.SingboxClientDocument(outs, tags, subRuleNames(d, u), leak)
 	if len(endpoints) > 0 {

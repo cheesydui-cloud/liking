@@ -186,10 +186,12 @@ func TestUserTransitForwards(t *testing.T) {
 		t.Fatal("carol has no transit mark")
 	}
 
+	// v0.12.0: the admin may build personal forwards too (isolated by
+	// owner like anyone's); this used to be a 403.
 	res = transitDo(t, admin, http.MethodPost, ts.URL+"/api/me/forwards", map[string]any{
 		"entry_inbound_id": entry, "kind": "chain", "exit_uri": "socks5://u:p@203.0.113.9:1080",
 	})
-	if res.StatusCode != http.StatusForbidden {
+	if res.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(res.Body)
 		res.Body.Close()
 		t.Fatalf("admin create %d %s", res.StatusCode, b)
@@ -542,8 +544,10 @@ func TestUserForwardProbe(t *testing.T) {
 		t.Fatalf("bob probe %d %s", res.StatusCode, b)
 	}
 	res.Body.Close()
+	// v0.12.0: no more admin blanket 403 on probe — the admin probing a
+	// forward he does not own is a plain 404 like anyone else's.
 	res = transitDo(t, admin, http.MethodPost, ts.URL+"/api/me/forwards/"+strconv.FormatInt(chainID, 10)+"/probe", map[string]any{})
-	if res.StatusCode != http.StatusForbidden {
+	if res.StatusCode != http.StatusNotFound {
 		b, _ := io.ReadAll(res.Body)
 		res.Body.Close()
 		t.Fatalf("admin probe %d %s", res.StatusCode, b)

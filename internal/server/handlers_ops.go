@@ -169,6 +169,13 @@ func (s *Server) handleMeNodes(w http.ResponseWriter, r *http.Request) {
 	starred := []int64{}
 	if u.Role == "admin" {
 		starred = loadStarredIDs(s.DB, u.ID)
+		if selfuseModeOn(s.DB, u.ID) {
+			// v0.12.0 compat: in personal-list mode the "starred" the
+			// portal pages render is the local part of the personal
+			// list, so /my/nodes and the chains page agree with the
+			// self-use page about what enters the subscription.
+			starred = selfuseLocalIDs(s.DB, u.ID)
+		}
 	}
 	nodes, hidden := s.listFacingNodes(ids, u, true, starred)
 	extra, extraHidden := s.trafficNodesForUser(u, true)
@@ -198,6 +205,35 @@ func (s *Server) handleMeStarred(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		jsonErr(w, http.StatusBadRequest, "无效请求")
+		return
+	}
+	if selfuseModeOn(s.DB, u.ID) {
+		// v0.12.0 compat: in personal-list mode a starred write becomes
+		// a list write — the local entries are replaced by the posted
+		// set, kids entries keep their places at the end of the list.
+		current := loadSelfuseList(s.DB, u.ID)
+		next := make([]string, 0, len(req.InboundIDs))
+		seen := map[int64]struct{}{}
+		for _, id := range req.InboundIDs {
+			if id <= 0 {
+				continue
+			}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			next = append(next, selfuseEntryLocal(id))
+		}
+		for _, key := range current {
+			if _, fp, ok := parseSelfuseEntry(key); ok && fp != "" {
+				next = append(next, key)
+			}
+		}
+		if err := saveSelfuseList(s.DB, u.ID, next); err != nil {
+			jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		jsonOK(w, map[string]any{"starred": selfuseLocalIDs(s.DB, u.ID)})
 		return
 	}
 	valid := map[int64]struct{}{}

@@ -257,10 +257,14 @@ type HopState struct {
 	OK         bool
 	TS         int64
 	Err        string
+	// LatencyMS is the recorded per-hop dial latency (v0.12.0: the
+	// personal-transit topology view renders it per segment; it was
+	// always stored, LatestHopStates just never selected it).
+	LatencyMS int64
 }
 
 func LatestHopStates(d *sql.DB) ([]HopState, error) {
-	rows, err := d.Query(`SELECT p.target_type, p.target_id, p.hop_index, p.ok, p.ts, p.err
+	rows, err := d.Query(`SELECT p.target_type, p.target_id, p.hop_index, p.ok, p.ts, p.err, p.latency_ms
 		FROM probe_results p
 		JOIN (SELECT target_type, target_id, hop_index, MAX(ts) AS mts
 		      FROM probe_results WHERE target_type IN (?, ?) GROUP BY target_type, target_id, hop_index) m
@@ -274,7 +278,7 @@ func LatestHopStates(d *sql.DB) ([]HopState, error) {
 	for rows.Next() {
 		var hs HopState
 		var ok int
-		if err := rows.Scan(&hs.TargetType, &hs.TargetID, &hs.HopIndex, &ok, &hs.TS, &hs.Err); err != nil {
+		if err := rows.Scan(&hs.TargetType, &hs.TargetID, &hs.HopIndex, &ok, &hs.TS, &hs.Err, &hs.LatencyMS); err != nil {
 			return nil, err
 		}
 		hs.OK = ok == 1

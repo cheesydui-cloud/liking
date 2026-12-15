@@ -1,7 +1,7 @@
 package version
 
 // Version is the panel/agent release string. Install and hello frames report it.
-const Version = "0.11.0"
+const Version = "0.12.0"
 
 // VersionMarkerPrefix is searched for in the agent file. A bare version is not
 // enough: the linker glues adjacent rodata, so v0.3.0's only copy of "0.3.0"
@@ -11,7 +11,7 @@ const VersionMarkerPrefix = "liking-version="
 
 // VersionMarker is one string literal. A const concatenation can be split, and
 // then the agent file would not contain the bytes the panel looks for.
-const VersionMarker = "liking-version=0.11.0"
+const VersionMarker = "liking-version=0.12.0"
 
 // linkedMarker is read at init so the linker keeps VersionMarker in every
 // binary that imports this package. A const-only use can be folded away.
@@ -26,6 +26,24 @@ func init() {
 	}
 }
 
+// v0.12.0: the admin self-use release — the top-right capsule becomes
+// 「管理员自用」 (user view kept as a secondary menu item). Personal
+// list mode replaces the admin's legacy "empty starred = everything"
+// rule: the list IS the subscription, an empty list is an empty
+// subscription, and the first switch imports exactly what the real
+// subscription pipeline produced (reconciled in tests). The picker is
+// pool → assign, grouped by instance, unavailable nodes listed with
+// their reason on the row. kids runs standalone and is consumed only
+// through its subscription URL (settings field, 10-minute sync,
+// failure keeps the last snapshot): external nodes join the list with
+// a kids badge, merge into URI output verbatim and into Clash /
+// sing-box by conversion, never enter liking traffic or billing, and
+// show no latency. Admins can open their own Transit page and
+// create/probe their own forwards (other users' forwards untouched);
+// the personal transit page gains a topology view drawn from the
+// automatic per-hop probe samples (no sample = 未测, never invented).
+// No schema changes: list and kids snapshot live in settings keys.
+//
 // v0.11.0: the optimization-scan release — all 20 scan items plus the
 // two incidental bugs (phantom loadMetrics call on the servers page,
 // certificate "Infinity days" on the settings page). Hot paths gain

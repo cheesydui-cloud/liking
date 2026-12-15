@@ -980,8 +980,10 @@ export default function Settings({ accountOnly = false }) {
   const [f, setF] = useState({
     panel_name: '', panel_url: '', acme_email: '', cf_api_token: '',
     announce: '', admin_cidrs: '', timezone: 'Asia/Shanghai', panel_tls_cert_id: '',
-    probe_auto_enabled: false, probe_interval_min: '5',
+    probe_auto_enabled: false, probe_interval_min: '5', kids_sub_url: '',
   })
+  const [kidsInfo, setKidsInfo] = useState({ set: false, host: '', sync: null })
+  const [kidsClear, setKidsClear] = useState(false)
   const [tokenSet, setTokenSet] = useState(false)
   const [tlsActive, setTlsActive] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -1003,7 +1005,10 @@ export default function Settings({ accountOnly = false }) {
       panel_tls_cert_id: d.panel_tls_cert_id || '',
       probe_auto_enabled: !!d.probe_auto_enabled,
       probe_interval_min: String(Math.min(60, Math.max(1, Math.round(Number(d.probe_interval_min) || 5)))),
+      kids_sub_url: '',
     })
+    setKidsInfo({ set: !!d.kids_sub_url_set, host: d.kids_sub_host || '', sync: d.kids_sync || null })
+    setKidsClear(false)
     setTokenSet(!!d.cf_api_token_set)
     setTlsActive(!!d.tls_active)
     setStatusInfo(prev => ({ ...prev, telegram: !!d.tg_enabled, backupHour: d.backup_hour, backupKeep: d.backup_keep }))
@@ -1018,7 +1023,8 @@ export default function Settings({ accountOnly = false }) {
     loadCerts()
   }, [accountOnly])
 
-  const panelDirty = panelSaved ? ['panel_name','panel_url','announce','timezone','panel_tls_cert_id','probe_auto_enabled','probe_interval_min'].some(k => String(f[k] ?? '') !== String(panelSaved[k] ?? '')) : false
+  const panelDirty = (panelSaved ? ['panel_name','panel_url','announce','timezone','panel_tls_cert_id','probe_auto_enabled','probe_interval_min'].some(k => String(f[k] ?? '') !== String(panelSaved[k] ?? '')) : false)
+    || String(f.kids_sub_url || '').trim() !== '' || kidsClear
   const goTab = async (id) => {
     if (tab === 'panel' && panelDirty && id !== 'panel') {
       if (!(await dialog.confirm({ title: '未保存的修改', message: '面板设置有未保存的修改，离开将丢失。确定离开？', okText: '离开' }))) return
@@ -1035,7 +1041,7 @@ export default function Settings({ accountOnly = false }) {
     e.preventDefault()
     setBusy(true)
     try {
-      const data = await api.put('/settings', {
+      const payload = {
         panel_name: f.panel_name,
         panel_url: f.panel_url,
         announce: f.announce,
@@ -1043,7 +1049,10 @@ export default function Settings({ accountOnly = false }) {
         panel_tls_cert_id: f.panel_tls_cert_id,
         probe_auto_enabled: !!f.probe_auto_enabled,
         probe_interval_min: Math.min(60, Math.max(1, Math.round(Number(f.probe_interval_min) || 5))),
-      })
+      }
+      if (kidsClear) payload.kids_sub_url_clear = true
+      else if (String(f.kids_sub_url || '').trim() !== '') payload.kids_sub_url = String(f.kids_sub_url).trim()
+      const data = await api.put('/settings', payload)
       const needTLS = !!f.panel_tls_cert_id && !data?.tls_active
       toast(needTLS ? '已保存。选择证书后请重启 liking-server 才会启用 HTTPS' : '已保存')
       refreshUser()
@@ -1196,6 +1205,31 @@ export default function Settings({ accountOnly = false }) {
             <p className="text-[12px] text-ink-mut leading-relaxed">关闭后中转与节点状态只靠手动检测更新。</p>
           )}
         </div>
+        <Field
+          label="kids 订阅 URL（管理员自用）"
+          hint={kidsClear
+            ? '保存后清除，kids 外部节点池随之停用。'
+            : kidsInfo.set
+              ? `已配置（${kidsInfo.host}）。${kidsInfo.sync?.ok ? `上次同步成功，共 ${kidsInfo.sync.count || 0} 个节点。` : kidsInfo.sync?.error ? `同步异常：${kidsInfo.sync.error}` : ''}留空则不改；填新 URL 保存后立即同步一次。`
+              : '填 kids 面板的订阅链接（通用 URI 格式），管理员自用页的节点池里就会多一个 kids 外部来源。kids 独立运行，这里只拉它的订阅。'}
+        >
+          <div className="flex items-center gap-2">
+            <input
+              className="input-field font-mono"
+              type="text"
+              autoComplete="off"
+              disabled={kidsClear}
+              value={f.kids_sub_url}
+              onChange={e => setF({ ...f, kids_sub_url: e.target.value })}
+              placeholder={kidsInfo.set ? '••••••••（已配置，填新值替换）' : 'https://kids.example.com/api/v1/sub/…'}
+            />
+            {kidsInfo.set ? (
+              <button type="button" className="btn-ghost h-10 shrink-0" onClick={() => setKidsClear(v => !v)}>
+                {kidsClear ? '撤销清除' : '清除'}
+              </button>
+            ) : null}
+          </div>
+        </Field>
         <div className="flex items-center gap-3">
           <button className="btn-primary" disabled={busy || !panelDirty}>{busy ? '保存中…' : '保存'}</button>
           {panelDirty ? <span className="text-[12px] text-ink-mut">有未保存的修改</span> : null}

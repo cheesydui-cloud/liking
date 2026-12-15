@@ -74,13 +74,89 @@ func (s *Server) handleListMyForwards(w http.ResponseWriter, r *http.Request) {
 	}
 	forwards := make([]map[string]any, 0, len(owned))
 	for _, in := range owned {
-		forwards = append(forwards, myForwardJSON(s.DB, u, in, byEntry))
+		fw := myForwardJSON(s.DB, u, in, byEntry)
+		if in.Profile != corecfg.ProfilePortForward {
+			fw["topo"] = s.forwardTopo(in)
+		}
+		forwards = append(forwards, fw)
 	}
 	jsonOK(w, map[string]any{
 		"entries":  outEntries,
 		"forwards": forwards,
 		"max":      maxUserForwards,
 	})
+}
+
+// forwardTopo plans one personal chain forward's segments (structure
+// from planChainReach, no dialing) and merges the latest automatic
+// probe sample per segment — the data the topology view renders.
+// Segments without a sample stay "none" （未测）; nothing is estimated.
+// Personal chain forwards are ordinary chain inbounds, so the probe
+// scheduler's chain batch already covers them (collectProbeJobsFrom
+// takes every chain inbound regardless of owner).
+func (s *Server) forwardTopo(in *db.Inbound) map[string]any {
+	list, err := db.ListInbounds(s.DB)
+	if err != nil {
+		return nil
+	}
+	byID := map[int64]*db.Inbound{}
+	for _, x := range list {
+		if x != nil {
+			byID[x.ID] = x
+		}
+	}
+	srvs, err := db.ListServers(s.DB)
+	if err != nil {
+		return nil
+	}
+	segs := planChainReach(in, byID, serversByID(srvs))
+	states := map[int]db.HopState{}
+	if all, err := db.LatestHopStates(s.DB); err == nil {
+		for _, hs := range all {
+			if hs.TargetType == db.ProbeTargetHopInbound && hs.TargetID == in.ID {
+				states[hs.HopIndex] = hs
+			}
+		}
+	}
+	out := make([]map[string]any, 0, len(segs))
+	var maxTS int64
+	for _, seg := range segs {
+		m := map[string]any{
+			"index":     seg.Index,
+			"from_name": seg.FromName,
+			"to_name":   seg.ToName,
+			"host":      seg.Host,
+			"port":      seg.Port,
+			"state":     "none",
+			"latency_ms": 0,
+			"err":       "",
+			"ts":        0,
+		}
+		switch seg.Status {
+		case reachUDP:
+			m["state"] = "udp"
+			m["err"] = seg.Note
+		case reachSkip:
+			m["state"] = "skip"
+			m["err"] = seg.Error
+		default:
+			if hs, ok := states[seg.Index]; ok {
+				m["ts"] = hs.TS
+				if hs.TS > maxTS {
+					maxTS = hs.TS
+				}
+				if hs.OK {
+					m["state"] = "up"
+					m["latency_ms"] = hs.LatencyMS
+				} else {
+					m["state"] = "down"
+					m["err"] = hs.Err
+				}
+			}
+		}
+		out = append(out, m)
+	}
+	return map[string]any{"segs": out, "updated_at": maxTS}
 }
 
 func (s *Server) handleCreateMyForward(w http.ResponseWriter, r *http.Request) {
@@ -92,10 +168,9 @@ func (s *Server) handleCreateMyForward(w http.ResponseWriter, r *http.Request) {
 	if fresh, err := db.GetUser(s.DB, u.ID); err == nil && fresh != nil {
 		u = fresh
 	}
-	if u.Role == "admin" {
-		jsonErr(w, http.StatusForbidden, "请在管理的中转里新建")
-		return
-	}
+	// v0.12.0: the admin may build personal forwards too — they are
+	// isolated by OwnerUserID like anyone else's and only ever appear
+	// on his own personal transit page.
 	var req myForwardReq
 	if err := decodeJSON(r, &req); err != nil {
 		jsonErr(w, http.StatusBadRequest, "无效请求")
@@ -221,10 +296,8 @@ func (s *Server) handleProbeMyForward(w http.ResponseWriter, r *http.Request) {
 	if fresh, err := db.GetUser(s.DB, u.ID); err == nil && fresh != nil {
 		u = fresh
 	}
-	if u.Role == "admin" {
-		jsonErr(w, http.StatusForbidden, "请在管理的中转里测延迟")
-		return
-	}
+	// v0.12.0: admin personal forwards may be probed like anyone's
+	// (ownership is still checked below).
 	id, err := chiID(r, "id")
 	if err != nil {
 		jsonErr(w, http.StatusBadRequest, "无效 ID")

@@ -110,6 +110,7 @@ func New(d *sql.DB) (*Server, error) {
 	go s.telegramPollLoop()
 	go s.telegramScanLoop()
 	go s.probeSchedulerLoop()
+	go s.kidsSyncLoop()
 	return s, nil
 }
 
@@ -149,6 +150,10 @@ func (s *Server) Router() http.Handler {
 		r.Get("/api/me/traffic", s.handleMeTraffic)
 		r.Get("/api/me/nodes", s.handleMeNodes)
 		r.Put("/api/me/starred", s.handleMeStarred)
+		r.Get("/api/me/selfuse", s.handleSelfuseGet)
+		r.Post("/api/me/selfuse/enable", s.handleSelfuseEnable)
+		r.Put("/api/me/selfuse/list", s.handleSelfusePutList)
+		r.Post("/api/me/selfuse/kids-sync", s.handleSelfuseKidsSync)
 		r.Get("/api/me/forwards", s.handleListMyForwards)
 		r.Post("/api/me/forwards", s.handleCreateMyForward)
 		r.Post("/api/me/forwards/{id}/probe", s.handleProbeMyForward)
