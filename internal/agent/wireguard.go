@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -128,9 +129,46 @@ func (c *Cores) downAllWireGuard() error {
 	if first != nil {
 		return first
 	}
+	restoreRPFilterDefaults()
 	c.clearWGState()
 	c.stopWGDelay()
 	return nil
+}
+
+// restoreRPFilterDefaults undoes the retired dual-machine hub PostUp,
+// which zeroed rp_filter on EVERY interface of the entry machine and
+// never restored it (audit P1). It runs only on the path where this
+// machine ends up with no WireGuard tunnels at all: the system default
+// (conf/default) is written back to every interface, and the repair is
+// logged. The direct-mode PostUp never touches other interfaces — it
+// sets loose mode on the WG interface only, and that sysctl node
+// disappears with the interface.
+func restoreRPFilterDefaults() {
+	raw, err := os.ReadFile("/proc/sys/net/ipv4/conf/default/rp_filter")
+	if err != nil {
+		return
+	}
+	def := strings.TrimSpace(string(raw))
+	if def != "0" && def != "1" && def != "2" {
+		return
+	}
+	paths, err := filepath.Glob("/proc/sys/net/ipv4/conf/*/rp_filter")
+	if err != nil {
+		return
+	}
+	changed := 0
+	for _, p := range paths {
+		cur, err := os.ReadFile(p)
+		if err != nil || strings.TrimSpace(string(cur)) == def {
+			continue
+		}
+		if err := os.WriteFile(p, []byte(def+"\n"), 0o644); err == nil {
+			changed++
+		}
+	}
+	if changed > 0 {
+		log.Printf("agent: wireguard: restored rp_filter=%s on %d interface(s) left zeroed by the retired hub config", def, changed)
+	}
 }
 
 func (c *Cores) downLeftoverWG(keep map[string]struct{}) error {

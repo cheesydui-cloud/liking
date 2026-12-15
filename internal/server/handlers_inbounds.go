@@ -42,20 +42,7 @@ func inboundJSON(in *db.Inbound) map[string]any {
 		"server_host":      in.ServerHost,
 		"server_online":    in.ServerOnline,
 	}
-	withExitConf(m, in)
 	return m
-}
-
-func withExitConf(m map[string]any, in *db.Inbound) {
-	if in == nil || in.Profile != corecfg.ProfileWireGuard {
-		return
-	}
-	conf, err := corecfg.HomeConfig(in)
-	if err != nil {
-		m["exit_conf_error"] = err.Error()
-		return
-	}
-	m["exit_conf"] = conf
 }
 
 type inboundReq struct {
@@ -115,15 +102,15 @@ func (s *Server) handleListInbounds(w http.ResponseWriter, r *http.Request) {
 		m := inboundJSON(in)
 		// v0.11.0 #9: the list payload used to carry every inbound's
 		// full core settings JSON (0.5–3KB each) on every poll. List
-		// rendering reads only four structural keys (chain hops, port
-		// network, mieru transport, WG exit server), so the list now
-		// ships just those; edit forms, parameter views and copy
-		// actions fetch GET /inbounds/{id} on demand, and update calls
-		// may simply omit settings (the update handler only overwrites
-		// it when a non-empty one is sent).
+		// rendering reads only three structural keys (chain hops, port
+		// network, mieru transport), so the list now ships just those;
+		// edit forms, parameter views and copy actions fetch
+		// GET /inbounds/{id} on demand, and update calls may simply
+		// omit settings (the update handler only overwrites it when a
+		// non-empty one is sent).
 		if st, ok := m["settings"].(corecfg.Settings); ok {
 			slim := corecfg.Settings{}
-			for _, k := range []string{"hops", "network", "transport", "exit_server_id"} {
+			for _, k := range []string{"hops", "network", "transport"} {
 				if v, has := st[k]; has {
 					slim[k] = v
 				}
@@ -172,6 +159,13 @@ func (s *Server) handleCreateInbound(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.ServerID == 0 || !corecfg.Known(req.Profile) {
 		jsonErr(w, http.StatusBadRequest, "需要服务器和协议")
+		return
+	}
+	// v0.13.0 gray switch: creating a (single-machine) WireGuard node is
+	// blocked while wg_direct_enabled is off. Editing an existing node is
+	// not gated — the switch guards new-node creation only.
+	if req.Profile == corecfg.ProfileWireGuard && !wgDirectEnabledSetting(s.DB) {
+		jsonErr(w, http.StatusBadRequest, "WireGuard 单机直出还没开启，先到设置里打开「WireGuard 单机直出」开关")
 		return
 	}
 	in := &db.Inbound{
@@ -231,7 +225,6 @@ func (s *Server) handleUpdateInbound(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusNotFound, "入站不存在")
 		return
 	}
-	oldExit := corecfg.WGExitServerID(in)
 	var req inboundReq
 	if err := decodeJSON(r, &req); err != nil {
 		jsonErr(w, http.StatusBadRequest, "无效请求")
@@ -285,9 +278,6 @@ func (s *Server) handleUpdateInbound(w http.ResponseWriter, r *http.Request) {
 		target = in
 	}
 	ids := applyTargets(s, target)
-	if oldExit != 0 {
-		ids = append(ids, oldExit)
-	}
 	s.respondAfterApply(w, map[string]any{"inbound": inboundJSON(fresh)}, ids...)
 }
 
@@ -367,9 +357,6 @@ func (s *Server) handleDeleteInbound(w http.ResponseWriter, r *http.Request) {
 	pkgIDs, _ := db.PackageIDsByInbound(s.DB, id)
 	sid := in.ServerID
 	peers := chainPeerServerIDs(s, in)
-	if exitID := corecfg.WGExitServerID(in); exitID != 0 {
-		peers = append(peers, exitID)
-	}
 	if err := db.DeleteInbound(s.DB, id); err != nil {
 		jsonErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -471,7 +458,7 @@ func (s *Server) prepareInbound(in *db.Inbound) error {
 	if err := corecfg.Normalize(in, exit); err != nil {
 		return err
 	}
-	if err := s.checkWireGuardExit(in); err != nil {
+	if err := s.checkWireGuardNode(in); err != nil {
 		return err
 	}
 	if in.LineKind == "chain" {
@@ -533,20 +520,15 @@ func chainPeerServerIDs(s *Server, in *db.Inbound) []int64 {
 	return ids
 }
 
-func (s *Server) checkWireGuardExit(in *db.Inbound) error {
+func (s *Server) checkWireGuardNode(in *db.Inbound) error {
 	if in == nil || in.Profile != corecfg.ProfileWireGuard {
 		return nil
-	}
-	if id := corecfg.WGExitServerID(in); id != 0 {
-		if _, err := db.GetServer(s.DB, id); err != nil {
-			return fmt.Errorf("家宽实例不存在")
-		}
 	}
 	all, err := db.ListInbounds(s.DB)
 	if err != nil {
 		return err
 	}
-	return corecfg.CheckWireGuardExit(in, all)
+	return corecfg.ValidateWireGuardNode(in, all)
 }
 
 func applyTargets(s *Server, in *db.Inbound) []int64 {
@@ -556,9 +538,6 @@ func applyTargets(s *Server, in *db.Inbound) []int64 {
 	ids := append([]int64{in.ServerID}, chainPeerServerIDs(s, in)...)
 	if touch, err := db.ForwardTouchServers(s.DB, in.ServerID); err == nil {
 		ids = append(ids, touch...)
-	}
-	if id := corecfg.WGExitServerID(in); id != 0 {
-		ids = append(ids, id)
 	}
 	return ids
 }

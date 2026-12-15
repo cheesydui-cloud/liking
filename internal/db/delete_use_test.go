@@ -114,11 +114,11 @@ func TestDeleteUseWireGuardExit(t *testing.T) {
 	pkg := usePackageInbounds(t, d, "月付", node.ID, decoy.ID)
 	useCustomer(t, d, "alice", pkg, 0)
 
-	err := ServerInUse(d, home.ID)
-	mustUse(t, err, "家宽出口", "扎鸡")
-	if strings.Contains(err.Error(), "伪装") {
-		t.Fatalf("non-wireguard exit_server_id blocked home: %v", err)
-	}
+	// v0.13.0: the WireGuard exit role is retired — a legacy
+	// exit_server_id in settings no longer makes the pointed-at machine
+	// undeletable. The machine actually hosting the protected node is
+	// still protected as before.
+	mustFree(t, ServerInUse(d, home.ID))
 	mustFree(t, ServerInUse(d, other.ID))
 	mustUse(t, ServerInUse(d, entry.ID), "上的节点", "月付")
 }

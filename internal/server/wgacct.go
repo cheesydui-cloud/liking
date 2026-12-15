@@ -145,28 +145,23 @@ func (h *Hub) applyWGPeers(serverID int64, peers []wsproto.WGPeerStat) (map[stri
 		in     *db.Inbound
 	}
 	var found []resolved
-	var pending []wsproto.WGPeerStat
-	taken := map[int64]struct{}{}
 	for _, p := range peers {
 		if p.Rx < 0 || p.Tx < 0 || wgPeerUnbilled(p.AllowedIPs) {
 			continue
 		}
 		c, in := h.clientForWGPeer(serverID, p)
 		if c == nil || in == nil {
-			// A /32 with traffic is one customer. A wider net is the home
-			// tunnel, and a transfer line with no address can be the exit.
-			if wgPeerFallbackOK(p) && (p.Rx > 0 || p.Tx > 0) {
-				pending = append(pending, p)
-			}
+			// Unmatched: billed to nobody. The old exclusion claim ("one
+			// unmatched peer + one unbilled user left ⇒ it must be theirs")
+			// was removed site-wide in v0.13.0 — it was the one path that
+			// could bill the wrong person, and a peer the three match
+			// levels cannot name (key rotated by hand, client row gone)
+			// is exactly the case where guessing is wrong often enough
+			// to matter. Under-counting an unnamed peer is the accepted
+			// direction; it still surfaces as "unmatched" in WGStats.
 			continue
 		}
 		found = append(found, resolved{peer: p, client: c, in: in})
-		taken[c.ID] = struct{}{}
-	}
-	if len(pending) == 1 {
-		if c, in := h.soleFreeWGClient(serverID, taken); c != nil && in != nil {
-			found = append(found, resolved{peer: pending[0], client: c, in: in})
-		}
 	}
 	matched := map[string]struct{}{}
 	for _, r := range found {
@@ -282,10 +277,11 @@ func (h *Hub) wgCatchUp(c *db.Client, rx, tx int64) (int64, int64) {
 	return wgGap(rx, raw.Up), wgGap(tx, raw.Down)
 }
 
-// wgPeerFallbackOK is a customer /32 the key lookup missed. Empty allowed
-// IPs and anything wider than /32 stay unmatched so the exit is not billed
-// to the only user on the machine.
-func wgPeerFallbackOK(p wsproto.WGPeerStat) bool {
+// wgPeerCustomerShaped reports whether a peer looks like one customer's
+// /32 (as opposed to the probe peer or a wider tunnel net). It only feeds
+// the WGStats "unmatched" signal — since v0.13.0 it never decides billing:
+// a shaped peer the match levels cannot name is billed to nobody.
+func wgPeerCustomerShaped(p wsproto.WGPeerStat) bool {
 	ips := splitWGAllowed(p.AllowedIPs)
 	if len(ips) == 0 {
 		return false
@@ -303,40 +299,6 @@ func wgPeerFallbackOK(p wsproto.WGPeerStat) bool {
 		}
 	}
 	return true
-}
-
-func (h *Hub) soleFreeWGClient(serverID int64, taken map[int64]struct{}) (*db.Client, *db.Inbound) {
-	ins, err := db.ListInboundsByServer(h.DB, serverID)
-	if err != nil {
-		return nil, nil
-	}
-	var found *db.Client
-	var foundIn *db.Inbound
-	for _, in := range ins {
-		if in == nil || in.Profile != corecfg.ProfileWireGuard {
-			continue
-		}
-		list, err := db.ListClientsByInbound(h.DB, in.ID)
-		if err != nil {
-			continue
-		}
-		for _, c := range list {
-			if c == nil || strings.HasPrefix(c.Email, "relay.") {
-				continue
-			}
-			if _, ok := taken[c.ID]; ok {
-				continue
-			}
-			if _, ok := h.wgInboundOnServer(serverID, c); !ok {
-				continue
-			}
-			if found != nil && found.ID != c.ID {
-				return nil, nil
-			}
-			found, foundIn = c, in
-		}
-	}
-	return found, foundIn
 }
 
 func wgUUIDCandidates(ip string) []string {

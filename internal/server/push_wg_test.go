@@ -203,8 +203,11 @@ func TestRemoveWireGuardBlocked(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if msg := wgUninstallBlocked(d, home.ID); !strings.Contains(msg, "家宽出口") {
-		t.Fatalf("exit block %q", msg)
+	// v0.13.0: the dual-machine exit role is retired. A legacy settings
+	// key pointing at another machine no longer blocks uninstalling
+	// WireGuard there — only nodes ON the machine itself do.
+	if msg := wgUninstallBlocked(d, home.ID); msg != "" {
+		t.Fatalf("legacy exit reference still blocks: %q", msg)
 	}
 }
 

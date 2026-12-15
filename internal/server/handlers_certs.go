@@ -380,6 +380,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"tls_active":          s.TLSActive,
 		"probe_auto_enabled":  probeAutoEnabledSetting(s.DB),
 		"probe_interval_min":  probeIntervalMinutesSetting(s.DB),
+		"wg_direct_enabled":   wgDirectEnabledSetting(s.DB),
 		"kids_sub_url_set":    kidsSubURL(s.DB) != "",
 		"kids_sub_host":       kidsSubHost(s.DB),
 		"kids_sync":           kidsStatusJSON(s.DB),
@@ -412,6 +413,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		SubRuleCategories *[]string         `json:"sub_rule_categories"`
 		ProbeAutoEnabled  *bool             `json:"probe_auto_enabled"`
 		ProbeIntervalMin  *int              `json:"probe_interval_min"`
+		WGDirectEnabled   *bool             `json:"wg_direct_enabled"`
 		KidsSubURL        *string           `json:"kids_sub_url"`
 		KidsSubURLClear   *bool             `json:"kids_sub_url_clear"`
 		TGEnabled         *bool             `json:"tg_enabled"`
@@ -535,6 +537,9 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.ProbeIntervalMin != nil {
 		writes = append(writes, settingWrite{settingProbeIntervalMin, probeIntervalSettingValue(*req.ProbeIntervalMin)})
+	}
+	if req.WGDirectEnabled != nil {
+		writes = append(writes, settingWrite{settingWGDirectEnabled, strconv.FormatBool(*req.WGDirectEnabled)})
 	}
 	if req.KidsSubURLClear != nil && *req.KidsSubURLClear {
 		writes = append(writes, settingWrite{settingKidsSubURL, ""})

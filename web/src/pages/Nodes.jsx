@@ -152,7 +152,7 @@ const emptyLine = {
   dest: 'www.cloudflare.com:443', sni: '', path: '', host: '', mode: 'auto',
   method: '2022-blake3-aes-256-gcm', transport: 'BOTH',
   obfs: true, masquerade: 'https://www.cloudflare.com', up_mbps: '', down_mbps: '',
-  wg_network: '10.7.0.0/24', wg_address: '10.7.0.1/24', wg_exit: '10.7.0.2/32', wg_exit_server: 0,
+  wg_network: '10.7.0.0/24', wg_address: '10.7.0.1/24',
   fingerprint: DEFAULT_FINGERPRINT, short_ids: '', xver: 0, spider_x: '',
   min_version: '1.3', alpn: 'h2,http/1.1', reject_unknown_sni: true,
   rotate_keys: false, settings: {},
@@ -178,11 +178,6 @@ function usedPortsText(server, list, excludeId = 0) {
     .map(x => x.port)
   const used = ports.length ? `已用 ${[...new Set(ports)].sort((a, b) => a - b).join('、')}` : '这台实例还没有节点'
   return `不填则在 ${min}–${max} 随机，避开已用端口。${used}`
-}
-
-function wgExitServerID(inb) {
-  const n = Number(inboundSettings(inb).exit_server_id)
-  return Number.isFinite(n) && n > 0 ? n : 0
 }
 
 function parseWGNet(s) {
@@ -214,10 +209,9 @@ function nextWireGuardNet(list) {
     return {
       wg_network: `${ip(base)}/24`,
       wg_address: `${ip(base + 1)}/24`,
-      wg_exit: `${ip(base + 2)}/32`,
     }
   }
-  return { wg_network: '10.7.0.0/24', wg_address: '10.7.0.1/24', wg_exit: '10.7.0.2/32' }
+  return { wg_network: '10.7.0.0/24', wg_address: '10.7.0.1/24' }
 }
 
 function inboundSettings(inb) {
@@ -257,10 +251,8 @@ function inboundParamRows(inb) {
     ['server_password', st.server_password],
     ['transport', st.transport],
     ['隧道网段', st.network],
-    ['中转机地址', st.address],
-    ['家宽地址', st.exit_address],
-    ['中转机公钥', st.public_key && inb.profile === 'wireguard' ? st.public_key : ''],
-    ['家宽公钥', st.exit_public_key],
+    ['本机地址', st.address],
+    ['本机公钥', st.public_key && inb.profile === 'wireguard' ? st.public_key : ''],
     ['obfs', st.obfs === true ? 'salamander' : (st.obfs === false ? '关' : '')],
     ['obfs_password', st.obfs_password],
     ['masquerade', st.masquerade],
@@ -393,8 +385,6 @@ function formFromInbound(inb) {
     rotate_keys: false,
     wg_network: st.network || '10.7.0.0/24',
     wg_address: st.address || '10.7.0.1/24',
-    wg_exit: st.exit_address || '10.7.0.2/32',
-    wg_exit_server: Number(st.exit_server_id) || 0,
     settings: st,
   }
 }
@@ -434,6 +424,11 @@ export default function Nodes() {
   // 自动探测最新样本（GET /api/node-status）：入站 id → {ok, latency_ms, ts}。
   // 只有被自动测过的节点才有条目（WG / 纯 UDP / 停用节点不会出现）；失败时静默保留上次数据。
   const [autoLat, setAutoLat] = useState({})
+  // v0.13.0 灰度开关：wg_direct_enabled 关时新建 WireGuard 节点被拦（后端同样拦），编辑不受影响。
+  const [wgDirect, setWgDirect] = useState(false)
+  useEffect(() => {
+    api.get('/settings').then(d => setWgDirect(!!d.wg_direct_enabled)).catch(() => {})
+  }, [])
   const [closedGroups, setClosedGroups] = useState({})
   const ops = useRef(createOpLock())
   const listSeq = useRef(0)
@@ -661,13 +656,14 @@ export default function Nodes() {
     if (profile === 'wireguard') {
       const network = String(f.wg_network || '').trim()
       const address = String(f.wg_address || '').trim()
-      const exit = String(f.wg_exit || '').trim()
       if (network) settings.network = network
       if (address) settings.address = address
-      if (exit) settings.exit_address = exit
-      const exitServer = Number(f.wg_exit_server) || 0
-      if (exitServer) settings.exit_server_id = exitServer
-      else delete settings.exit_server_id
+      // Single-machine only: drop any dual-machine keys a legacy row
+      // still carries so a save leaves the single-machine shape.
+      delete settings.exit_address
+      delete settings.exit_server_id
+      delete settings.exit_private_key
+      delete settings.exit_public_key
     } else {
       delete settings.exit_server_id
     }
@@ -702,16 +698,6 @@ export default function Nodes() {
       const down = Number(f.down_mbps) || 0
       if ((up > 0) !== (down > 0)) {
         toast('Brutal 带宽需要上行和下行都填，或都留空', 'error')
-        return
-      }
-    }
-    if (f.profile === 'wireguard') {
-      if (!Number(f.wg_exit_server)) {
-        toast('请选择家宽实例', 'error')
-        return
-      }
-      if (Number(f.wg_exit_server) === Number(f.server_id)) {
-        toast('家宽要选另一台实例', 'error')
         return
       }
     }
@@ -1019,10 +1005,8 @@ export default function Nodes() {
                     const cs = nodeCardStatus(st)
                     const chain = inb.line_kind === 'chain' || !!inb.exit_uri
                     const used = (inb.used_up || 0) + (inb.used_down || 0)
-                    const exitSrv = inb.profile === 'wireguard' ? servers.find(x => Number(x.id) === wgExitServerID(inb)) : null
                     const extras = []
                     if (inb.reject_cn) extras.push('拒绝中国 IP')
-                    if (inb.profile === 'wireguard') extras.push(exitSrv ? `家宽 ${exitSrv.name}` : '还没选家宽')
                     if (chain) extras.push(`转到 ${landingText(inb, byID)}`)
                     // 延迟优先级：本地手动 probeListen 结果 > 自动样本 > 未测。
                     // 自动样本 ok=false 等同手动 -1（超时）；无条目（WG/纯 UDP/停用/未测过）保持未测，不造兜底。
@@ -1170,12 +1154,13 @@ export default function Nodes() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {protoList.map(p => {
                 const on = f.profile === p.id
+                const wgBlocked = p.id === 'wireguard' && !editId && !wgDirect
                 return (
                   <button
                     type="button"
                     key={p.id}
                     className={`node-pick ${on ? 'is-on' : ''}`}
-                    disabled={!!editId}
+                    disabled={!!editId || wgBlocked}
                     aria-pressed={on}
                     onClick={() => setF(p.id === 'wireguard' && !editId ? { ...f, profile: p.id, ...nextWireGuardNet(list) } : { ...f, profile: p.id })}
                   >
@@ -1185,6 +1170,7 @@ export default function Nodes() {
                         {p.id === 'vless-reality-vision' ? <Capsule tone="ok">推荐</Capsule> : null}
                         {p.need_tls ? <Capsule tone="muted">需证书</Capsule> : null}
                         {p.landing === false ? <Capsule tone="muted">仅入口</Capsule> : null}
+                        {wgBlocked ? <Capsule tone="muted">设置里开启后可新建</Capsule> : null}
                       </span>
                       {p.desc && on ? <span className="block text-[12px] text-ink-mut mt-0.5 leading-snug">{p.desc}</span> : null}
                     </span>
@@ -1271,24 +1257,13 @@ export default function Nodes() {
           )}
           {f.profile === 'wireguard' && (
             <>
-              <Field label="家宽实例" hint="选已经装了 Agent 和 WireGuard 的家宽。保存后面板把出口推过去。">
-                <select className="input-field" value={f.wg_exit_server || ''} onChange={e => setF({ ...f, wg_exit_server: Number(e.target.value) || 0 })} required>
-                  <option value="">选择家宽</option>
-                  {servers.filter(s => Number(s.id) !== Number(f.server_id)).map(s => (
-                    <option key={s.id} value={s.id}>{s.name}{s.online ? '' : ' · 离线'}</option>
-                  ))}
-                </select>
-              </Field>
               <Field label="隧道网段" hint="新建时自动用下一段，例如已有 10.7.0.0/24 时这里是 10.8.0.0/24。手改也可以。已经分出去的地址不会改。">
                 <input className="input-field font-mono" value={f.wg_network} onChange={e => setF({ ...f, wg_network: e.target.value })} placeholder="10.7.0.0/24" />
               </Field>
-              <Field label="中转机地址" hint="掩码要和网段一致，例如 10.7.0.1/24。">
+              <Field label="本机地址" hint="这台实例在隧道里的地址，掩码要和网段一致，例如 10.7.0.1/24。">
                 <input className="input-field font-mono" value={f.wg_address} onChange={e => setF({ ...f, wg_address: e.target.value })} placeholder="10.7.0.1/24" />
               </Field>
-              <Field label="家宽地址" hint="家宽在隧道里的地址。它的默认路由仍走宽带，不要写成 0.0.0.0/0。">
-                <input className="input-field font-mono" value={f.wg_exit} onChange={e => setF({ ...f, wg_exit: e.target.value })} placeholder="10.7.0.2/32" />
-              </Field>
-              <div className="notice sm:col-span-2">一台入口可以同时拉多条家宽。每条一个节点、一个端口、一段网段。两台设备各连一个节点，可以同时从两条宽带出去。一台设备只连一个节点。套餐可以同时勾选这几条。家宽上不要另建节点，也不要放进套餐。入口机的 Agent 要升到这个版本。</div>
+              <div className="notice sm:col-span-2">单机直出：节点建在哪台实例，用户就直连哪台，流量从这台机器直接出网，不需要第二台机器。每个用户一把独立密钥、一个独立隧道地址（从 .10 起分），停用即摘除。勾进套餐后，用户在订阅里拿到配置导入 WireGuard 客户端即可用。这台实例的 Agent 要升到这个版本。</div>
             </>
           )}
           {destIsSelf && (
@@ -1440,23 +1415,6 @@ export default function Nodes() {
           )}
         </>
       }>
-        {paramInb?.profile === 'wireguard' && (
-          <div className="mb-4">
-            <div className="kicker mb-1">家宽配置</div>
-            {paramInb.exit_conf ? (
-              <>
-                <p className="text-[12px] text-ink-mut mb-2">{wgExitServerID(paramInb) ? '这是已经推到家宽实例的同一份配置，留在这里查看。家宽上不要再另建节点。' : '编辑节点并选择家宽实例后，面板会把这份配置推过去。'}</p>
-                <pre className="text-[12px] font-mono p-3 overflow-x-auto whitespace-pre-wrap" style={{ background: 'var(--color-fill)' }}>{paramInb.exit_conf}</pre>
-                <button type="button" className="btn-primary mt-2" onClick={async () => {
-                  try { await copyText(paramInb.exit_conf); toast('已复制家宽配置') }
-                  catch { toast('请手动选中复制', 'error') }
-                }}><Icon name="copy" size={15} /> 复制家宽配置</button>
-              </>
-            ) : (
-              <p className="text-[12px] text-ink-mut">{paramInb.exit_conf_error || '还没有家宽配置。先给这台实例填公开地址。'}</p>
-            )}
-          </div>
-        )}
         {paramInb && inboundParamRows(paramInb).map(([k, v]) => (
           <div key={k} className="param-row">
             <div className="kicker">{k}</div>

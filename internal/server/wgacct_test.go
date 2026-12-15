@@ -177,7 +177,7 @@ func TestWGPeerAccounting(t *testing.T) {
 	}
 }
 
-func TestWGPeerMissFallsBackToEmail(t *testing.T) {
+func TestWGPeerUnmatchedBillsNobody(t *testing.T) {
 	d, err := db.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -211,31 +211,34 @@ func TestWGPeerMissFallsBackToEmail(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := NewHub(d)
-	// One customer and one busy /32: the key missed, so the kernel counter is
-	// the usage. The email sample is the same traffic and must not be added.
+	// v0.13.0: the exclusion claim is gone. One customer on the machine
+	// and one busy /32 whose key AND address match nobody: the traffic is
+	// billed to NOBODY (宁可不计也不记错人) and the report surfaces as
+	// "unmatched" instead of silently landing on the only user.
 	h.consumeStats(srv.ID, wsproto.Stats{
 		HasWGPeers: true,
-		Samples:    []wsproto.Sample{{Email: email, Up: 99999, Down: 99999}},
 		WGPeers:    []wsproto.WGPeerStat{{PublicKey: "other", AllowedIPs: "10.9.9.9/32", Rx: 1000, Tx: 1000}},
 	})
 	u, _ = db.GetUser(d, u.ID)
-	if u.UsedUp != 1000 || u.UsedDown != 1000 {
-		t.Fatalf("sole client %+v %+v", u.UsedUp, u.UsedDown)
+	if u.UsedUp != 0 || u.UsedDown != 0 {
+		t.Fatalf("unmatched peer billed the sole user %+v %+v", u.UsedUp, u.UsedDown)
 	}
-	if _, _, ok := h.UserLive(u.ID); ok {
-		t.Fatal("first sight must not show a rate")
-	}
-	if h.WGStats(srv.ID) != "ok" {
-		t.Fatalf("matched fallback %s", h.WGStats(srv.ID))
+	if h.WGStats(srv.ID) != "unmatched" {
+		t.Fatalf("want unmatched, got %s", h.WGStats(srv.ID))
 	}
 
+	// The same user's real peer (matched by public key) still bills
+	// exactly, and the stats state recovers to ok.
 	h.consumeStats(srv.ID, wsproto.Stats{
 		HasWGPeers: true,
-		Samples:    []wsproto.Sample{{Email: email, Up: 7, Down: 8}},
+		WGPeers:    []wsproto.WGPeerStat{{PublicKey: "client-key", AllowedIPs: "10.7.0.10/32", Rx: 300, Tx: 400}},
 	})
 	u, _ = db.GetUser(d, u.ID)
-	if u.UsedUp != 1007 || u.UsedDown != 1008 {
-		t.Fatalf("empty peer flag dropped email %+v %+v", u.UsedUp, u.UsedDown)
+	if u.UsedUp != 300 || u.UsedDown != 400 {
+		t.Fatalf("matched peer %+v %+v", u.UsedUp, u.UsedDown)
+	}
+	if h.WGStats(srv.ID) != "ok" {
+		t.Fatalf("want ok, got %s", h.WGStats(srv.ID))
 	}
 }
 

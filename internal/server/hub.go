@@ -817,7 +817,7 @@ func (h *Hub) noteWGReport(serverID int64, reported bool, peers []wsproto.WGPeer
 		if p.Rx < 0 || p.Tx < 0 || wgPeerUnbilled(p.AllowedIPs) {
 			continue
 		}
-		if !wgPeerFallbackOK(p) || (p.Rx == 0 && p.Tx == 0) {
+		if !wgPeerCustomerShaped(p) || (p.Rx == 0 && p.Tx == 0) {
 			continue
 		}
 		busy++

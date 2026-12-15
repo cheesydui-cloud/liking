@@ -1,7 +1,7 @@
 package version
 
 // Version is the panel/agent release string. Install and hello frames report it.
-const Version = "0.12.0"
+const Version = "0.13.0"
 
 // VersionMarkerPrefix is searched for in the agent file. A bare version is not
 // enough: the linker glues adjacent rodata, so v0.3.0's only copy of "0.3.0"
@@ -11,7 +11,7 @@ const VersionMarkerPrefix = "liking-version="
 
 // VersionMarker is one string literal. A const concatenation can be split, and
 // then the agent file would not contain the bytes the panel looks for.
-const VersionMarker = "liking-version=0.12.0"
+const VersionMarker = "liking-version=0.13.0"
 
 // linkedMarker is read at init so the linker keeps VersionMarker in every
 // binary that imports this package. A const-only use can be folded away.
@@ -26,6 +26,27 @@ func init() {
 	}
 }
 
+// v0.13.0: the WireGuard product rework — the forced dual-machine model
+// (entry + home exit) is retired and WG becomes a single-machine
+// direct-exit node: the node lives on one instance, users connect to
+// that instance, traffic leaves through its own default route
+// (DirectConfig: per-interface rp_filter=2, source-scoped MASQUERADE,
+// no policy routing, no machine-wide rp_filter zeroing; the agent
+// restores the system rp_filter default on machines left with no WG
+// tunnels, repairing what the old hub PostUp zeroed). Settings gain
+// the wg_mode=direct mark — unmarked legacy rows generate no config
+// and are downed as leftovers, never silently run as direct. Creation
+// is gated by the wg_direct_enabled gray switch (default off, create
+// only). Dual-machine surface deleted end to end (HubConfig /
+// HomeConfig / exit keys & fields / wgdial policy machinery / exit
+// uninstall & delete guards / exit_conf API field). Accounting: the
+// exclusion-claim fallback is closed site-wide — a peer the three
+// match levels cannot name is billed to nobody and surfaces as
+// "unmatched" in WGStats. The wgdial dial-state piece (learned
+// endpoint restore after wg-quick bounces) is kept: a v0.13.0 drill
+// verified syncconf itself keeps learned endpoints. No schema changes
+// (wg_mode and wg_direct_enabled are settings keys).
+//
 // v0.12.0: the admin self-use release — the top-right capsule becomes
 // 「管理员自用」 (user view kept as a secondary menu item). Personal
 // list mode replaces the admin's legacy "empty starred = everything"

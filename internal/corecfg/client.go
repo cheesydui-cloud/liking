@@ -209,9 +209,6 @@ func provisionUser(d *sql.DB, u *db.User, ctx *ProvisionContext) ([]int64, error
 		// Always mark the server. Speed limit and site filter live on the
 		// user row; skipping here meant saving 访问限制 never pushed xray.
 		touched[in.ServerID] = struct{}{}
-		if exitID := WGExitServerID(in); exitID != 0 && exitID != in.ServerID {
-			touched[exitID] = struct{}{}
-		}
 		rekeyed := false
 		if in.Profile == ProfileSS2022 && !ssPasswordOK(c.Password, SSKeyLen(ParseSettings(in.Settings).String("method"))) {
 			pw, err := RandomBase64(SSKeyLen(ParseSettings(in.Settings).String("method")))

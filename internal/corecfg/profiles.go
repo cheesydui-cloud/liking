@@ -55,7 +55,7 @@ func Catalog() []Meta {
 		{ID: ProfileHysteria2, Title: "Hysteria2", Core: CoreSingbox, NeedTLS: true, Direct: true, Desc: "走 QUIC，丢包高的线路比 TCP 稳。需要证书，监听的是 UDP。不能当链式落地。"},
 		{ID: ProfileMieru, Title: "Mieru", Core: CoreMita, Direct: true, Desc: "只当入口，不能当链式落地。一台实例只能开一条。BOTH 同时开 TCP 和 UDP。"},
 		{ID: ProfileSOCKS5, Title: "SOCKS5", Core: CoreSingbox, Landing: true, Direct: true, Desc: "用户名密码认证，可 UDP。浏览器和 Clash 可直连。走 sing-box。可当链式落地。"},
-		{ID: ProfileWireGuard, Title: "WireGuard", Core: CoreWireGuard, Direct: true, Desc: "客户连中转机。一台入口可以同时拉多条家宽，每条一个节点。两台设备可以同时各用一条。一台设备只连一个节点。套餐可以勾选这几条入口。家宽不要另建节点。两台都要装好 WireGuard。"},
+		{ID: ProfileWireGuard, Title: "WireGuard", Core: CoreWireGuard, Direct: true, Desc: "节点建在哪台实例，用户就直连哪台，流量从这台机器直接出网，不需要第二台机器。每个用户一把独立密钥、一个独立隧道地址，停用即摘除。勾进套餐后，用户在订阅里拿到配置导入客户端即可用。"},
 	}
 }
 

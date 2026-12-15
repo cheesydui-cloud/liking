@@ -980,7 +980,7 @@ export default function Settings({ accountOnly = false }) {
   const [f, setF] = useState({
     panel_name: '', panel_url: '', acme_email: '', cf_api_token: '',
     announce: '', admin_cidrs: '', timezone: 'Asia/Shanghai', panel_tls_cert_id: '',
-    probe_auto_enabled: false, probe_interval_min: '5', kids_sub_url: '',
+    probe_auto_enabled: false, probe_interval_min: '5', kids_sub_url: '', wg_direct_enabled: false,
   })
   const [kidsInfo, setKidsInfo] = useState({ set: false, host: '', sync: null })
   const [kidsClear, setKidsClear] = useState(false)
@@ -1005,6 +1005,7 @@ export default function Settings({ accountOnly = false }) {
       panel_tls_cert_id: d.panel_tls_cert_id || '',
       probe_auto_enabled: !!d.probe_auto_enabled,
       probe_interval_min: String(Math.min(60, Math.max(1, Math.round(Number(d.probe_interval_min) || 5)))),
+      wg_direct_enabled: !!d.wg_direct_enabled,
       kids_sub_url: '',
     })
     setKidsInfo({ set: !!d.kids_sub_url_set, host: d.kids_sub_host || '', sync: d.kids_sync || null })
@@ -1012,7 +1013,7 @@ export default function Settings({ accountOnly = false }) {
     setTokenSet(!!d.cf_api_token_set)
     setTlsActive(!!d.tls_active)
     setStatusInfo(prev => ({ ...prev, telegram: !!d.tg_enabled, backupHour: d.backup_hour, backupKeep: d.backup_keep }))
-    setPanelSaved({ panel_name: d.panel_name || '', panel_url: d.panel_url || '', announce: d.announce || '', timezone: d.timezone || 'Asia/Shanghai', panel_tls_cert_id: d.panel_tls_cert_id || '', probe_auto_enabled: !!d.probe_auto_enabled, probe_interval_min: String(Math.min(60, Math.max(1, Math.round(Number(d.probe_interval_min) || 5)))) })
+    setPanelSaved({ panel_name: d.panel_name || '', panel_url: d.panel_url || '', announce: d.announce || '', timezone: d.timezone || 'Asia/Shanghai', panel_tls_cert_id: d.panel_tls_cert_id || '', probe_auto_enabled: !!d.probe_auto_enabled, probe_interval_min: String(Math.min(60, Math.max(1, Math.round(Number(d.probe_interval_min) || 5)))), wg_direct_enabled: !!d.wg_direct_enabled })
   }).catch(e => toast(e.message, 'error'))
 
   const loadCerts = () => api.get('/certs').then(d => setCerts(d.certs || [])).catch(e => toast(e.message, 'error'))
@@ -1023,7 +1024,7 @@ export default function Settings({ accountOnly = false }) {
     loadCerts()
   }, [accountOnly])
 
-  const panelDirty = (panelSaved ? ['panel_name','panel_url','announce','timezone','panel_tls_cert_id','probe_auto_enabled','probe_interval_min'].some(k => String(f[k] ?? '') !== String(panelSaved[k] ?? '')) : false)
+  const panelDirty = (panelSaved ? ['panel_name','panel_url','announce','timezone','panel_tls_cert_id','probe_auto_enabled','probe_interval_min','wg_direct_enabled'].some(k => String(f[k] ?? '') !== String(panelSaved[k] ?? '')) : false)
     || String(f.kids_sub_url || '').trim() !== '' || kidsClear
   const goTab = async (id) => {
     if (tab === 'panel' && panelDirty && id !== 'panel') {
@@ -1049,6 +1050,7 @@ export default function Settings({ accountOnly = false }) {
         panel_tls_cert_id: f.panel_tls_cert_id,
         probe_auto_enabled: !!f.probe_auto_enabled,
         probe_interval_min: Math.min(60, Math.max(1, Math.round(Number(f.probe_interval_min) || 5))),
+        wg_direct_enabled: !!f.wg_direct_enabled,
       }
       if (kidsClear) payload.kids_sub_url_clear = true
       else if (String(f.kids_sub_url || '').trim() !== '') payload.kids_sub_url = String(f.kids_sub_url).trim()
@@ -1204,6 +1206,13 @@ export default function Settings({ accountOnly = false }) {
           ) : (
             <p className="text-[12px] text-ink-mut leading-relaxed">关闭后中转与节点状态只靠手动检测更新。</p>
           )}
+          <label className="flex items-start gap-2.5 text-[13px] leading-relaxed cursor-pointer">
+            <input type="checkbox" className="mt-1" checked={!!f.wg_direct_enabled} onChange={e => setF({ ...f, wg_direct_enabled: e.target.checked })} />
+            <span>
+              WireGuard 单机直出
+              <span className="block text-[12px] text-ink-mut mt-0.5">开启后才能新建 WireGuard 节点：节点建在哪台实例，用户就直连哪台，流量从这台机器直接出网。关闭只拦新建，不影响已有节点和订阅。</span>
+            </span>
+          </label>
         </div>
         <Field
           label="kids 订阅 URL（管理员自用）"

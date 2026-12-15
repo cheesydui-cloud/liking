@@ -103,8 +103,8 @@ func InboundInUse(d *sql.DB, id int64) error {
 }
 
 // ServerInUse reports that deleting the instance would remove a line customers
-// still have: a protected node on it, a whole-instance package binding, a
-// chain landing or hop used by a protected node, or a WireGuard home exit.
+// still have: a protected node on it, a whole-instance package binding, or a
+// chain landing or hop used by a protected node.
 // A missing instance is not in use.
 func ServerInUse(d *sql.DB, id int64) error {
 	srv, err := GetServer(d, id)
@@ -140,9 +140,6 @@ func ServerInUse(d *sql.DB, id int64) error {
 	}
 	if msg := chainServerUse(srv.Name, id, protected, idx); msg != "" {
 		return inUse(msg)
-	}
-	if h := busiestExit(protected, id); h != nil {
-		return inUse(fmt.Sprintf("实例「%s」是节点「%s」的家宽出口，还有 %d 个客户在用，不能删除", srv.Name, h.InboundName, h.Customers))
 	}
 	return nil
 }
@@ -325,23 +322,6 @@ func hopAndExitIDs(h useHit) []int64 {
 	return ids
 }
 
-func busiestExit(protected map[int64]useHit, serverID int64) *useHit {
-	var best *useHit
-	for _, h := range protected {
-		if h.Profile != wireguardProfile {
-			continue
-		}
-		if settingsExitServerID(h.Settings) != serverID {
-			continue
-		}
-		if best == nil || h.Customers > best.Customers {
-			cp := h
-			best = &cp
-		}
-	}
-	return best
-}
-
 func hopInboundIDs(settings string) []int64 {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(settings), &raw); err != nil {
@@ -362,14 +342,6 @@ func hopInboundIDs(settings string) []int64 {
 		}
 	}
 	return ids
-}
-
-func settingsExitServerID(settings string) int64 {
-	var raw map[string]any
-	if err := json.Unmarshal([]byte(settings), &raw); err != nil {
-		return 0
-	}
-	return jsonInt64(raw["exit_server_id"])
 }
 
 func jsonInt64(v any) int64 {

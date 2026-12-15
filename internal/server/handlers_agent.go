@@ -669,24 +669,17 @@ func wgUninstallBlocked(d *sql.DB, serverID int64) string {
 	if err != nil {
 		return "无法确认节点占用"
 	}
-	local, exits := 0, 0
+	local := 0
 	for _, in := range ins {
 		if in == nil || in.Profile != corecfg.ProfileWireGuard {
 			continue
 		}
 		if in.ServerID == serverID {
 			local++
-			continue
-		}
-		if int64(corecfg.ParseSettings(in.Settings).Int("exit_server_id", 0)) == serverID {
-			exits++
 		}
 	}
 	if local > 0 {
 		return fmt.Sprintf("还有 %d 个 WireGuard 节点在这台机器上，先删节点再卸载", local)
-	}
-	if exits > 0 {
-		return fmt.Sprintf("这台机器还是 %d 条 WireGuard 的家宽出口，先改节点或删节点再卸载", exits)
 	}
 	return ""
 }
