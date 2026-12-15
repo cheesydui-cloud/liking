@@ -14,6 +14,12 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	// The production image is FROM scratch: no /usr/share/zoneinfo.
+	// Without the embedded tz database every time.LoadLocation call
+	// fails there, which made PUT /api/settings reject every timezone
+	// with 「时区无效」 (v0.14.1 fix). Host runs never saw it because
+	// the host OS ships zoneinfo.
+	_ "time/tzdata"
 
 	"liking/internal/db"
 	"liking/internal/server"

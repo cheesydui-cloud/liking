@@ -1,7 +1,7 @@
 package version
 
 // Version is the panel/agent release string. Install and hello frames report it.
-const Version = "0.14.0"
+const Version = "0.14.1"
 
 // VersionMarkerPrefix is searched for in the agent file. A bare version is not
 // enough: the linker glues adjacent rodata, so v0.3.0's only copy of "0.3.0"
@@ -11,7 +11,7 @@ const VersionMarkerPrefix = "liking-version="
 
 // VersionMarker is one string literal. A const concatenation can be split, and
 // then the agent file would not contain the bytes the panel looks for.
-const VersionMarker = "liking-version=0.14.0"
+const VersionMarker = "liking-version=0.14.1"
 
 // linkedMarker is read at init so the linker keeps VersionMarker in every
 // binary that imports this package. A const-only use can be folded away.
@@ -26,6 +26,14 @@ func init() {
 	}
 }
 
+// v0.14.1: hotfix — the server binary now embeds the IANA tz database
+// (_ "time/tzdata" in cmd/server). The production image is FROM
+// scratch and ships no /usr/share/zoneinfo, so time.LoadLocation
+// failed for every named zone and PUT /api/settings rejected every
+// save that carried a timezone with 「时区无效」 — no panel setting
+// could be changed at all in the Docker install (host runs were fine,
+// which is why drills missed it). No schema or behaviour changes.
+//
 // v0.14.0: WG rework phase 2 — per-user endpoint override and the
 // package usage guide. clients.wg_dial_host (migration 0037, additive)
 // holds one user's own front/relay address for one WG node: admin
