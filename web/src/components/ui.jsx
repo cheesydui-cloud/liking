@@ -805,14 +805,23 @@ export function MoreMenu({ label = '更多', items = [], disabled, iconOnly, col
     }
     const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
     const onClose = () => setOpen(false)
+    // The capture-phase scroll listener also sees the popover's OWN scroll
+    // events (the pop is overflow-y:auto) — closing on those made long menus
+    // vanish the moment the user tried to scroll them ("闪退拉不下来").
+    // Only scrolls outside the pop (page / other panes) close the menu.
+    const onScroll = (e) => {
+      const pop = popRef.current
+      if (pop && e.target instanceof Node && pop.contains(e.target)) return
+      setOpen(false)
+    }
     document.addEventListener('pointerdown', onDoc)
     document.addEventListener('keydown', onKey)
-    window.addEventListener('scroll', onClose, true)
+    window.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', onClose)
     return () => {
       document.removeEventListener('pointerdown', onDoc)
       document.removeEventListener('keydown', onKey)
-      window.removeEventListener('scroll', onClose, true)
+      window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', onClose)
     }
   }, [open])

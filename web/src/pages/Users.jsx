@@ -167,7 +167,7 @@ function DurationPicker({ duration, expires, onDuration, onExpires }) {
     <div>
       <div className="text-[12px] font-medium text-ink-soft mb-1.5">时长</div>
       <div className="seg" role="group" aria-label="时长">
-        {[['3', '3个月'], ['6', '6个月'], ['12', '1年'], ['custom', '自定义']].map(([id, lab]) => (
+        {[['1', '1个月'], ['3', '3个月'], ['6', '6个月'], ['custom', '自定义']].map(([id, lab]) => (
           <button key={id} type="button" className={`seg-item${duration === id ? ' is-on' : ''}`} onClick={() => onDuration(id)}>{lab}</button>
         ))}
       </div>
@@ -535,7 +535,7 @@ export default function Users() {
   const location = useLocation()
   const [q, setQ] = useState(() => searchParams.get('q') || '')
   const [detailId, setDetailId] = useState(null)
-  const [sortMode, setSortMode] = useState('expiry')
+  const [sortMode, setSortMode] = useState('manual')
   const [batchPkg, setBatchPkg] = useState('')
   const [auditRows, setAuditRows] = useState(null)
   const [pkgFilter, setPkgFilter] = useState('')
@@ -1061,13 +1061,14 @@ export default function Users() {
     return c
   }, [customers])
   const sortedRows = useMemo(() => {
+    // 手动排序（缺省）：rows 已由 useCardOrder 按管理员拖拽保存的顺序排列，直接用
     if (sortMode === 'manual') return rows
     const expOf = u => userExpiryTs(u) || Infinity
     if (sortMode === 'usage') {
       // 用量优先：quota_ratio 降序，同值按到期升序
       return [...rows].sort((a, b) => ((Number(b.quota_ratio) || 0) - (Number(a.quota_ratio) || 0)) || (expOf(a) - expOf(b)))
     }
-    // 到期临近（默认，蓝图口径）：已到期置顶 → 7 天内到期 → 用量 quota_ratio≥90 → 其余按到期升序（无到期垫底）；同档内按到期升序
+    // 到期临近（蓝图口径）：已到期置顶 → 7 天内到期 → 用量 quota_ratio≥90 → 其余按到期升序（无到期垫底）；同档内按到期升序
     const nowSec = Date.now() / 1000
     const bucket = (u) => {
       const exp = userExpiryTs(u)
@@ -1151,7 +1152,7 @@ export default function Users() {
         <FilterTabs
           value={sortMode}
           onChange={setSortMode}
-          items={[['expiry','到期临近'],['manual','手动排序'],['usage','用量优先']]}
+          items={[['manual','手动排序'],['expiry','到期临近'],['usage','用量优先']]}
         />
       </div>
       {rows.length > 0 ? (

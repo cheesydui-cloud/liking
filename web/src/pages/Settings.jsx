@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
+import { copyText } from '../lib/copy'
 import { certDaysLeft, certExpiryTone, certExpiryText } from '../lib/display'
 import { useToast, useDialog, useUser } from '../components/Layout'
 import { Badge, Empty, Field, Icon, Modal, MoreMenu, PageHead, SearchInput, fmtBytes, fmtDate, fmtDateShort } from '../components/ui'
@@ -25,39 +26,68 @@ function TotpBox() {
   const [secret, setSecret] = useState('')
   const [uri, setUri] = useState('')
   const [qr, setQr] = useState('')
+  const [qrFailed, setQrFailed] = useState(false)
+  const [beginFailed, setBeginFailed] = useState(false)
   const [code, setCode] = useState('')
   const [pw, setPw] = useState('')
   const [busy, setBusy] = useState(false)
+  const pwRef = useRef(null)
+  const begunRef = useRef(false)
+  const bound = !!user?.totp_enabled
+
+  // 2026-12-20 改版：未绑定用户打开页面即取待确认密钥、直接显示二维码，
+  // 不再先输密码点「开始绑定」；密码挪到确认绑定时与 6 位码一起验。
+  const loadBegin = async () => {
+    setBeginFailed(false)
+    try {
+      const d = await api.post('/totp/begin', {})
+      setSecret(d.secret || '')
+      setUri(d.uri || '')
+    } catch (e) {
+      setBeginFailed(true)
+      toast(e.message, 'error')
+    }
+  }
 
   useEffect(() => {
-    if (!uri) { setQr(''); return }
+    if (bound) { begunRef.current = false; return }
+    if (!user || begunRef.current) return
+    begunRef.current = true
+    loadBegin()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bound, user?.id])
+
+  useEffect(() => {
+    if (!uri) { setQr(''); setQrFailed(false); return }
     // O-F2：qrcode 改动态 import，仅在生成 TOTP 二维码时按需加载。
+    // 生成失败必须露出来（照 SubPanel QRBlock 先例），不能静默空白。
     let live = true
+    setQrFailed(false)
     import('qrcode').then(m => (m.default || m).toDataURL(uri, { width: 200, margin: 1 }))
       .then(url => { if (live) setQr(url) })
-      .catch(() => { if (live) setQr('') })
+      .catch(() => { if (live) { setQr(''); setQrFailed(true) } })
     return () => { live = false }
   }, [uri])
 
-  const begin = async () => {
-    if (!pw.trim()) { toast('请填写当前密码', 'error'); return }
-    setBusy(true)
+  const copySecret = async () => {
     try {
-      const d = await api.post('/totp/begin', { password: pw })
-      setSecret(d.secret || '')
-      setUri(d.uri || '')
-      setPw('')
-    } catch (e) { toast(e.message, 'error') }
-    finally { setBusy(false) }
+      await copyText(secret)
+      toast('密钥已复制')
+    } catch {
+      toast('浏览器不允许自动复制，请手动选中密钥', 'error')
+    }
   }
 
   const enable = async (e) => {
     e.preventDefault()
+    // 密码管理器自动填充可能只写 DOM 不触发 onChange，状态为空时回读 DOM 兜底。
+    const password = pw || (pwRef.current ? pwRef.current.value : '')
+    if (!password) { toast('请填写当前密码', 'error'); return }
     setBusy(true)
     try {
-      await api.post('/totp/enable', { code })
+      await api.post('/totp/enable', { password, code })
       toast('已开启两步验证')
-      setSecret(''); setUri(''); setCode('')
+      setSecret(''); setUri(''); setCode(''); setPw('')
       refreshUser()
     } catch (e) { toast(e.message, 'error') }
     finally { setBusy(false) }
@@ -97,23 +127,38 @@ function TotpBox() {
     <div className="card p-5 max-w-md space-y-4 mt-4">
       <div>
         <div className="text-[15px] font-medium">两步验证</div>
-        <p className="text-[12px] text-ink-mut mt-1">用验证器扫码后填 6 位码。{user?.role === 'admin' ? '建议开启。' : ''}</p>
+        <p className="text-[12px] text-ink-mut mt-1">用验证器 App 扫下面的二维码，再填 6 位码和当前密码确认绑定。{user?.role === 'admin' ? '建议开启。' : ''}</p>
       </div>
       {!secret ? (
-        <>
-          <Field label="当前密码">
-            <input className="input-field" type="password" value={pw} onChange={e => setPw(e.target.value)} autoComplete="current-password" />
-          </Field>
-          <button type="button" className="btn-primary" disabled={busy} onClick={begin}>{busy ? '生成中…' : '开始绑定'}</button>
-        </>
+        beginFailed ? (
+          <div className="space-y-3">
+            <p className="text-[12px]" style={{ color: 'var(--color-danger)' }}>二维码加载失败，请重试。</p>
+            <button type="button" className="btn-ghost" onClick={loadBegin}>重新加载</button>
+          </div>
+        ) : (
+          <p className="text-[12px] text-ink-mut">二维码加载中…</p>
+        )
       ) : (
         <form onSubmit={enable} className="space-y-3">
-          {qr ? <img src={qr} alt="" width={160} height={160} /> : null}
-          <code className="block text-[12px] font-mono break-all">{secret}</code>
+          {qr ? <img src={qr} alt="两步验证二维码" width={160} height={160} /> : qrFailed ? (
+            <p className="text-[12px]" style={{ color: 'var(--color-danger)' }}>二维码生成失败，请用下方密钥手动添加。</p>
+          ) : (
+            <p className="text-[12px] text-ink-mut">二维码生成中…</p>
+          )}
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] text-ink-mut">手动添加密钥（扫不了码时，在验证器里选「输入密钥」填这一串）</span>
+              <button type="button" className="btn-ghost h-8 px-2 text-[12px] shrink-0" onClick={copySecret}>复制</button>
+            </div>
+            <code className="block text-[12px] font-mono break-all mt-1">{secret}</code>
+          </div>
           <Field label="验证码">
-            <input className="input-field font-mono" value={code} onChange={e => setCode(e.target.value)} required inputMode="numeric" autoComplete="one-time-code" autoFocus />
+            <input className="input-field font-mono" value={code} onChange={e => setCode(e.target.value)} required inputMode="numeric" autoComplete="one-time-code" />
           </Field>
-          <button className="btn-primary" disabled={busy}>{busy ? '验证中…' : '开启'}</button>
+          <Field label="当前密码">
+            <input ref={pwRef} className="input-field" type="password" value={pw} onChange={e => setPw(e.target.value)} required autoComplete="current-password" />
+          </Field>
+          <button className="btn-primary" disabled={busy}>{busy ? '验证中…' : '确认绑定'}</button>
         </form>
       )}
     </div>

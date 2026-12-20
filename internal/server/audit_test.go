@@ -118,30 +118,32 @@ func TestEmptyPackageRejected(t *testing.T) {
 	}
 }
 
-func TestTOTPBeginRequiresPassword(t *testing.T) {
-	_, ts, c := setupAdminPanel(t)
+func TestTOTPBeginNeedsNoPassword(t *testing.T) {
+	// 2026-12-20 改版：二维码直接显示，begin 只需登录态、不再验密码，
+	// 下发的是待确认密钥（enabled=false，不影响登录）；密码挪到 enable 时验。
+	d, ts, c := setupAdminPanel(t)
 	empty, _ := json.Marshal(map[string]string{})
 	res, err := c.Post(ts.URL+"/api/totp/begin", "application/json", bytes.NewReader(empty))
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := io.ReadAll(res.Body)
-	res.Body.Close()
-	if res.StatusCode != http.StatusBadRequest {
-		t.Fatalf("totp begin without password %d %s", res.StatusCode, b)
+	var out struct {
+		Secret string `json:"secret"`
+		URI    string `json:"uri"`
 	}
-
-	ok, _ := json.Marshal(map[string]string{"password": "secret12"})
-	res, err = c.Post(ts.URL+"/api/totp/begin", "application/json", bytes.NewReader(ok))
+	decodeRes(t, res, &out)
+	if out.Secret == "" || !strings.HasPrefix(out.URI, "otpauth://totp/") {
+		t.Fatalf("begin output %+v", out)
+	}
+	admin, err := db.GetUserByName(d, "admin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out struct {
-		Secret string `json:"secret"`
+	if admin.TOTPEnabled {
+		t.Fatal("begin must not enable totp")
 	}
-	decodeRes(t, res, &out)
-	if out.Secret == "" {
-		t.Fatal("missing totp secret")
+	if admin.TOTPSecret != out.Secret {
+		t.Fatalf("pending secret not stored: %q vs %q", admin.TOTPSecret, out.Secret)
 	}
 }
 
