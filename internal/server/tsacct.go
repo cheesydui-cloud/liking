@@ -67,14 +67,14 @@ func (h *Hub) applyTSPeers(serverID int64, peers []wsproto.TSPeerStat) error {
 		client *db.Client
 	}
 	var found []resolved
-	var unmatched int64
+	var unmatchedPeers []wsproto.TSPeerStat
 	for _, p := range peers {
 		if p.Rx < 0 || p.Tx < 0 {
 			continue
 		}
 		dv := h.tsDeviceForPeer(p)
 		if dv == nil {
-			unmatched += p.Rx + p.Tx
+			unmatchedPeers = append(unmatchedPeers, p)
 			continue
 		}
 		c, err := db.GetClient(h.DB, in.ID, dv.UserID)
@@ -83,17 +83,43 @@ func (h *Hub) applyTSPeers(serverID int64, peers []wsproto.TSPeerStat) error {
 			// this node (entitlement lapsed; the sync loop is
 			// expiring the device). Its bytes are not billed to
 			// anyone else, and not to a guessed client.
-			unmatched += p.Rx + p.Tx
+			unmatchedPeers = append(unmatchedPeers, p)
 			continue
 		}
 		found = append(found, resolved{peer: p, device: dv, client: c})
 	}
-	if unmatched > 0 {
+	if len(unmatchedPeers) > 0 {
+		// Rx/Tx are cumulative tailscaled counters: accumulate only
+		// the delta since this peer's last frame (a counter drop is
+		// a daemon restart — count the fresh reading once).
 		h.tsMu.Lock()
 		if h.tsUnmatched == nil {
 			h.tsUnmatched = map[int64]int64{}
 		}
-		h.tsUnmatched[serverID] += unmatched
+		if h.tsUnmatchedSeen == nil {
+			h.tsUnmatchedSeen = map[string][2]int64{}
+		}
+		for _, p := range unmatchedPeers {
+			id := p.PublicKey
+			if id == "" {
+				id = p.NodeID
+			}
+			key := strconv.FormatInt(serverID, 10) + "|" + id
+			last := h.tsUnmatchedSeen[key]
+			var dRx, dTx int64
+			if p.Rx >= last[0] {
+				dRx = p.Rx - last[0]
+			} else {
+				dRx = p.Rx
+			}
+			if p.Tx >= last[1] {
+				dTx = p.Tx - last[1]
+			} else {
+				dTx = p.Tx
+			}
+			h.tsUnmatchedSeen[key] = [2]int64{p.Rx, p.Tx}
+			h.tsUnmatched[serverID] += dRx + dTx
+		}
 		h.tsMu.Unlock()
 	}
 	if len(found) == 0 {

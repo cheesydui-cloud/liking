@@ -1193,6 +1193,7 @@ export default function Users() {
         <SortableGrid
           items={pageRows}
           className="user-card-grid"
+          sortable={sortMode === 'manual'}
           onPreview={(next) => {
             order.hold()
             setList(prev => putList('users', spliceById(prev, next), cacheGen()))
@@ -1324,7 +1325,7 @@ export default function Users() {
                       { label: '删除', danger: true, onSelect: () => remove(u) },
                     ]} />
                   </span>
-                  <DragHandle drag={drag} />
+                  {sortMode === 'manual' ? <DragHandle drag={drag} /> : null}
                 </div>
               </article>
             )

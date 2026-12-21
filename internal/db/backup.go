@@ -35,15 +35,28 @@ var backupTables = []string{
 	"package_forwards",
 	"user_packages",
 	"traffic_daily",
+	"traffic_monthly",
 	"settings",
 	"audit",
 	"tg_binds",
 	"tg_notify_state",
+	"todo_dismissals",
+	"ts_users",
+	"ts_devices",
 }
 
 var wipeOrder = []string{
 	"traffic_hourly",
 	"traffic_daily",
+	"traffic_monthly",
+	"probe_results",
+	"probe_rollup_hour",
+	"server_metrics_min",
+	"stats_frames",
+	"pipeline_state",
+	"ts_devices",
+	"ts_users",
+	"todo_dismissals",
 	"clients",
 	"package_inbounds",
 	"package_servers",
@@ -78,14 +91,18 @@ var insertOrder = []string{
 	"package_forwards",
 	"user_packages",
 	"traffic_daily",
+	"traffic_monthly",
 	"settings",
 	"audit",
 	"tg_binds",
 	"tg_notify_state",
+	"todo_dismissals",
+	"ts_users",
+	"ts_devices",
 }
 
 var autoincTables = []string{
-	"users", "servers", "certificates", "packages", "inbounds", "clients", "audit", "traffic_forwards",
+	"users", "servers", "certificates", "packages", "inbounds", "clients", "audit", "traffic_forwards", "ts_devices",
 }
 
 // Snapshot is a versioned panel backup. Sessions are never included.

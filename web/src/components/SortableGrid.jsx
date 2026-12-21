@@ -189,7 +189,7 @@ function clearMotion(grid) {
   }
 }
 
-export function SortableGrid({ items, className, renderItem, onPreview, onCommit }) {
+export function SortableGrid({ items, className, renderItem, onPreview, onCommit, sortable = true }) {
   const itemsRef = useRef(items)
   itemsRef.current = items
   const onPreviewRef = useRef(onPreview)
@@ -242,6 +242,12 @@ export function SortableGrid({ items, className, renderItem, onPreview, onCommit
 
   const bind = (item) => {
     const id = String(item.id)
+    if (!sortable) {
+      // Weekly scan 2026-12-21: views that are not the manual order
+      // (e.g. Users sorted by expiry/usage) must not let a drag
+      // silently rewrite the saved manual order.
+      return { dragging: false, itemProps: {}, handleProps: {} }
+    }
     const idsOf = (list) => list.map(x => String(x.id))
     const previewFrom = (orderIds) => {
       const byId = new Map(itemsRef.current.map(x => [String(x.id), x]))

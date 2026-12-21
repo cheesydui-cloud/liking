@@ -45,6 +45,8 @@ type Server struct {
 	probeTodosAt    time.Time
 	probeTodosCache []dashTodo
 	tsSync          tsState // v0.15.0 Tailscale sync round outcome
+	tsSyncMu        sync.Mutex // weekly scan 2026-12-21: serialize sync rounds (ticker vs settings-save trigger)
+	kidsSyncMu      sync.Mutex // weekly scan 2026-12-21: serialize kids snapshot fetches
 	tgKBClear       sync.Mutex
 	certCache       panelCertCache
 	CFAPI           string // test override for Cloudflare API base URL

@@ -231,6 +231,11 @@ func parseKidsURI(uri, fp string) kidsNode {
 // updates the stored snapshot. A failed fetch keeps the previous node
 // list and only records the failure.
 func (s *Server) syncKidsNow() kidsSnapshot {
+	// Serialize fetches: while a slow/hung kids source is in flight,
+	// stale checks from page loads would otherwise pile up duplicate
+	// fetch+save goroutines racing on the same snapshot.
+	s.kidsSyncMu.Lock()
+	defer s.kidsSyncMu.Unlock()
 	d := s.DB
 	snap := loadKidsSnapshot(d)
 	rawURL := kidsSubURL(d)

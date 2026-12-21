@@ -79,6 +79,11 @@ type Hub struct {
 	tsMu        sync.Mutex
 	tsCursor    map[string]wgCursor
 	tsUnmatched map[int64]int64 // serverID -> unattributed bytes
+	// tsUnmatchedSeen tracks the last cumulative counters per
+	// unattributed peer so tsUnmatched accumulates deltas only
+	// (weekly scan 2026-12-21: it previously re-added the full
+	// cumulative counters every frame, inflating the figure).
+	tsUnmatchedSeen map[string][2]int64 // serverID|peerkey -> {rx, tx}
 	tsExitRep   map[int64]tsExitReport
 
 	// O-B8: traffic persistence failures used to be a lone log line

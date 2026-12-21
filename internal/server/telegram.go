@@ -1245,31 +1245,47 @@ func (s *Server) saveTelegramSettings(enabled *bool, token, chat, base *string, 
 	}
 	rawStored, _ := db.GetSetting(s.DB, "tg_bot_token")
 	tokenChanged := curToken != "" && curToken != normalizeTGToken(rawStored)
-	_ = db.SetSetting(s.DB, "tg_enabled", boolSetting(curEnabled))
+	// Weekly scan 2026-12-21: these writes used to be `_ =` — a failed
+	// write still answered ok:true (BUG-05's pattern, left behind in the
+	// Telegram branch when the main settings path was fixed). Collect
+	// the first error and report it like the main writes loop does.
+	var firstErr error
+	set := func(key, value string) {
+		if firstErr != nil {
+			return
+		}
+		if err := db.SetSetting(s.DB, key, value); err != nil {
+			firstErr = err
+		}
+	}
+	set("tg_enabled", boolSetting(curEnabled))
 	rewritten := curToken != "" && curToken != strings.TrimSpace(rawStored)
 	if rewritten {
-		_ = db.SetSetting(s.DB, "tg_bot_token", curToken)
+		set("tg_bot_token", curToken)
 	}
 	if tokenChanged {
-		_ = db.SetSetting(s.DB, "tg_update_offset", "0")
+		set("tg_update_offset", "0")
 	}
 	if chat != nil {
-		_ = db.SetSetting(s.DB, "tg_admin_chat", curChat)
+		set("tg_admin_chat", curChat)
 	}
 	if base != nil {
-		_ = db.SetSetting(s.DB, "tg_api_base", curBase)
+		set("tg_api_base", curBase)
 	}
 	writeBool := func(key string, v *bool) {
 		if v == nil {
 			return
 		}
-		_ = db.SetSetting(s.DB, key, boolSetting(*v))
+		set(key, boolSetting(*v))
 	}
 	writeBool("tg_alert_server", server)
 	writeBool("tg_alert_cert", cert)
 	writeBool("tg_alert_backup", backup)
 	writeBool("tg_alert_expire", expire)
 	writeBool("tg_alert_traffic", traffic)
+	if firstErr != nil {
+		return firstErr
+	}
 	if curToken != "" && (rewritten || token != nil || enabled != nil || base != nil) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -1329,15 +1345,18 @@ func (s *Server) saveTGUserPrefs(nodes, week, pushExpire, pushTraffic *bool, tem
 			}
 		}
 	}
+	var firstErr error
 	writeBool := func(key string, v *bool) {
-		if v == nil {
+		if v == nil || firstErr != nil {
 			return
 		}
-		_ = db.SetSetting(s.DB, key, boolSetting(*v))
+		if err := db.SetSetting(s.DB, key, boolSetting(*v)); err != nil {
+			firstErr = err
+		}
 	}
 	writeBool("tg_user_nodes", nodes)
 	writeBool("tg_user_week", week)
 	writeBool("tg_user_push_expire", pushExpire)
 	writeBool("tg_user_push_traffic", pushTraffic)
-	return nil
+	return firstErr
 }

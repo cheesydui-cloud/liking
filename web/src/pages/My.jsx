@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useUser, useToast, useDialog } from '../components/Layout'
 import { api } from '../lib/api'
 import { cacheGen, peekList, putList } from '../lib/listCache'
@@ -217,26 +217,38 @@ function AdminMy() {
     finally { setEnabling(false) }
   }
 
-  const putEntries = async (entries, okMsg) => {
-    try {
-      const d = await api.put('/me/selfuse/list', { entries })
-      setPayload(d)
-      if (okMsg) toast(okMsg)
-      return d
-    } catch (e) {
-      toast(e.message, 'error')
-      return null
+  // Weekly scan 2026-12-21: list writes are serialized through a
+  // chain and each computes its entries from the latest payload, so
+  // two quick clicks (e.g. removing two rows) cannot resurrect the
+  // first change with a stale whole-list PUT.
+  const payloadRef = useRef(payload)
+  useEffect(() => { payloadRef.current = payload }, [payload])
+  const putChainRef = useRef(Promise.resolve())
+  const putEntries = (makeEntries, okMsg) => {
+    const run = async () => {
+      const keys = asArray(payloadRef.current?.list).map(r => r.key)
+      try {
+        const d = await api.put('/me/selfuse/list', { entries: makeEntries(keys) })
+        payloadRef.current = d
+        setPayload(d)
+        if (okMsg) toast(okMsg)
+        return d
+      } catch (e) {
+        toast(e.message, 'error')
+        return null
+      }
     }
+    const p = putChainRef.current.then(run, run)
+    putChainRef.current = p
+    return p
   }
 
   const removeRow = async (row) => {
-    const entries = asArray(payload.list).map(r => r.key).filter(k => k !== row.key)
-    await putEntries(entries, `已移出「${row.name}」`)
+    await putEntries(keys => keys.filter(k => k !== row.key), `已移出「${row.name}」`)
   }
 
   const joinPicked = async (keys) => {
-    const entries = [...asArray(payload.list).map(r => r.key), ...keys]
-    const d = await putEntries(entries, `已加入 ${keys.length} 个节点`)
+    const d = await putEntries(cur => [...cur, ...keys], `已加入 ${keys.length} 个节点`)
     if (d) setPickerOpen(false)
   }
 

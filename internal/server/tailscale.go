@@ -332,6 +332,11 @@ func (s *Server) tsSyncLoop() {
 }
 
 func (s *Server) syncTailscaleOnce() {
+	// Serialize rounds: the ticker and the settings-save trigger can
+	// otherwise interleave Headscale reads/writes (duplicate exit
+	// pre-auth keys, ACL get/set races).
+	s.tsSyncMu.Lock()
+	defer s.tsSyncMu.Unlock()
 	d := s.DB
 	if d == nil || !headscaleConfigured(d) {
 		return
