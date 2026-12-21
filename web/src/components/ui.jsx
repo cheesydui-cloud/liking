@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { placeMoreMenu } from '../lib/menuPlace'
 
@@ -784,18 +784,45 @@ export function MoreMenu({ label = '更多', items = [], disabled, iconOnly, col
   const [pos, setPos] = useState(null)
   const btnRef = useRef(null)
   const popRef = useRef(null)
+  const posRef = useRef(null)
 
-  useLayoutEffect(() => {
-    if (!open) return
-    const r = btnRef.current?.getBoundingClientRect()
+  // Recompute the popover position from the anchor's current rect. The pop is
+  // position:fixed, so when a surrounding pane scrolls the anchor moves and
+  // the pop must follow; only when the anchor leaves the viewport entirely
+  // is there nothing left to hang the menu on and it closes. Unchanged
+  // results are not re-set, so background refetches that hand us a fresh
+  // `items` array every poll do not churn the popover's style.
+  const reposition = useCallback(() => {
+    const btn = btnRef.current
+    if (!btn) { setOpen(false); return }
+    const r = btn.getBoundingClientRect()
+    if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) {
+      setOpen(false)
+      return
+    }
     const pop = popRef.current
-    if (!r) return
-    setPos(placeMoreMenu(
+    const next = placeMoreMenu(
       r,
       { width: pop?.offsetWidth || 200, height: pop?.scrollHeight || 0 },
       { width: window.innerWidth, height: window.innerHeight },
-    ))
-  }, [open, items])
+    )
+    const prev = posRef.current
+    if (!prev || prev.top !== next.top || prev.bottom !== next.bottom
+      || prev.left !== next.left || prev.maxHeight !== next.maxHeight) {
+      posRef.current = next
+      setPos(next)
+    }
+  }, [])
+
+  // Runs after every render while open (no dep array): live pages reflow the
+  // anchor without any scroll/resize event (poll-driven metric text changes
+  // card heights), and the pop must re-anchor in the same commit or it sits
+  // a few px off until the next event. reposition() no-ops on equal values,
+  // so this costs one rect read per render.
+  useLayoutEffect(() => {
+    if (!open) { posRef.current = null; setPos(null); return }
+    reposition()
+  })
 
   useEffect(() => {
     if (!open) return
@@ -804,27 +831,50 @@ export function MoreMenu({ label = '更多', items = [], disabled, iconOnly, col
       setOpen(false)
     }
     const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
-    const onClose = () => setOpen(false)
-    // The capture-phase scroll listener also sees the popover's OWN scroll
-    // events (the pop is overflow-y:auto) — closing on those made long menus
-    // vanish the moment the user tried to scroll them ("闪退拉不下来").
-    // Only scrolls outside the pop (page / other panes) close the menu.
+    // Scrolls OUTSIDE the pop used to close the menu outright. That killed
+    // it on the user's first scroll tick: the menu usually opens UPWARD, the
+    // cursor is still on the button/card below it, and the gesture lands on
+    // the content pane (.scroll-pane) — one tick and the menu was gone
+    // ("一拉就闪退"). Now an outside scroll just re-anchors the pop to its
+    // button (rAF-throttled); reposition() closes only when the anchor has
+    // scrolled out of the viewport. The pop's own scrolls stay exempt.
+    let raf = 0
+    const scheduleReposition = () => {
+      if (raf) return
+      raf = requestAnimationFrame(() => { raf = 0; reposition() })
+    }
     const onScroll = (e) => {
       const pop = popRef.current
       if (pop && e.target instanceof Node && pop.contains(e.target)) return
-      setOpen(false)
+      scheduleReposition()
+    }
+    // Resize used to close unconditionally; now it re-anchors (debounced),
+    // closing only if the anchor ended up outside the viewport. A second,
+    // later pass catches layout that settles after the first one ran
+    // (responsive breakpoints, scrollbar appearance); it no-ops when the
+    // position is already correct.
+    let resizeTimer = 0
+    let resizeTimer2 = 0
+    const onResize = () => {
+      clearTimeout(resizeTimer)
+      clearTimeout(resizeTimer2)
+      resizeTimer = setTimeout(reposition, 120)
+      resizeTimer2 = setTimeout(reposition, 400)
     }
     document.addEventListener('pointerdown', onDoc)
     document.addEventListener('keydown', onKey)
     window.addEventListener('scroll', onScroll, true)
-    window.addEventListener('resize', onClose)
+    window.addEventListener('resize', onResize)
     return () => {
       document.removeEventListener('pointerdown', onDoc)
       document.removeEventListener('keydown', onKey)
       window.removeEventListener('scroll', onScroll, true)
-      window.removeEventListener('resize', onClose)
+      window.removeEventListener('resize', onResize)
+      if (raf) cancelAnimationFrame(raf)
+      clearTimeout(resizeTimer)
+      clearTimeout(resizeTimer2)
     }
-  }, [open])
+  }, [open, reposition])
 
   const vis = (items || []).filter(Boolean)
   if (!vis.length) return null

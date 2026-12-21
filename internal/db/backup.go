@@ -54,6 +54,7 @@ var wipeOrder = []string{
 	"server_metrics_min",
 	"stats_frames",
 	"pipeline_state",
+	"ts_cursors",
 	"ts_devices",
 	"ts_users",
 	"todo_dismissals",

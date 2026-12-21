@@ -512,3 +512,100 @@ func TestTelegramConnectAndToken(t *testing.T) {
 		t.Fatalf("stripped token %q", raw)
 	}
 }
+
+// S-01 (weekly scan 2026-12-21): code attempts are rate-limited
+// per chat. After the window's attempts are spent, even the correct
+// code is refused for that chat — and left unconsumed, so another
+// chat (or the same chat later) can still use it.
+func TestTGApplyCodeRateLimitPerChat(t *testing.T) {
+	srv, cap, _ := newTGPanel(t)
+	hash, err := HashPassword("bob12345")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := db.CreateUser(srv.DB, "bob", hash, "user", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const spammer = int64(555)
+	for i := 0; i < 8; i++ {
+		srv.tgApplyCode(spammer, "000000")
+	}
+	code, _, err := srv.issueTGCode(bob.ID, db.TGKindBind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The spammer's 9th attempt inside the window is refused before
+	// the code is even looked up.
+	srv.tgApplyCode(spammer, code)
+	if _, err := db.TGUserByChat(srv.DB, spammer); err == nil {
+		t.Fatal("rate-limited chat bound successfully")
+	}
+	if !strings.Contains(cap.joined(), "尝试次数太多") {
+		t.Fatalf("no rate-limit reply captured: %q", cap.joined())
+	}
+	// The code survived the refused attempt: another chat binds.
+	srv.tgApplyCode(777, code)
+	uid, err := db.TGUserByChat(srv.DB, 777)
+	if err != nil || uid != bob.ID {
+		t.Fatalf("other chat bind: uid=%d err=%v", uid, err)
+	}
+}
+
+// S-01 (weekly scan 2026-12-21): the same wrong code resubmitted by
+// the same chat — the stale /start payload fumble — counts once
+// and can never void the live code, while distinct guesses from a
+// chat do void it at the limit.
+func TestTGStalePayloadCannotVoidLiveCode(t *testing.T) {
+	srv, _, _ := newTGPanel(t)
+	hash, err := HashPassword("carol123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	carol, err := db.CreateUser(srv.DB, "carol", hash, "user", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, err := srv.issueTGCode(carol.ID, db.TGKindBind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const chat = int64(4242)
+	// Seven taps of the same stale payload: one counted guess.
+	for i := 0; i < 7; i++ {
+		srv.tgApplyCode(chat, "000000")
+	}
+	srv.tgApplyCode(chat, code)
+	if _, err := db.TGUserByChat(srv.DB, chat); err != nil {
+		t.Fatalf("live code destroyed by stale payload repeats: %v", err)
+	}
+}
+
+func TestTGDistinctGuessesVoidCode(t *testing.T) {
+	srv, _, _ := newTGPanel(t)
+	hash, err := HashPassword("dave1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dave, err := db.CreateUser(srv.DB, "dave", hash, "user", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, err := srv.issueTGCode(dave.ID, db.TGKindBind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const chat = int64(4343)
+	// Five DISTINCT wrong guesses void the outstanding code; the
+	// correct code is then refused too.
+	for _, g := range []string{"100001", "100002", "100003", "100004", "100005"} {
+		if g == code {
+			t.Fatal("guess collided with the issued code")
+		}
+		srv.tgApplyCode(chat, g)
+	}
+	srv.tgApplyCode(chat, code)
+	if _, err := db.TGUserByChat(srv.DB, chat); err == nil {
+		t.Fatal("voided code still bound")
+	}
+}

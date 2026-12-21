@@ -797,11 +797,18 @@ func stageRelease(ctx context.Context, tag, dir, goarch string, log *upgradeLogg
 	if err != nil {
 		return err
 	}
-	sums, from, err := fetchSums(ctx, bases)
+	// S-02 (weekly scan 2026-12-21): the sums are fetched from the
+	// official release ONLY. The proxies in bases may serve the
+	// binaries (they are large; that is what the proxy is for), but
+	// a hash served by the same proxy that served the binary proves
+	// nothing — a malicious proxy could ship a self-consistent fake
+	// pair. If the official sums cannot be fetched, the upgrade
+	// aborts; there is no fallback to proxy-served sums.
+	sums, from, err := fetchOfficialSums(ctx, tag)
 	if err != nil {
 		return err
 	}
-	log.printf("已核对 SHA256SUMS（%s）", from)
+	log.printf("已核对 SHA256SUMS（官方源 %s）", from)
 	tmp, err := os.MkdirTemp(dir, ".upgrade-tmp-")
 	if err != nil {
 		return fmt.Errorf("建临时目录失败")
@@ -865,6 +872,33 @@ func officialAssetBase(tag string) (string, error) {
 		return "", fmt.Errorf("版本号无效")
 	}
 	return "https://github.com/" + githubReleaseRepo + "/releases/download/" + tag, nil
+}
+
+// sumsBases returns the only bases SHA256SUMS may be fetched from:
+// the official release, never a proxy (see stageRelease, S-02).
+// downloadBases below is for the binaries themselves, where a proxy
+// is fine because the bytes are verified against these sums.
+func sumsBases(tag string) ([]string, error) {
+	official, err := officialAssetBase(tag)
+	if err != nil {
+		return nil, err
+	}
+	return []string{official}, nil
+}
+
+// fetchOfficialSums fetches SHA256SUMS from the official release
+// only and fails with the policy stated in the message: there is
+// deliberately no proxy fallback for the sums (S-02).
+func fetchOfficialSums(ctx context.Context, tag string) ([]byte, string, error) {
+	sb, err := sumsBases(tag)
+	if err != nil {
+		return nil, "", fmt.Errorf("无法从官方源获取 SHA256SUMS，升级已中止（校验和只认官方源，不会改用代理提供的校验和）：%w", err)
+	}
+	sums, from, err := fetchSums(ctx, sb)
+	if err != nil {
+		return nil, "", fmt.Errorf("无法从官方源获取 SHA256SUMS，升级已中止（校验和只认官方源，不会改用代理提供的校验和）：%w", err)
+	}
+	return sums, from, nil
 }
 
 func downloadBases(tag string) ([]string, error) {

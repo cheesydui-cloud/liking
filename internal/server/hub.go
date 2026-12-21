@@ -78,6 +78,10 @@ type Hub struct {
 	// (no exclusion-style claiming, same rule as WG since v0.13.0).
 	tsMu        sync.Mutex
 	tsCursor    map[string]wgCursor
+	// tsCursorLoaded flips once the persisted cursors (migration
+	// 0039) have been merged into tsCursor; before that the map is
+	// only this process's own writes. Weekly scan 2026-12-21 S-04.
+	tsCursorLoaded bool
 	tsUnmatched map[int64]int64 // serverID -> unattributed bytes
 	// tsUnmatchedSeen tracks the last cumulative counters per
 	// unattributed peer so tsUnmatched accumulates deltas only

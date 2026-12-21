@@ -528,3 +528,52 @@ func readTarNames(r io.Reader) ([]string, error) {
 		names = append(names, hdr.Name)
 	}
 }
+
+// S-02 (weekly scan 2026-12-21): SHA256SUMS is fetched from the
+// official release only, even when proxies are configured for the
+// binary downloads. A proxy that serves a binary must never also
+// get to serve the hash it is checked against.
+func TestSumsBasesOfficialOnlyWithProxyConfigured(t *testing.T) {
+	t.Setenv("LIKING_GH_PROXY", "https://proxy.example.com/")
+	const tag = "v0.15.2"
+	bases, err := downloadBases(tag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bases) < 3 {
+		t.Fatalf("downloadBases = %v, want official + admin proxy + fallback proxy", bases)
+	}
+	official, err := officialAssetBase(tag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bases[0] != official {
+		t.Fatalf("downloadBases[0] = %q, want official %q", bases[0], official)
+	}
+	sb, err := sumsBases(tag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sb) != 1 || sb[0] != official {
+		t.Fatalf("sumsBases = %v, want exactly [%q]", sb, official)
+	}
+	for _, b := range sb {
+		if strings.Contains(b, "proxy") || strings.Contains(b, "gh-proxy") {
+			t.Fatalf("sums base %q is a proxy", b)
+		}
+	}
+}
+
+// The failure to obtain official sums must say, in the error the
+// admin sees, that the upgrade stopped and no proxy sums will be
+// used instead. An invalid tag fails before any network access, so
+// this exercises the same wrapped error deterministically.
+func TestFetchOfficialSumsFailureStatesPolicy(t *testing.T) {
+	_, _, err := fetchOfficialSums(context.Background(), "not a tag")
+	if err == nil {
+		t.Fatal("expected error for invalid tag")
+	}
+	if !strings.Contains(err.Error(), "只认官方源") || !strings.Contains(err.Error(), "升级已中止") {
+		t.Fatalf("error does not state the official-only policy: %v", err)
+	}
+}

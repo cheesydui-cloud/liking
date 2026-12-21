@@ -22,6 +22,15 @@ type Server struct {
 	DataDir      string
 	TLSActive    bool
 	loginLimiter *loginLimiter
+	// tgCodeMu guards the lazily built Telegram code-attempt
+	// limiter (weekly scan 2026-12-21 S-01); tests construct Server
+	// literals without the constructor, so it cannot live there.
+	tgCodeMu      sync.Mutex
+	tgCodeLimiter *loginLimiter
+	// tgGuessSeen dedupes counted wrong bind-code guesses per
+	// (chat, guess) inside a code's TTL (S-01).
+	tgGuessMu    sync.Mutex
+	tgGuessSeen  map[string]time.Time
 	stop         chan struct{}
 	stopOnce     sync.Once
 	pushMu       sync.Map // int64 -> *sync.Mutex
@@ -44,7 +53,7 @@ type Server struct {
 	probeTodosMu    sync.Mutex // O-N2 probeTodos result cache
 	probeTodosAt    time.Time
 	probeTodosCache []dashTodo
-	tsSync          tsState // v0.15.0 Tailscale sync round outcome
+	tsSync          tsState    // v0.15.0 Tailscale sync round outcome
 	tsSyncMu        sync.Mutex // weekly scan 2026-12-21: serialize sync rounds (ticker vs settings-save trigger)
 	kidsSyncMu      sync.Mutex // weekly scan 2026-12-21: serialize kids snapshot fetches
 	tgKBClear       sync.Mutex
@@ -173,6 +182,7 @@ func (s *Server) Router() http.Handler {
 		r.Delete("/api/me/telegram", s.handleTGUnbind)
 		r.Get("/api/me/tailscale", s.handleMeTailscale)
 		r.Post("/api/me/tailscale/desktop-key", s.handleMeTSDesktopKey)
+		r.Post("/api/me/tailscale/desktop-key/reset", s.handleMeTSResetDesktopKey)
 		r.Post("/api/me/tailscale/register", s.handleMeTSRegister)
 		r.Put("/api/me/tailscale/devices/{id}", s.handleMeTSRenameDevice)
 		r.Delete("/api/me/tailscale/devices/{id}", s.handleMeTSDeleteDevice)

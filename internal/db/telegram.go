@@ -150,9 +150,26 @@ func IssueTGCode(d *sql.DB, userID int64, kind, code string, expiresAt, issuedAt
 	return code, expiresAt, nil
 }
 
-// TakeTGCode consumes a matching code. A wrong code leaves other outstanding
-// codes alone. Voiding the newest one made a stale /start payload destroy the
-// code the panel had just shown.
+// TGCodeMaxFails is the number of counted wrong guesses after
+// which an outstanding code is voided (weekly scan 2026-12-21
+// S-01). A guess names no target code, so failures cannot be
+// attributed to the one code being guessed; instead each counted
+// guess (see NoteTGCodeWrongGuess) counts against every
+// outstanding code, which bounds the number of guesses any code
+// can face in its 10-minute life across all chats combined. The
+// server counts only DISTINCT guesses per chat: a user fumbling a
+// stale /start payload resubmits the same wrong code repeatedly,
+// and that must never burn the live code (the regression the
+// TakeTGCode comment below records). Junk guesses from many chats
+// can still burn a pending code early — acceptable, because
+// re-issuing is one click and the panel copy already walks the
+// user through getting a fresh code.
+const TGCodeMaxFails = 5
+
+// TakeTGCode consumes a matching code. A wrong code never deletes
+// another code outright (voiding the newest one made a stale /start
+// payload destroy the code the panel had just shown); it only feeds
+// the failure counter described above.
 func TakeTGCode(d *sql.DB, code string, now int64) (userID int64, kind, msg string, err error) {
 	tx, err := d.Begin()
 	if err != nil {
@@ -186,4 +203,24 @@ func TakeTGCode(d *sql.DB, code string, now int64) (userID int64, kind, msg stri
 		return 0, "", "", err
 	}
 	return 0, "", "绑定码不对", nil
+}
+
+// NoteTGCodeWrongGuess records one counted wrong guess (S-01):
+// every outstanding code's failure counter advances, and any code
+// that reached TGCodeMaxFails is voided. The caller (the bot entry)
+// decides what counts — distinct guesses per chat — so a stale
+// /start payload tapped repeatedly cannot void the live code.
+func NoteTGCodeWrongGuess(d *sql.DB, now int64) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec(`UPDATE tg_codes SET fails=fails+1 WHERE expires_at > ?`, now); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`DELETE FROM tg_codes WHERE fails >= ? AND expires_at > ?`, TGCodeMaxFails, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

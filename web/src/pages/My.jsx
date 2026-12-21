@@ -68,6 +68,10 @@ function TailscaleCard() {
     try {
       const d = await api.post('/me/tailscale/desktop-key', {})
       setCmd(d.command || '')
+      // Refresh the payload so key_set (and with it the key note
+      // and the reset button) shows immediately, not at the next
+      // 30s poll.
+      load()
     } catch (e) { toast(e.message, 'error') }
     finally { setBusy('') }
   }
@@ -93,6 +97,22 @@ function TailscaleCard() {
     try {
       await api.put(`/me/tailscale/devices/${d.id}`, { name })
       setEditID(0)
+      load()
+    } catch (e) { toast(e.message, 'error') }
+    finally { setBusy('') }
+  }
+  const resetKey = async () => {
+    if (!(await dialog.confirm({
+      title: '重置桌面密钥',
+      message: '旧的连接命令会立刻作废，不能再用它注册新设备。已经注册好的设备不受影响、会继续在线；要踢掉某台已注册的设备，在下方设备列表里删掉它。重置后回到这里重新获取一条新命令即可。',
+      okText: '重置密钥',
+      danger: true,
+    }))) return
+    setBusy('resetkey')
+    try {
+      await api.post('/me/tailscale/desktop-key/reset', {})
+      setCmd('')
+      toast('桌面密钥已重置，旧命令已作废')
       load()
     } catch (e) { toast(e.message, 'error') }
     finally { setBusy('') }
@@ -132,7 +152,12 @@ function TailscaleCard() {
             ) : (
               <button type="button" className="btn-ghost h-9" disabled={busy === 'cmd'} onClick={getCmd}>{busy === 'cmd' ? '生成中…' : '获取连接命令'}</button>
             )}
-            {ts.key_set ? <p className="text-[12px] text-ink-mut mt-1.5">注册密钥已生成，{ts.key_exp ? `到期 ${fmtDateShort(ts.key_exp)}，` : ''}过期后重新点一次获取即可。</p> : null}
+            {ts.key_set ? (
+              <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                <p className="text-[12px] text-ink-mut">注册密钥已生成，{ts.key_exp ? `到期 ${fmtDateShort(ts.key_exp)}，` : ''}过期后重新点一次获取即可。命令要是发给了别人，点重置立刻作废。</p>
+                <button type="button" className="btn-danger h-8 shrink-0" disabled={busy === 'resetkey'} onClick={resetKey}>{busy === 'resetkey' ? '重置中…' : '重置桌面密钥'}</button>
+              </div>
+            ) : null}
           </div>
           <div>
             <div className="text-[13px] font-medium mb-1">手机（iOS / Android）</div>

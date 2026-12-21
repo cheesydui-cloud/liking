@@ -271,10 +271,57 @@ func (s *Server) tgIsAdmin(chatID int64) bool {
 	return ok && id == chatID
 }
 
+// tgCodeLimit returns the per-chat limiter for bind/admin code
+// attempts (weekly scan 2026-12-21 S-01). It reuses the login
+// limiter's shape: at most 8 attempts per chat per 10 minutes —
+// the same span as a code's TTL, so one chat can never submit more
+// than a handful of guesses in a code's life. The DB-side failure
+// counter (db.TGCodeMaxFails) is the hard bound across all chats;
+// this limiter is the per-chat brake on top of it.
+func (s *Server) tgCodeLimit() *loginLimiter {
+	s.tgCodeMu.Lock()
+	defer s.tgCodeMu.Unlock()
+	if s.tgCodeLimiter == nil {
+		s.tgCodeLimiter = newLoginLimiter()
+	}
+	return s.tgCodeLimiter
+}
+
+// tgGuessIsNew reports whether this (chat, guess) pair is the
+// first counted occurrence inside a code's TTL, and records it.
+// Entries are swept opportunistically once the map grows, in the
+// login limiter's style; an entry that outlives the TTL simply
+// counts again, which is the safe direction.
+func (s *Server) tgGuessIsNew(chatID int64, code string) bool {
+	key := strconv.FormatInt(chatID, 10) + "|" + code
+	now := time.Now()
+	s.tgGuessMu.Lock()
+	defer s.tgGuessMu.Unlock()
+	if s.tgGuessSeen == nil {
+		s.tgGuessSeen = map[string]time.Time{}
+	}
+	if t, ok := s.tgGuessSeen[key]; ok && now.Sub(t) < tgBindTTL {
+		return false
+	}
+	s.tgGuessSeen[key] = now
+	if len(s.tgGuessSeen) > 512 {
+		for k, t := range s.tgGuessSeen {
+			if now.Sub(t) >= tgBindTTL {
+				delete(s.tgGuessSeen, k)
+			}
+		}
+	}
+	return true
+}
+
 func (s *Server) tgApplyCode(chatID int64, code string) {
 	code = tgNormalizeBindCode(code)
 	if code == "" {
 		s.tgReply(chatID, tgOpenHint)
+		return
+	}
+	if !s.tgCodeLimit().Allow("tg:" + strconv.FormatInt(chatID, 10)) {
+		s.tgReply(chatID, "尝试次数太多了，过几分钟再试。")
 		return
 	}
 	userID, kind, msg, err := db.TakeTGCode(s.DB, code, time.Now().Unix())
@@ -284,6 +331,14 @@ func (s *Server) tgApplyCode(chatID int64, code string) {
 	}
 	if userID == 0 {
 		if msg == "绑定码不对" {
+			// S-01: distinct wrong guesses count toward voiding
+			// outstanding codes (db.NoteTGCodeWrongGuess). The
+			// same guess resubmitted by the same chat — a stale
+			// /start payload tapped repeatedly — counts once, so
+			// fumbling can never burn the live code.
+			if s.tgGuessIsNew(chatID, code) {
+				_ = db.NoteTGCodeWrongGuess(s.DB, time.Now().Unix())
+			}
 			msg = tgBindMismatch
 		}
 		s.tgReply(chatID, msg)

@@ -1,10 +1,12 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,18 +24,19 @@ import (
 // makes so tests can assert on expiries, route approvals and policy
 // writes.
 type fakeHeadscale struct {
-	mu        sync.Mutex
-	users     []headscale.User
-	nodes     []headscale.Node
-	nextUID   int64
-	nextNID   int64
-	keySeq    int
-	expired   []string
-	deleted   []string
-	approved  map[string][]string
-	policy    string
-	policySet int
-	authIDs   map[string]string // authId -> user name to register under
+	mu          sync.Mutex
+	users       []headscale.User
+	nodes       []headscale.Node
+	nextUID     int64
+	nextNID     int64
+	keySeq      int
+	expired     []string
+	expiredKeys []string
+	deleted     []string
+	approved    map[string][]string
+	policy      string
+	policySet   int
+	authIDs     map[string]string // authId -> user name to register under
 }
 
 func newFakeHeadscale(t *testing.T) (*fakeHeadscale, string) {
@@ -75,6 +78,14 @@ func newFakeHeadscale(t *testing.T) (*fakeHeadscale, string) {
 		write(w, map[string]any{"preAuthKey": k})
 	})
 	mux.HandleFunc("/api/v1/preauthkey/expire", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			User string `json:"user"`
+			Key  string `json:"key"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.expiredKeys = append(f.expiredKeys, body.Key)
+		f.mu.Unlock()
 		write(w, map[string]any{})
 	})
 	mux.HandleFunc("/api/v1/node", func(w http.ResponseWriter, r *http.Request) {
@@ -262,7 +273,7 @@ func (f *fakeHeadscale) addDeviceNode(userName, name, nodeKey string, lastSeen t
 	n := headscale.Node{ID: headscale.ID(strconv.FormatInt(f.nextNID, 10)), Name: name, GivenName: name,
 		User: headscale.User{Name: userName}, NodeKey: nodeKey,
 		Online: true, IPAddresses: []string{"100.64.0.55"},
-		LastSeen: lastSeen.UTC().Format(time.RFC3339),
+		LastSeen:  lastSeen.UTC().Format(time.RFC3339),
 		CreatedAt: lastSeen.UTC().Format(time.RFC3339), RegisterMethod: "authkey"}
 	f.nextNID++
 	f.nodes = append(f.nodes, n)
@@ -452,6 +463,79 @@ func TestTSAccountingAttributionAndReset(t *testing.T) {
 	}
 }
 
+// S-04 (weekly scan 2026-12-21): cursors persist, so a panel
+// restart resumes billing from the last committed frame — downtime
+// growth bills once, re-delivery bills nothing, and a pending
+// counter-reset confirmation survives the restart too.
+func TestTSAccountingSurvivesPanelRestart(t *testing.T) {
+	f := newTSFixture(t)
+	if err := db.UpsertTSDevice(f.s.DB, &db.TSDevice{
+		UserID: f.user.ID, HSNodeID: "2001", NodeKey: "nodekey:dev1",
+		Name: "phone", TailnetIP: "100.64.0.55", Online: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	peers := func(rx, tx int64) []wsproto.TSPeerStat {
+		return []wsproto.TSPeerStat{{NodeID: "2001", PublicKey: "nodekey:dev1", Rx: rx, Tx: tx}}
+	}
+	used := func() (int64, int64) {
+		u, _ := db.GetUser(f.s.DB, f.user.ID)
+		return u.UsedUp, u.UsedDown
+	}
+	// Process 1: baseline, then a billed delta.
+	if err := f.s.Hub.applyTSPeers(f.srv.ID, peers(1000, 2000)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.Hub.applyTSPeers(f.srv.ID, peers(1500, 2600)); err != nil {
+		t.Fatal(err)
+	}
+	if up, down := used(); up != 500 || down != 600 {
+		t.Fatalf("pre-restart billed up=%d down=%d, want 500/600", up, down)
+	}
+	// Restart (new Hub, same DB). The device kept moving traffic
+	// during the downtime: (1500,2600) -> (2500,4600). The first
+	// frame after the restart must bill that whole delta — this is
+	// the traffic the in-memory cursor used to drop.
+	h2 := NewHub(f.s.DB)
+	if err := h2.applyTSPeers(f.srv.ID, peers(2500, 4600)); err != nil {
+		t.Fatal(err)
+	}
+	if up, down := used(); up != 1500 || down != 2600 {
+		t.Fatalf("downtime delta billed up=%d down=%d, want 1500/2600", up, down)
+	}
+	// Re-delivering the identical frame (lost ack) bills nothing.
+	if err := h2.applyTSPeers(f.srv.ID, peers(2500, 4600)); err != nil {
+		t.Fatal(err)
+	}
+	if up, down := used(); up != 1500 || down != 2600 {
+		t.Fatalf("re-delivery double-billed up=%d down=%d", up, down)
+	}
+	// Second restart: only the new growth bills.
+	h3 := NewHub(f.s.DB)
+	if err := h3.applyTSPeers(f.srv.ID, peers(2600, 4700)); err != nil {
+		t.Fatal(err)
+	}
+	if up, down := used(); up != 1600 || down != 2700 {
+		t.Fatalf("second restart billed up=%d down=%d, want 1600/2700", up, down)
+	}
+	// A counter drop seen just before a restart keeps its pending
+	// reset state across it: the confirming frame on the new
+	// process bills growth since the first low reading.
+	if err := h3.applyTSPeers(f.srv.ID, peers(10, 20)); err != nil {
+		t.Fatal(err)
+	}
+	if up, down := used(); up != 1600 || down != 2700 {
+		t.Fatalf("low frame billed up=%d down=%d", up, down)
+	}
+	h4 := NewHub(f.s.DB)
+	if err := h4.applyTSPeers(f.srv.ID, peers(60, 120)); err != nil {
+		t.Fatal(err)
+	}
+	if up, down := used(); up != 1650 || down != 2800 {
+		t.Fatalf("post-restart reset growth billed up=%d down=%d, want 1650/2800", up, down)
+	}
+}
+
 func TestTSRegisterAuthIDFlow(t *testing.T) {
 	f := newTSFixture(t)
 	name := corecfg.TSHeadscaleUserName(f.user.ID)
@@ -501,5 +585,177 @@ func TestTSPolicyDocEmptyGroupIsArray(t *testing.T) {
 	doc = tsPolicyDoc([]string{"u7", "u3"})
 	if !strings.Contains(doc, `"group:ts-users":["u3@","u7@"]`) {
 		t.Fatalf("members must be sorted with @ suffix: %s", doc)
+	}
+}
+
+// S-08 (weekly scan 2026-12-21): the portal reset revokes the
+// desktop key on Headscale and clears the local copy; re-issuing
+// afterwards mints a NEW key; a user with no key gets a clear
+// refusal instead of a fake success.
+func TestTSResetDesktopKey(t *testing.T) {
+	f := newTSFixture(t)
+	call := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/me/tailscale/desktop-key/reset", nil)
+		req = req.WithContext(withUser(req.Context(), f.user))
+		rec := httptest.NewRecorder()
+		f.s.handleMeTSResetDesktopKey(rec, req)
+		return rec
+	}
+	// No key yet: refused, nothing to reset.
+	if rec := call(); rec.Code != http.StatusBadRequest {
+		t.Fatalf("reset without key: %d %s", rec.Code, rec.Body.String())
+	}
+	// Issue a key through the real path.
+	c := hsClient(f.s.DB)
+	key1, _, err := f.s.issueTSDesktopKey(context.Background(), c, f.user.ID)
+	if err != nil || key1 == "" {
+		t.Fatalf("issue: %v", err)
+	}
+	// Reset: Headscale is told to expire exactly that key, and the
+	// local copy is cleared.
+	if rec := call(); rec.Code != http.StatusOK {
+		t.Fatalf("reset: %d %s", rec.Code, rec.Body.String())
+	}
+	f.hs.mu.Lock()
+	expired := append([]string{}, f.hs.expiredKeys...)
+	f.hs.mu.Unlock()
+	if len(expired) != 1 || expired[0] != key1 {
+		t.Fatalf("headscale expired keys = %v, want [%s]", expired, key1)
+	}
+	row, _ := db.GetTSUser(f.s.DB, f.user.ID)
+	if row == nil || row.DesktopKey != "" || row.DesktopKeyExp != 0 {
+		t.Fatalf("local key not cleared: %+v", row)
+	}
+	// The portal payload no longer reports a key.
+	if p := f.s.tsPortalPayload(f.user); p["key_set"] != false {
+		t.Fatalf("payload key_set = %v after reset", p["key_set"])
+	}
+	// Re-issuing mints a different key (the fake sequences keys).
+	key2, _, err := f.s.issueTSDesktopKey(context.Background(), c, f.user.ID)
+	if err != nil || key2 == "" || key2 == key1 {
+		t.Fatalf("re-issue: key2=%q err=%v", key2, err)
+	}
+}
+
+// S-04 restart drill on a real file DB: the panel process dies
+// (DB closed, Hub discarded) and a fresh process reopens the same
+// file. Known traffic before the restart plus known growth during
+// the "downtime" must land as exactly their sum — no double count,
+// no dropped downtime bytes. Counters are fed directly, so the
+// expected sums are exact (no source-parsing deviation band).
+func TestTSAccountingRestartDrillFileDB(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.db")
+	peers := func(rx, tx int64) []wsproto.TSPeerStat {
+		return []wsproto.TSPeerStat{{NodeID: "2001", PublicKey: "nodekey:dev1", Rx: rx, Tx: tx}}
+	}
+
+	// Process 1: provision, baseline, one billed delta, then die.
+	d1, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := db.RandomHex(8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := db.CreateServer(d1, "exit1", "203.0.113.10", tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := db.CreateInbound(d1, &db.Inbound{
+		ServerID: srv.ID, Name: "ts-us", Profile: corecfg.ProfileTailscale,
+		Protocol: "tailscale", Network: "udp", Security: "none", Core: "tailscale",
+		Listen: "0.0.0.0", Port: corecfg.TSDefaultPort, Enabled: true,
+		Settings: `{"hostname":"exit-a"}`, LineKind: "direct",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := HashPassword("alice12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := db.CreateUser(d1, "alice", hash, "user", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := db.CreatePackage(d1, "tspack", 0, 30, 1, "oneway")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetPackageInbounds(d1, pkg.ID, []int64{in.ID}, []float64{1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.BindUserPackage(d1, u.ID, pkg.ID, time.Now().Add(30*24*time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := db.GetUser(d1, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := corecfg.ProvisionUser(d1, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertTSDevice(d1, &db.TSDevice{
+		UserID: u.ID, HSNodeID: "2001", NodeKey: "nodekey:dev1",
+		Name: "phone", TailnetIP: "100.64.0.55", Online: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h1 := NewHub(d1)
+	if err := h1.applyTSPeers(srv.ID, peers(1000, 2000)); err != nil {
+		t.Fatal(err)
+	}
+	if err := h1.applyTSPeers(srv.ID, peers(1500, 2600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := d1.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Process 2: the device accrued (1000, 2000) more during the
+	// downtime. First frame after reopening must bill exactly the
+	// pre-restart delta plus the downtime growth: totals go from
+	// (500, 600) to (1500, 2600).
+	d2, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h2 := NewHub(d2)
+	if err := h2.applyTSPeers(srv.ID, peers(2500, 4600)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetUser(d2, u.ID)
+	if err != nil || got == nil {
+		t.Fatalf("user: %v %v", got, err)
+	}
+	if got.UsedUp != 1500 || got.UsedDown != 2600 {
+		t.Fatalf("after restart billed up=%d down=%d, want 1500/2600 (500+1000 / 600+2000)", got.UsedUp, got.UsedDown)
+	}
+	// Re-delivery of the same frame bills nothing.
+	if err := h2.applyTSPeers(srv.ID, peers(2500, 4600)); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = db.GetUser(d2, u.ID)
+	if got.UsedUp != 1500 || got.UsedDown != 2600 {
+		t.Fatalf("re-delivery double-billed up=%d down=%d", got.UsedUp, got.UsedDown)
+	}
+	if err := d2.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Process 3: a second restart bills only fresh growth.
+	d3, err := db.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d3.Close()
+	h3 := NewHub(d3)
+	if err := h3.applyTSPeers(srv.ID, peers(2600, 4700)); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = db.GetUser(d3, u.ID)
+	if got.UsedUp != 1600 || got.UsedDown != 2700 {
+		t.Fatalf("second restart billed up=%d down=%d, want 1600/2700", got.UsedUp, got.UsedDown)
 	}
 }

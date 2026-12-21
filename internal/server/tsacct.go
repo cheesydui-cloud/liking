@@ -1,6 +1,7 @@
 package server
 
 import (
+	"log"
 	"strconv"
 	"time"
 
@@ -23,17 +24,58 @@ import (
 // admin status view — the v0.13.0 rule (no exclusion claiming) holds
 // here without exception.
 //
-// One deliberate difference from WG: no catch-up on first sight. WG
-// can reconcile a first reading against the client's billed totals
-// because one client has exactly one peer; a Tailscale client can
-// have several devices whose counters sum to the same totals, so a
-// first reading cannot be split without guessing. First sight is a
-// baseline; the under-count is bounded by the traffic between a
-// panel restart and the first frame (one stats tick), and it errs
-// in the user's favour.
+// One deliberate difference from WG: no catch-up on a device's
+// first-ever sighting. WG can reconcile a first reading against the
+// client's billed totals because one client has exactly one peer; a
+// Tailscale client can have several devices whose counters sum to
+// the same totals, so a first reading cannot be split without
+// guessing. First sight is a baseline.
+//
+// Panel restarts are NOT first sightings (weekly scan 2026-12-21
+// S-04): cursors persist in ts_cursors (migration 0039) and are
+// committed in the same transaction as the traffic batch they
+// produced (db.CommitTSBilling), so after a restart billing resumes
+// from the last committed cursor and the downtime traffic is billed
+// by the first frame that arrives — attributed to that arrival day,
+// the same caliber as late samples elsewhere (T-06). The only bytes
+// still unrecoverable are a tailscaled counter reset that happens
+// entirely inside the downtime: the pre-reset tail is gone from the
+// counter itself, exactly as with WG kernel counters.
 
 func tsCursorKey(serverID, deviceID int64) string {
 	return "ts:" + strconv.FormatInt(serverID, 10) + ":" + strconv.FormatInt(deviceID, 10)
+}
+
+// ensureTSCursorsLocked merges the persisted cursors into the
+// in-memory map once per process. Rows only fill keys this process
+// has not already advanced (at startup the map is empty; the guard
+// is for safety, not a merge policy). Caller holds tsMu.
+func (h *Hub) ensureTSCursorsLocked() {
+	if h.tsCursorLoaded {
+		return
+	}
+	h.tsCursorLoaded = true
+	rows, err := db.LoadTSCursors(h.DB)
+	if err != nil {
+		// Billing falls back to in-memory behaviour for this
+		// process (first sight = baseline); the next restart gets
+		// another chance to load. Never block billing on it.
+		log.Printf("hub: load tailscale cursors: %v", err)
+		return
+	}
+	if h.tsCursor == nil {
+		h.tsCursor = map[string]wgCursor{}
+	}
+	for _, r := range rows {
+		key := tsCursorKey(r.ServerID, r.DeviceID)
+		if _, ok := h.tsCursor[key]; ok {
+			continue
+		}
+		h.tsCursor[key] = wgCursor{
+			rx: r.Rx, tx: r.Tx, have: true,
+			pendingReset: r.PendingReset, pendingRx: r.PendingRx, pendingTx: r.PendingTx,
+		}
+	}
 }
 
 func (h *Hub) tsDeviceForPeer(p wsproto.TSPeerStat) *db.TSDevice {
@@ -128,12 +170,14 @@ func (h *Hub) applyTSPeers(serverID int64, peers []wsproto.TSPeerStat) error {
 
 	type bill struct {
 		client   *db.Client
+		deviceID int64
 		up, down int64
 		live     bool
 		key      string
 		next     wgCursor
 	}
 	h.tsMu.Lock()
+	h.ensureTSCursorsLocked()
 	snap := map[string]wgCursor{}
 	for _, r := range found {
 		key := tsCursorKey(serverID, r.device.ID)
@@ -147,13 +191,15 @@ func (h *Hub) applyTSPeers(serverID int64, peers []wsproto.TSPeerStat) error {
 	for _, r := range found {
 		key := tsCursorKey(serverID, r.device.ID)
 		cur := snap[key]
-		// First sight: baseline only (see the file header). wgStep
-		// with catch-up 0 does exactly that.
+		// First-ever sight: baseline only (see the file header).
+		// wgStep with catch-up 0 does exactly that. A device with a
+		// persisted cursor is not first sight — its downtime growth
+		// bills as the delta.
 		next, up, down, live := wgStep(cur, r.peer.Rx, r.peer.Tx, 0, 0)
 		if up == 0 && down == 0 && next == cur {
 			continue
 		}
-		bills = append(bills, bill{client: r.client, up: up, down: down, live: live, key: key, next: next})
+		bills = append(bills, bill{client: r.client, deviceID: r.device.ID, up: up, down: down, live: live, key: key, next: next})
 	}
 	if len(bills) == 0 {
 		return nil
@@ -179,11 +225,23 @@ func (h *Hub) applyTSPeers(serverID int64, peers []wsproto.TSPeerStat) error {
 	}
 	asm := assembleTrafficWrites(h.DB, asmInputs, false)
 	save = append(save, asmBills...)
-	if len(asm.Items) > 0 {
-		if err := db.AddTrafficBatch(h.DB, day, asm.Items); err != nil {
-			h.noteTrafficWriteFailure("tailscale", err)
-			return err
-		}
+	// Traffic and the cursor positions it produced commit in ONE
+	// transaction (S-04): on failure neither lands, the in-memory
+	// cursors stay put, and the same deltas are recomputed next
+	// frame — the same discipline applyWGPeers keeps in memory,
+	// extended across process restarts.
+	var states []db.TSCursor
+	for _, b := range save {
+		states = append(states, db.TSCursor{
+			ServerID: serverID, DeviceID: b.deviceID,
+			Rx: b.next.rx, Tx: b.next.tx,
+			PendingReset: b.next.pendingReset,
+			PendingRx:    b.next.pendingRx, PendingTx: b.next.pendingTx,
+		})
+	}
+	if err := db.CommitTSBilling(h.DB, day, asm.Items, states); err != nil {
+		h.noteTrafficWriteFailure("tailscale", err)
+		return err
 	}
 	h.tsMu.Lock()
 	if h.tsCursor == nil {

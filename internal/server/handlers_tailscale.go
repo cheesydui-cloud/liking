@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -126,10 +127,53 @@ func (s *Server) handleMeTSDesktopKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonOK(w, map[string]any{
-		"key":       key,
+		"key":        key,
 		"expires_at": exp,
-		"command":   fmt.Sprintf("tailscale up --login-server %s --authkey %s", headscaleURL(s.DB), key),
+		"command":    fmt.Sprintf("tailscale up --login-server %s --authkey %s", headscaleURL(s.DB), key),
 	})
+}
+
+// handleMeTSResetDesktopKey revokes the caller's desktop pre-auth
+// key (weekly scan 2026-12-21 S-08). The key is reusable for 7
+// days, so a leaked join command is a standing credential; this is
+// the user's stop-loss. Unlike the entitlement-loss path (best
+// effort, nobody is watching), a failure to expire on Headscale is
+// reported and the local copy is KEPT, so the user can retry —
+// clearing it locally while it stays valid upstream would hide a
+// live credential. Expiring a pre-auth key does not disconnect
+// devices that already registered with it; those are removed in
+// the device list (the portal copy says so).
+func (s *Server) handleMeTSResetDesktopKey(w http.ResponseWriter, r *http.Request) {
+	u := userFromCtx(r.Context())
+	if u == nil {
+		jsonErr(w, http.StatusUnauthorized, "未登录")
+		return
+	}
+	row, err := db.GetTSUser(s.DB, u.ID)
+	if err != nil || row == nil || row.DesktopKey == "" {
+		jsonErr(w, http.StatusBadRequest, "你还没有桌面密钥，不需要重置")
+		return
+	}
+	c := hsClient(s.DB)
+	if c == nil {
+		jsonErr(w, http.StatusBadRequest, "管理员还没配置 Tailscale 控制端")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if err := c.ExpirePreAuthKey(ctx, headscale.ID(strconv.FormatInt(row.HSUserID, 10)), row.DesktopKey); err != nil {
+		if he, ok := err.(*headscale.Error); !ok || he.Status != http.StatusNotFound {
+			jsonErr(w, http.StatusBadGateway, "作废失败，旧密钥仍然有效，请重试: "+err.Error())
+			return
+		}
+	}
+	row.DesktopKey = ""
+	row.DesktopKeyExp = 0
+	if err := db.UpsertTSUser(s.DB, row); err != nil {
+		jsonErr(w, http.StatusInternalServerError, "本地记录清除失败，请重试")
+		return
+	}
+	jsonOK(w, map[string]any{"ok": true})
 }
 
 // tsRegisterDevice approves one interactive registration for a user.
