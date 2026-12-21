@@ -19,13 +19,22 @@ const PATTERN_REASONS = [
 
 export function alertCardParts(item) {
   const text = String(item?.text || '').trim()
-  const to = item?.to || '/servers'
+  const baseTo = item?.to || '/servers'
   const fault = item?.kind === 'danger'
   let scope = '实例'
-  if (to.startsWith('/users')) scope = '用户'
-  else if (to.startsWith('/settings')) scope = '证书'
+  if (baseTo.startsWith('/users')) scope = '用户'
+  else if (baseTo.startsWith('/settings')) scope = '证书'
   const split = splitAlert(text)
   if (split.more) scope = '更多'
+  // 后端带了对象 id（ref）时把链接升级为卡片直达：用户页 ?focus=、实例页
+  // ?focus-server=（与 ⌘K 同一套焦点定位）；没有 ref（老后端/证书/溢出汇总）
+  // 就保持原来的列表页链接。
+  const ref = Number(item?.ref) || 0
+  let to = baseTo
+  if (ref > 0 && !split.more) {
+    if (baseTo === '/users') to = `/users?focus=${ref}`
+    else if (baseTo === '/servers') to = `/servers?focus-server=${ref}`
+  }
   return {
     scope,
     name: split.name || text,
@@ -33,6 +42,7 @@ export function alertCardParts(item) {
     tone: fault ? '严重' : '注意',
     fault,
     to,
+    ref,
     text,
   }
 }

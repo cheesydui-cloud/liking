@@ -16,19 +16,19 @@ func TestDashboardAlertsQuotaAndExpiry(t *testing.T) {
 	defer d.Close()
 	now := time.Now().Unix()
 	items, _ := dashboardAlerts(d, []*db.Server{
-		{Name: "hk", TrafficLimit: 1000, UsedUp: 850, UsedDown: 0},
-		{Name: "jp", TrafficLimit: 100, UsedUp: 100, OverQuota: true},
-		{Name: "us", ExpiresAt: now - 60},
-		{Name: "sg", ExpiresAt: now + 3*86400},
-		{Name: "de", Online: 0, LastSeen: now - 120},
-		{Name: "new", Online: 0, LastSeen: 0},
+		{ID: 11, Name: "hk", TrafficLimit: 1000, UsedUp: 850, UsedDown: 0},
+		{ID: 12, Name: "jp", TrafficLimit: 100, UsedUp: 100, OverQuota: true},
+		{ID: 13, Name: "us", ExpiresAt: now - 60},
+		{ID: 14, Name: "sg", ExpiresAt: now + 3*86400},
+		{ID: 15, Name: "de", Online: 0, LastSeen: now - 120},
+		{ID: 16, Name: "new", Online: 0, LastSeen: 0},
 	}, []*db.User{
-		{Username: "alice", Role: "user", Enabled: true, QuotaRatio: 90},
-		{Username: "bob", Role: "user", Enabled: true, QuotaRatio: 100},
-		{Username: "carol", Role: "user", Enabled: true, ExpiresAt: now - 10},
-		{Username: "dave", Role: "user", Enabled: true, ExpiresAt: now + 2*86400},
-		{Username: "erin", Role: "user", Enabled: false, QuotaRatio: 100, ExpiresAt: now - 10},
-		{Username: "admin", Role: "admin", Enabled: true, QuotaRatio: 100},
+		{ID: 21, Username: "alice", Role: "user", Enabled: true, QuotaRatio: 90},
+		{ID: 22, Username: "bob", Role: "user", Enabled: true, QuotaRatio: 100},
+		{ID: 23, Username: "carol", Role: "user", Enabled: true, ExpiresAt: now - 10},
+		{ID: 24, Username: "dave", Role: "user", Enabled: true, ExpiresAt: now + 2*86400},
+		{ID: 25, Username: "erin", Role: "user", Enabled: false, QuotaRatio: 100, ExpiresAt: now - 10},
+		{ID: 26, Username: "admin", Role: "admin", Enabled: true, QuotaRatio: 100},
 	})
 	want := []struct {
 		sub  string
@@ -61,6 +61,24 @@ func TestDashboardAlertsQuotaAndExpiry(t *testing.T) {
 	}
 	if items[0].Kind != "danger" {
 		t.Fatalf("danger should be first %+v", items[0])
+	}
+	// Ref 必须带出对象 id，前端靠它把告警点成卡片直达链接。
+	wantRef := map[string]int64{
+		"hk 流量已用 85%":  11,
+		"jp 已达流量上限":    12,
+		"us 已到期":       13,
+		"de 离线":        15,
+		"alice 流量已用":   21,
+		"bob 流量已用尽":    22,
+		"carol 已到期":    23,
+		"dave 将于":      24,
+	}
+	for _, it := range items {
+		for sub, ref := range wantRef {
+			if strings.Contains(it.Text, sub) && it.Ref != ref {
+				t.Fatalf("alert %q ref=%d want %d", it.Text, it.Ref, ref)
+			}
+		}
 	}
 }
 

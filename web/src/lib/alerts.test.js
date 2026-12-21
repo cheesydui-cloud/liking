@@ -33,3 +33,24 @@ test('alert cards split name and reason', () => {
   assert.equal(more.name, '还有 3 条报警')
   assert.equal(more.reason, '查看其余')
 })
+
+test('alert cards build focus deep links from ref', () => {
+  const user = alertCardParts({ text: 'ophuij 已到期', to: '/users', kind: 'danger', ref: 42 })
+  assert.equal(user.to, '/users?focus=42')
+  assert.equal(user.ref, 42)
+
+  const server = alertCardParts({ text: 'de 离线', to: '/servers', kind: 'warn', ref: 7 })
+  assert.equal(server.to, '/servers?focus-server=7')
+
+  // 无 ref（老后端）保持原链接
+  const plain = alertCardParts({ text: 'bob 流量已用尽', to: '/users', kind: 'danger' })
+  assert.equal(plain.to, '/users')
+
+  // 证书告警不带 ref、不拼焦点参数
+  const cert = alertCardParts({ text: '证书 主域名 已过期', to: '/settings?tab=certs', kind: 'danger' })
+  assert.equal(cert.to, '/settings?tab=certs')
+
+  // 溢出汇总条即使带 ref 也不直达单卡
+  const more = alertCardParts({ text: '还有 3 条报警', to: '/users', kind: 'warn', ref: 9 })
+  assert.equal(more.to, '/users')
+})

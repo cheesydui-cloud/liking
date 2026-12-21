@@ -100,10 +100,12 @@ export default function Servers() {
   const [cfErr, setCfErr] = useState('')
   const [cfPick, setCfPick] = useState('')
   const [cfFilter, setCfFilter] = useState('')
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
   const focusServerId = searchParams.get('focus-server') || ''
   const [flashServerId, setFlashServerId] = useState('')
+  // 本页首次新鲜加载是否完成（缓存 list 可能过期，判定「实例不存在」要等它）
+  const [loadedOnce, setLoadedOnce] = useState(false)
   const focusDoneRef = useRef('')
   const flashTimerRef = useRef(0)
   const [q, setQ] = useState(() => searchParams.get('q') || '')
@@ -142,11 +144,13 @@ export default function Servers() {
       setIns(putList('inbounds', asArray(b.inbounds), g))
       setLoadErr('')
       setReady(true)
+      setLoadedOnce(true)
     } catch (e) {
       if (seq !== listSeq.current) return
       setLoadErr(e.message || '加载失败')
       toast(e.message, 'error')
       setReady(true)
+      setLoadedOnce(true)
     }
   }
   loadRef.current = load
@@ -230,18 +234,49 @@ export default function Servers() {
     }
   }, [location.key, focusServerId])
 
-  // ⌘K 焦点定位：?focus-server=<id>，列表就绪后滚动到卡片并临时高亮
+  // ⌘K / 告警焦点定位：?focus-server=<id>，列表就绪后滚动到卡片并临时高亮；
+  // 定位完成后把参数从地址栏清掉，刷新不再重复触发。
   useEffect(() => {
     if (!focusServerId || !ready) return
     if (focusDoneRef.current === String(focusServerId)) return
+    const clearFocusParam = () => {
+      const next = new URLSearchParams(searchParams)
+      next.delete('focus-server')
+      setSearchParams(next, { replace: true })
+    }
+    const target = list.find(x => String(x.id) === String(focusServerId))
+    if (!target) {
+      // 缓存 list 可能还没刷新：等首次新鲜加载回来再下「不存在」的结论
+      if (!loadedOnce) return
+      focusDoneRef.current = String(focusServerId)
+      toast('该实例不存在或已被删除', 'error')
+      clearFocusParam()
+      return
+    }
     const el = document.getElementById(`server-card-${focusServerId}`)
-    if (!el) return
+    if (!el) {
+      // 目标被搜索/状态筛选挡住时先清筛选，visible 更新后本 effect 再跑一次完成定位
+      if (q || statusFilter) { setQ(''); setStatusFilter('') }
+      return
+    }
     focusDoneRef.current = String(focusServerId)
     setFlashServerId(String(focusServerId))
-    requestAnimationFrame(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+    // 滚动在 rAF 里重新按 id 取节点：列表新鲜数据回来会重渲染换节点，旧引用
+    // 会让 scrollIntoView 静默落空；350ms 后仍不在视口内则瞬时滚动补一次。
+    requestAnimationFrame(() => {
+      const el2 = document.getElementById(`server-card-${focusServerId}`)
+      if (el2) el2.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    })
+    setTimeout(() => {
+      const el2 = document.getElementById(`server-card-${focusServerId}`)
+      if (!el2) return
+      const r = el2.getBoundingClientRect()
+      if (r.top < 0 || r.bottom > window.innerHeight) el2.scrollIntoView({ block: 'center' })
+    }, 350)
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
     flashTimerRef.current = setTimeout(() => setFlashServerId(''), 2400)
-  }, [focusServerId, ready, list, location.key])
+    clearFocusParam()
+  }, [focusServerId, ready, list, location.key, loadedOnce, q, statusFilter])
 
   useEffect(() => () => { if (flashTimerRef.current) clearTimeout(flashTimerRef.current) }, [])
 

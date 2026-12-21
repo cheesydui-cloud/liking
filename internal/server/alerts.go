@@ -22,6 +22,11 @@ type dashAlert struct {
 	Text string `json:"text"`
 	To   string `json:"to,omitempty"`
 	Kind string `json:"kind,omitempty"`
+	// Ref is the object id the alert is about (user id for /users alerts,
+	// server id for /servers alerts, 0 when not applicable, e.g. certs).
+	// The dashboard turns it into a focus deep link so clicking an alert
+	// lands on the object's card instead of just the list page.
+	Ref int64 `json:"ref,omitempty"`
 }
 
 func dashboardAlerts(d *sql.DB, servers []*db.Server, users []*db.User) ([]dashAlert, []string) {
@@ -31,8 +36,8 @@ func dashboardAlerts(d *sql.DB, servers []*db.Server, users []*db.User) ([]dashA
 	}
 	nowUnix := now.Unix()
 	var items []dashAlert
-	push := func(text, to, kind string) {
-		items = append(items, dashAlert{Text: text, To: to, Kind: kind})
+	push := func(text, to, kind string, ref int64) {
+		items = append(items, dashAlert{Text: text, To: to, Kind: kind, Ref: ref})
 	}
 
 	for _, x := range servers {
@@ -40,38 +45,38 @@ func dashboardAlerts(d *sql.DB, servers []*db.Server, users []*db.User) ([]dashA
 			continue
 		}
 		if x.LastError != "" {
-			push(x.Name+" 下发失败", "/servers", "danger")
+			push(x.Name+" 下发失败", "/servers", "danger", x.ID)
 		}
 		used := x.UsedUp + x.UsedDown
 		if x.TrafficLimit > 0 {
 			pct := quotaPct(used, x.TrafficLimit)
 			if x.OverQuota || used >= x.TrafficLimit {
-				push(x.Name+" 已达流量上限，节点已停用", "/servers", "danger")
+				push(x.Name+" 已达流量上限，节点已停用", "/servers", "danger", x.ID)
 			} else if pct >= alertTrafficWarn {
-				push(x.Name+" 流量已用 "+strconv.Itoa(pct)+"%", "/servers", "warn")
+				push(x.Name+" 流量已用 "+strconv.Itoa(pct)+"%", "/servers", "warn", x.ID)
 			}
 		}
 		if x.ExpiresAt > 0 {
 			if x.ExpiresAt < nowUnix {
-				push(x.Name+" 已到期", "/servers", "danger")
+				push(x.Name+" 已到期", "/servers", "danger", x.ID)
 			} else if left := daysUntil(now, x.ExpiresAt); left <= alertExpireSoonDays {
-				push(x.Name+" "+expireSoonText(left), "/servers", "warn")
+				push(x.Name+" "+expireSoonText(left), "/servers", "warn", x.ID)
 			}
 		}
 		if x.Online != 1 && x.LastSeen > 0 {
-			push(x.Name+" 离线", "/servers", "warn")
+			push(x.Name+" 离线", "/servers", "warn", x.ID)
 		}
 		if x.NeedsReinstall {
-			push(x.Name+" Agent 太旧，请用安装命令重装", "/servers", "warn")
+			push(x.Name+" Agent 太旧，请用安装命令重装", "/servers", "warn", x.ID)
 		} else if x.NeedsUpgrade {
-			push(x.Name+" Agent 可升级到 "+version.Version, "/servers", "warn")
+			push(x.Name+" Agent 可升级到 "+version.Version, "/servers", "warn", x.ID)
 		}
 		if x.DiskTotal > 0 && x.DiskFree*100/x.DiskTotal < alertDiskWarnPct {
 			left := x.DiskFree * 100 / x.DiskTotal
 			if left < 0 {
 				left = 0
 			}
-			push(x.Name+" 磁盘剩余 "+strconv.FormatInt(left, 10)+"%", "/servers", "warn")
+			push(x.Name+" 磁盘剩余 "+strconv.FormatInt(left, 10)+"%", "/servers", "warn", x.ID)
 		}
 	}
 
@@ -80,16 +85,16 @@ func dashboardAlerts(d *sql.DB, servers []*db.Server, users []*db.User) ([]dashA
 			continue
 		}
 		if u.QuotaRatio >= 100 {
-			push(u.Username+" 流量已用尽", "/users", "danger")
+			push(u.Username+" 流量已用尽", "/users", "danger", u.ID)
 		} else if u.QuotaRatio >= alertTrafficWarn {
-			push(u.Username+" 流量已用 "+strconv.Itoa(u.QuotaRatio)+"%", "/users", "warn")
+			push(u.Username+" 流量已用 "+strconv.Itoa(u.QuotaRatio)+"%", "/users", "warn", u.ID)
 		}
 		exp := soonerExpiry(u.ExpiresAt, u.PkgExpires)
 		if exp > 0 {
 			if exp < nowUnix {
-				push(u.Username+" 已到期", "/users", "danger")
+				push(u.Username+" 已到期", "/users", "danger", u.ID)
 			} else if left := daysUntil(now, exp); left <= alertExpireSoonDays {
-				push(u.Username+" "+expireSoonText(left), "/users", "warn")
+				push(u.Username+" "+expireSoonText(left), "/users", "warn", u.ID)
 			}
 		}
 	}
@@ -101,9 +106,9 @@ func dashboardAlerts(d *sql.DB, servers []*db.Server, users []*db.User) ([]dashA
 				continue
 			}
 			if c.ExpiresAt < nowUnix {
-				push("证书 "+c.Name+" 已过期", "/settings?tab=certs", "danger")
+				push("证书 "+c.Name+" 已过期", "/settings?tab=certs", "danger", 0)
 			} else if c.ExpiresAt < nowUnix+alertCertSoonSec {
-				push("证书 "+c.Name+" 即将到期", "/settings?tab=certs", "warn")
+				push("证书 "+c.Name+" 即将到期", "/settings?tab=certs", "warn", 0)
 			}
 		}
 	}

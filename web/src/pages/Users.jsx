@@ -531,8 +531,14 @@ export default function Users() {
   const [trafficDetail, setTrafficDetail] = useState(null)
   const [usedEdit, setUsedEdit] = useState(null)
   const [usedBusy, setUsedBusy] = useState(false)
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
+  // 告警直达 ?focus=<id>：卡片高亮 id、已处理标记、本页首次新鲜加载完成标记
+  // （缓存 list 可能过期，判定「用户不存在」必须等首次 load() 回来之后）。
+  const [flashUserId, setFlashUserId] = useState('')
+  const focusDoneRef = useRef(null)
+  const flashTimerRef = useRef(0)
+  const [loadedOnce, setLoadedOnce] = useState(false)
   const [q, setQ] = useState(() => searchParams.get('q') || '')
   const [detailId, setDetailId] = useState(null)
   const [sortMode, setSortMode] = useState('manual')
@@ -588,11 +594,13 @@ export default function Users() {
       setPkgs(putList('packages', asArray(b.packages), g))
       setLoadErr('')
       setReady(true)
+      setLoadedOnce(true)
     } catch (e) {
       if (seq !== listSeq.current) return
       setLoadErr(e.message || '加载失败')
       toast(e.message, 'error')
       setReady(true)
+      setLoadedOnce(true)
     }
   }
   loadRef.current = load
@@ -1102,6 +1110,58 @@ export default function Users() {
     openParamHandled.current = mark
     openDetail(u)
   }, [searchParams, list, location.key])
+  // 告警直达：/users?focus=<id> 滚动到该用户卡片并高亮（与实例页 focus-server 同一套
+  // lk-focus-flash 口径）。已处理标记用 location.key+focus 组合，轮询刷新 list 不重复
+  // 触发；定位完成后把 focus 参数从地址栏清掉，刷新页面不会再滚一次。
+  // 滚动必须在 rAF 里重新按 id 取节点：列表新鲜数据回来会重渲染换节点，effect 里
+  // 抓到的旧节点引用若已被替换，scrollIntoView 会静默落空（实测教训）。350ms 后
+  // 若卡片仍不在视口内，再用瞬时滚动补一次。
+  const scrollToCardEl = (elId) => {
+    requestAnimationFrame(() => {
+      const el = document.getElementById(elId)
+      if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    })
+    setTimeout(() => {
+      const el = document.getElementById(elId)
+      if (!el) return
+      const r = el.getBoundingClientRect()
+      if (r.top < 0 || r.bottom > window.innerHeight) el.scrollIntoView({ block: 'center' })
+    }, 350)
+  }
+  useEffect(() => () => { if (flashTimerRef.current) clearTimeout(flashTimerRef.current) }, [])
+  useEffect(() => {
+    const focusId = searchParams.get('focus')
+    if (!focusId || !ready) return
+    const mark = `${location.key}:${focusId}`
+    if (focusDoneRef.current === mark) return
+    const clearFocusParam = () => {
+      const next = new URLSearchParams(searchParams)
+      next.delete('focus')
+      setSearchParams(next, { replace: true })
+    }
+    const target = list.find(x => String(x.id) === String(focusId))
+    if (!target || target.role === 'admin') {
+      // 缓存 list 可能还没刷新：等首次新鲜加载回来再下「不存在」的结论
+      if (!loadedOnce) return
+      focusDoneRef.current = mark
+      toast('该用户不存在或已被删除', 'error')
+      clearFocusParam()
+      return
+    }
+    // 目标被搜索/套餐/状态筛选挡住时先清筛选，rows 更新后本 effect 再跑一次完成定位
+    if (!rows.some(u => String(u.id) === String(focusId))) {
+      if (q || pkgFilter || statusFilter) { setQ(''); setPkgFilter(''); setStatusFilter('') }
+      return
+    }
+    const el = document.getElementById(`user-card-${focusId}`)
+    if (!el) return
+    focusDoneRef.current = mark
+    setFlashUserId(String(focusId))
+    scrollToCardEl(`user-card-${focusId}`)
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+    flashTimerRef.current = setTimeout(() => setFlashUserId(''), 2400)
+    clearFocusParam()
+  }, [searchParams, list, rows, ready, loadedOnce, location.key, q, pkgFilter, statusFilter])
   const batchPackage = async () => {
     const ids = [...selected]
     if (!ids.length || !batchPkg) return
@@ -1234,7 +1294,8 @@ export default function Users() {
             return (
               <article
                 key={u.id}
-                className="card uc-card"
+                id={`user-card-${u.id}`}
+                className={`card uc-card${String(u.id) === flashUserId ? ' lk-focus-flash' : ''}`}
                 style={{
                   '--acc': accColor,
                   background: disabled ? '#FAFAFB' : undefined,
