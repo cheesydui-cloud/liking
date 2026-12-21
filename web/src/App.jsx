@@ -2,22 +2,24 @@ import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { UserProvider, useUser, Layout } from './components/Layout'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { guardChunkImport } from './lib/chunkReload'
 // O-F2：路由级懒加载——页面全部改为 React.lazy 动态 import，首屏只下主 chunk，
 // 各页 chunk 在导航时按需加载；加载兜底统一走下方 Loading（配合 ErrorBoundary 不白屏）。
-const Login = lazy(() => import('./pages/Login'))
-const Dashboard = lazy(() => import('./pages/Dashboard'))
-const Servers = lazy(() => import('./pages/Servers'))
-const Nodes = lazy(() => import('./pages/Nodes'))
-const Users = lazy(() => import('./pages/Users'))
-const Packages = lazy(() => import('./pages/Packages'))
-const Forwards = lazy(() => import('./pages/Forwards'))
-const Traffic = lazy(() => import('./pages/Traffic'))
-const Settings = lazy(() => import('./pages/Settings'))
-const Subscribe = lazy(() => import('./pages/Subscribe'))
-const My = lazy(() => import('./pages/My'))
-const MyNodes = lazy(() => import('./pages/MyNodes'))
-const MyForwards = lazy(() => import('./pages/MyForwards'))
-const Transit = lazy(() => import('./pages/Transit'))
+// guardChunkImport：升级改名后的旧 chunk 加载失败时自动整页刷新一次自愈。
+const Login = lazy(() => guardChunkImport(() => import('./pages/Login')))
+const Dashboard = lazy(() => guardChunkImport(() => import('./pages/Dashboard')))
+const Servers = lazy(() => guardChunkImport(() => import('./pages/Servers')))
+const Nodes = lazy(() => guardChunkImport(() => import('./pages/Nodes')))
+const Users = lazy(() => guardChunkImport(() => import('./pages/Users')))
+const Packages = lazy(() => guardChunkImport(() => import('./pages/Packages')))
+const Forwards = lazy(() => guardChunkImport(() => import('./pages/Forwards')))
+const Traffic = lazy(() => guardChunkImport(() => import('./pages/Traffic')))
+const Settings = lazy(() => guardChunkImport(() => import('./pages/Settings')))
+const Subscribe = lazy(() => guardChunkImport(() => import('./pages/Subscribe')))
+const My = lazy(() => guardChunkImport(() => import('./pages/My')))
+const MyNodes = lazy(() => guardChunkImport(() => import('./pages/MyNodes')))
+const MyForwards = lazy(() => guardChunkImport(() => import('./pages/MyForwards')))
+const Transit = lazy(() => guardChunkImport(() => import('./pages/Transit')))
 import { BrandMark } from './components/ui'
 
 function Loading() {
