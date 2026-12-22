@@ -4774,3 +4774,81 @@ html.dark .lk-db{background:var(--color-fill);box-shadow:none}
 /* 停用节点的 is-light 变体保持整体降噪（压过上面的状态色） */
 .lk-mini-stats.is-light .lk-ms-v{color:#A8ADB5}
 html.dark .lk-mini-stats.is-light .lk-ms-v{color:var(--color-ink-mut)}
+
+/* ===== v0.15.8 全浅配色（用户定稿，card-ui-proposal 侧栏配色对照右版） =====
+   仅浅色模式：本段全部规则挂 :not(.dark)，深色模式逐像素不变。
+   侧栏改浅：底 #FCFCFD、细分隔线 #E6E9EE、字 #3C4149、图标 #7C828B、
+   分组 #A6ACB4；选中态改浅橙胶囊 #FFF0E2 + 橙字 #C7500A（图标 #EA580C，
+   不再整块实心橙渐变、无投影）。内容区背景换瓷白 #FCFBF7（走 --color-app，
+   管理端/门户两域同值）；五类卡片（用户/实例/节点/套餐/中转）填充改微灰
+   #F4F1EA，卡内数据面板（.uc-panel/.svp/.lk-mini-stats/.lk-usage/中转链路框）
+   随卡换暖浅面 #FAF8F2 + 暖线 #E9E5D9（定稿图链路框口径）。表格、弹窗、
+   抽屉等其他白色表面不动；卡片的细边/柔影/色带/进度条等 A 语言不动。 */
+/* -- 内容区瓷白：--color-app 两域同值（body、main.bg-app、row-head 共用此变量） -- */
+html.page-aliyun:not(.dark){--color-app:#FCFBF7}
+html.ux-admin:not(.dark){--color-app:#FCFBF7}
+html:not(.dark) .bg-app{background-color:#FCFBF7}
+/* -- 侧栏：浅底 + 细分隔线（管理端壳与用户门户壳共用 .sidebar-pane，一处覆盖两边） -- */
+html.page-aliyun:not(.dark) .sidebar-pane,
+html.ux-admin:not(.dark) .sidebar-pane{
+  background:#FCFCFD;color:#33373E;border-right:1px solid #E6E9EE;
+}
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-group{color:#A6ACB4;opacity:1}
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-link{color:#3C4149}
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-link svg{color:#7C828B}
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-link:hover{background:#F2F3F5;color:#24272C}
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-link:hover svg{color:#24272C}
+html.ux-admin.page-aliyun:not(.dark) .sidebar-pane .sidebar-link.is-active,
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-link.is-active{
+  background:#FFF0E2;color:#C7500A;font-weight:600;box-shadow:none;
+}
+html.ux-admin.page-aliyun:not(.dark) .sidebar-pane .sidebar-link.is-active svg,
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-link.is-active svg{color:#EA580C}
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-foot{border-top:1px solid #ECEEF1}
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-user{color:#24272C}
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-role{color:#9AA0A6}
+/* 头像标记：原深底口径的橙雾底+桃字（门户）/灰填充（管理端）在浅底上改定稿图的橙渐变白字 */
+html.page-aliyun:not(.dark) .sidebar-pane .user-mark{
+  background:linear-gradient(135deg,#F97316,#EA580C);border-color:transparent;color:#fff;
+}
+/* 退出钮（.btn-ghost.sidebar-logout）：深底的半透明白边改白底细边深字（定稿图口径） */
+html.page-aliyun:not(.dark) .sidebar-pane .btn-ghost,
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-logout{
+  background:#fff;border:1px solid #E5E7EB;color:#4A4F57;
+}
+html.page-aliyun:not(.dark) .sidebar-pane .btn-ghost:hover,
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-logout:hover{
+  background:#F7F8FA;border-color:#E5E7EB;color:#24272C;
+}
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-logout svg{color:#4A4F57}
+html.page-aliyun:not(.dark) .sidebar-pane .sidebar-logout:hover svg{color:#24272C}
+/* -- 五类卡片填充微灰（细边/柔影仍由 v0.15.7 段负责，本段只换填充） -- */
+html.ux-admin:not(.dark) .uc-card,html:not(.dark) .uc-card,
+html.ux-admin:not(.dark) .lk-ecard,html:not(.dark) .lk-ecard,
+html.ux-admin:not(.dark) .pkg-card,html:not(.dark) .pkg-card,
+html.ux-admin:not(.dark) .fwd-card,html:not(.dark) .fwd-card{
+  background:#F4F1EA;
+}
+/* 停用态比启用卡再沉一档（沿用现行「停用另给底色」的口径，换暖灰） */
+html:not(.dark) .lk-ecard.is-off{background:#ECE9E1}
+html:not(.dark) .fwd-card.is-off{background:#ECE9E1!important}
+/* -- 卡内数据面板随卡换暖浅面（定稿图链路框 #FAF8F2/#E9E5D9 口径） -- */
+html:not(.dark) .uc-panel{background:#FAF8F2;border-color:#E9E5D9}
+html:not(.dark) .svp{background:#FAF8F2;border-color:#E9E5D9}
+html:not(.dark) .lk-mini-stats,html:not(.dark) .lk-usage{background:#FAF8F2;border-color:#E9E5D9}
+html:not(.dark) .lk-ecard.is-off .lk-mini-stats{background:#F5F2EA}
+html:not(.dark) .rt-box{background:#FAF8F2!important;border-color:#E9E5D9!important}
+/* -- 卡片 hover 悬浮（用户追加口径）：轻微上浮 3px + 柔影加深，0.2s 平滑过渡；
+      transform 实现不改尺寸、不引起同排错位；仅支持 hover 的设备生效，
+      触控不出现粘滞悬浮态；与本批同口径只作用于浅色模式，深色不动 -- */
+@media (hover:hover){
+  html:not(.dark) .uc-card,html:not(.dark) .lk-ecard,
+  html:not(.dark) .pkg-card,html:not(.dark) .fwd-card{
+    transition:transform .2s ease,box-shadow .2s ease;
+  }
+  html:not(.dark) .uc-card:hover,html:not(.dark) .lk-ecard:not(.is-sorting):hover,
+  html:not(.dark) .pkg-card:hover,html:not(.dark) .fwd-card:hover{
+    transform:translateY(-3px);
+    box-shadow:0 2px 4px rgba(16,24,40,.05),0 26px 44px -16px rgba(16,24,40,.24);
+  }
+}
