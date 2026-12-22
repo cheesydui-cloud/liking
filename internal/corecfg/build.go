@@ -175,6 +175,11 @@ func Build(d *sql.DB, serverID int64) (*Bundle, error) {
 	if raw, err := json.Marshal(rules); err == nil {
 		sum.Write(raw)
 	}
+	guards := collectForwardGuards(ins, clients)
+	b.Apply.ForwardGuards = guards
+	if raw, err := json.Marshal(guards); err == nil {
+		sum.Write(raw)
+	}
 	b.Rev = hex.EncodeToString(sum.Sum(nil))[:16]
 	b.Apply.Rev = b.Rev
 	return b, nil

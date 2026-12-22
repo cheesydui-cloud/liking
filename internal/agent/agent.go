@@ -760,6 +760,9 @@ func (a *Agent) handleApply(ctx context.Context, ws *websocket.Conn, env wsproto
 	if err := json.Unmarshal(env.Payload, &cfg); err != nil {
 		return a.ackApply(ctx, ws, env.ID, "", false, "malformed apply")
 	}
+	if err := validateForwardGuards(cfg); err != nil {
+		return a.ackApply(ctx, ws, env.ID, cfg.Rev, false, err.Error(), detectedCores())
+	}
 	err := a.cores.Apply(cfg)
 	cores := detectedCores()
 	if err != nil {

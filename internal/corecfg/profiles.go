@@ -490,6 +490,9 @@ func Normalize(in *db.Inbound, exit *db.Inbound) error {
 		if port < 1 || port > 65535 {
 			return fmt.Errorf("端口中转目标端口无效")
 		}
+		if err := ValidateForwardDest(host, in.OwnerUserID); err != nil {
+			return err
+		}
 		st["dest_host"] = host
 		st["dest_port"] = port
 		netw := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(st.String("network")), " ", ""))

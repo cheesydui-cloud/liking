@@ -37,6 +37,9 @@ type fakeHeadscale struct {
 	policy      string
 	policySet   int
 	authIDs     map[string]string // authId -> user name to register under
+	// registerDelay widens the panel-side count-then-approve window
+	// so the device-limit race test is deterministic.
+	registerDelay time.Duration
 }
 
 func newFakeHeadscale(t *testing.T) (*fakeHeadscale, string) {
@@ -135,6 +138,9 @@ func newFakeHeadscale(t *testing.T) (*fakeHeadscale, string) {
 		write(w, map[string]any{"node": headscale.Node{ID: headscale.ID(id)}})
 	})
 	mux.HandleFunc("/api/v1/auth/register", func(w http.ResponseWriter, r *http.Request) {
+		if f.registerDelay > 0 {
+			time.Sleep(f.registerDelay)
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		var body struct {
@@ -556,6 +562,63 @@ func TestTSRegisterAuthIDFlow(t *testing.T) {
 	f.s.tsRegisterDevice(rec, f.user.ID, "bogus")
 	if rec.Code == http.StatusOK {
 		t.Fatal("bogus auth id must fail")
+	}
+}
+
+// Regression (Grok audit 2026-12-22): tsRegisterDevice counted live
+// devices and only then approved on Headscale, with nothing
+// serializing the two steps — concurrent registrations for the
+// same user all saw "below the limit" and the device count could
+// exceed tsDeviceLimit. The fake's register delay stretches the
+// count-then-approve window so the race is deterministic: without
+// the registration lock every goroutine below succeeds.
+func TestTSRegisterDeviceConcurrentLimit(t *testing.T) {
+	f := newTSFixture(t)
+	if err := db.SetSetting(f.s.DB, corecfg.SettingTSDeviceLimit, "1"); err != nil {
+		t.Fatal(err)
+	}
+	f.hs.registerDelay = 150 * time.Millisecond
+	name := corecfg.TSHeadscaleUserName(f.user.ID)
+	const n = 8
+	for i := 0; i < n; i++ {
+		f.hs.authIDs[fmt.Sprintf("race-code-%d", i)] = name
+	}
+	codes := make([]int, n)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			rec := httptest.NewRecorder()
+			f.s.tsRegisterDevice(rec, f.user.ID, fmt.Sprintf("race-code-%d", i))
+			codes[i] = rec.Code
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	ok := 0
+	for _, c := range codes {
+		if c == http.StatusOK {
+			ok++
+		}
+	}
+	if ok != 1 {
+		t.Fatalf("exactly one registration may succeed at limit 1, got %d (codes %v)", ok, codes)
+	}
+	devices, err := db.ListTSDevicesByUser(f.s.DB, f.user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := 0
+	for _, dv := range devices {
+		if !dv.Expired {
+			live++
+		}
+	}
+	if live != 1 {
+		t.Fatalf("live devices must stay at the limit 1, got %d", live)
 	}
 }
 

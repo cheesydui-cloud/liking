@@ -112,6 +112,20 @@ type ForwardRule struct {
 	Proto    string `json:"proto"`
 }
 
+// ForwardGuard is one port-forward destination the panel asks the
+// agent to re-validate before a config lands. The panel checks the
+// destination at save time; the guard is the second line of defence
+// on the entry machine itself, so a destination that was edited
+// into the database directly, or a hostname that re-resolves to a
+// blocked address, is still refused at apply time. Strict marks a
+// user-built forward: private and CGNAT addresses are banned on
+// top of the loopback / link-local / unspecified / multicast ban
+// that applies to every forward. Old agents ignore the field.
+type ForwardGuard struct {
+	DestHost string `json:"dest_host"`
+	Strict   bool   `json:"strict,omitempty"`
+}
+
 type ApplyConfig struct {
 	Rev         string          `json:"rev"`
 	Xray        json.RawMessage `json:"xray,omitempty"`
@@ -132,6 +146,11 @@ type ApplyConfig struct {
 	// an empty list, so the agent can clear stale relays. omitempty would hide
 	// that clear. A missing field (old panel) must not be treated as empty.
 	Forwards []ForwardRule `json:"forwards"`
+	// ForwardGuards follows the same convention: a panel that knows
+	// forward guards always sends the field, including an empty
+	// list. A missing field (old panel) means "no guards known",
+	// not "run the checks against nothing".
+	ForwardGuards []ForwardGuard `json:"forward_guards"`
 }
 
 type WireGuardPeer struct {

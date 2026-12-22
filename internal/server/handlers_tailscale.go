@@ -193,6 +193,13 @@ func (s *Server) tsRegisterDevice(w http.ResponseWriter, userID int64, authID st
 		jsonErr(w, http.StatusBadRequest, "管理员还没配置 Tailscale 控制端")
 		return
 	}
+	// Serialize count → approve → refresh as one critical section:
+	// the limit check reads the local device table, which only
+	// reflects a registration after the refresh at the bottom of
+	// this function, so two requests in flight together would both
+	// see room and both get approved past tsDeviceLimit.
+	s.tsRegMu.Lock()
+	defer s.tsRegMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	row, err := s.ensureTSUser(ctx, c, userID)
