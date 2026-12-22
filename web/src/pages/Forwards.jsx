@@ -1311,7 +1311,7 @@ function ForwardsPanel() {
             const on = fw.enabled !== false
             const pill = reachPill(on, reach, fail, '')
             return (
-              <article key={`tf-${fw.id}`} className="card fwd-card" style={{ padding: '14px 16px', background: on ? undefined : '#FAFAFB' }}>
+              <article key={`tf-${fw.id}`} className={`card fwd-card${on ? '' : ' is-off'}`} style={{ padding: '14px 16px', background: on ? undefined : '#FAFAFB' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <span className="machine-name truncate" style={{ fontSize: 'var(--fs-card-title)', minWidth: 0 }} title={title}>{title}</span>
                   <FwdPill tone="info">流量中转</FwdPill>
@@ -1360,7 +1360,7 @@ function ForwardsPanel() {
             const reachDetail = asArray(reach?.hops).map(h => h.error || h.note).filter(Boolean).join(' · ')
             const pill = reachPill(on, reach, fail, st)
             return (
-              <article key={inb.id} className="card fwd-card" style={{ padding: '14px 16px', background: on ? undefined : '#FAFAFB' }}>
+              <article key={inb.id} className={`card fwd-card${on ? '' : ' is-off'}`} style={{ padding: '14px 16px', background: on ? undefined : '#FAFAFB' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <span className="machine-name truncate" style={{ fontSize: 'var(--fs-card-title)', minWidth: 0 }} title={title}>{title}</span>
                   <FwdPill tone="orange">{kindLabel(k)}</FwdPill>

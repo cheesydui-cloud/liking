@@ -4697,3 +4697,80 @@ html.dark .admin-menu button:hover{background:var(--color-fill)}
   .tp-arr{transform:rotate(90deg);line-height:1}
   .tp-total{margin-left:0}
 }
+
+/* ===== v0.15.7 方向 A 卡片语言（用户定稿，card-ui-proposal 方向 A + 进度条修订） =====
+   全站卡片统一：1px 浅灰细边（替 v0.8.1 的 2px 深炭边）+ 柔和投影 + 左侧 3px
+   状态色带 + 卡内间距收紧一档；深炭数据面板（用户卡 .uc-panel、实例卡 .svp、
+   节点卡 .lk-mini-stats）一律改浅底。橙色主色、字段、顺序、功能不动。
+   门户 mp- 卡是另一套已定稿设计语言，不在本段范围。 */
+/* -- 卡壳：细边 + 柔影（选中态橙边由 Users 内联 borderColor 覆盖，不受影响） -- */
+html.ux-admin .uc-card,.uc-card,
+html.ux-admin .lk-ecard,.lk-ecard,
+html.ux-admin .pkg-card,.pkg-card,
+html.ux-admin .fwd-card,.fwd-card{
+  border:1px solid #E4E8EF;
+  box-shadow:0 1px 2px rgba(16,24,40,.04),0 18px 38px -18px rgba(16,24,40,.16);
+}
+.pkg-card{border-radius:16px}
+html.dark .uc-card,html.dark .lk-ecard,html.dark .pkg-card,html.dark .fwd-card{
+  border:1px solid var(--color-line);box-shadow:none;
+}
+/* -- 左侧状态色带：用户卡沿用 --acc（状态派生色）；实例/节点卡在线绿、停用灰；
+      套餐卡已上架绿；中转卡启用绿、停用灰（.is-off 由 Forwards 标记） -- */
+.uc-card::before{top:0;bottom:0;left:0;right:auto;width:3px;height:auto;opacity:1}
+.lk-ecard::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:#34B36B;z-index:1}
+.lk-ecard.is-off::before{background:#C3C9D1}
+.lk-ecard.is-sorting::before{visibility:hidden}
+.pkg-card{position:relative;overflow:hidden}
+.pkg-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:#57B87E;z-index:1}
+.fwd-card{position:relative;overflow:hidden}
+.fwd-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:#57B87E;z-index:1}
+.fwd-card.is-off::before{background:#C3C9D1}
+/* -- 用户卡：间距收紧一档（按钮行 36px 不动，触控高度不缩水） -- */
+.uc-card{padding:14px 18px 0}
+.uc-pkg{margin-top:10px}
+.uc-rows{margin-top:4px}
+.uc-row{padding:7px 2px}
+.uc-ric{width:26px;height:26px}
+.uc-foot{padding:10px 0 12px}
+/* -- 用户卡流量区（UserDataPanel）：浅底面板，只留进度条 + 总流量/已用/剩余 -- */
+.uc-panel{margin-top:10px;background:#F7F8FA;border:1px solid #EDF0F3;border-radius:14px;color:var(--color-ink);padding:12px 14px;display:block;box-shadow:none;min-width:0}
+.uc-bar{height:11px;background:#E8EBEF;margin-top:0;box-shadow:none;overflow:hidden}
+.uc-bar i{box-shadow:none}
+.uc-nums{display:flex;gap:14px;margin-top:10px}
+.uc-nums>div{flex:1;min-width:0}
+.uc-nums div span{color:#A3A9B1}
+.uc-nums div b{color:#1B1E23;white-space:nowrap}
+html.dark .uc-panel{background:var(--color-fill);border-color:var(--color-line)}
+html.dark .uc-bar{background:var(--color-hit)}
+html.dark .uc-nums div b{color:var(--color-ink)}
+/* -- 实例卡数据面板（ServerDataPanel .svp）：深炭改浅底，字段与结构不变 -- */
+.svp{background:#F7F8FA;border:1px solid #EDF0F3;border-radius:14px;color:var(--color-ink);padding:14px 16px;box-shadow:none}
+.svp-use-lab,.svp-use-cap{color:#A3A9B1}
+.svp-use-v,.svp-pct{color:#1B1E23}
+.svp-bar{background:#E8EBEF;box-shadow:none}
+.svp-bar i{box-shadow:none}
+.svp-daily .lk-bars7 i{background:linear-gradient(180deg,#DCA96F,#C08A45)}
+.svp-daily .lk-bars7 i.is-dim{background:#D9DFE7;box-shadow:none}
+.svp-today{color:#A3A9B1}
+.svp-today b{color:#242424}
+html.dark .svp{background:var(--color-fill);border-color:var(--color-line)}
+html.dark .svp-use-v,html.dark .svp-pct{color:var(--color-ink)}
+html.dark .svp-bar{background:var(--color-hit)}
+html.dark .svp-today b{color:var(--color-ink)}
+/* -- 节点卡三格数据块：撤掉深色覆盖，回到浅底基础样式（--lk-panel 浅渐变） -- */
+.lk-mini-stats{background:var(--lk-panel);border:1px solid #EBEEF2;box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}
+.lk-ecard.is-off .lk-mini-stats{background:var(--lk-panel)}
+.lk-ms-k{color:var(--color-ink-mut)}
+.lk-ms-v{color:var(--color-ink)}
+.lk-ms-v.is-ok{color:var(--lk-ok-fg)}
+.lk-ms-v.is-warn{color:var(--lk-warn-fg)}
+.lk-ms-v.is-bad{color:var(--lk-bad-fg)}
+.lk-ms-v.is-mut{color:var(--color-ink-mut)}
+.lk-db{background:#E8ECF0;box-shadow:inset 0 1px 1.5px rgba(16,24,40,.06)}
+.lk-db i.is-up{background:linear-gradient(90deg,#7FB3E8,#4A7FD4)}
+.lk-db i.is-dn{background:linear-gradient(90deg,#F6A55C,#EE7A1E)}
+html.dark .lk-db{background:var(--color-fill);box-shadow:none}
+/* 停用节点的 is-light 变体保持整体降噪（压过上面的状态色） */
+.lk-mini-stats.is-light .lk-ms-v{color:#A8ADB5}
+html.dark .lk-mini-stats.is-light .lk-ms-v{color:var(--color-ink-mut)}

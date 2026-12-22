@@ -10,7 +10,6 @@ import { copyText } from '../lib/copy'
 import { useToast, useDialog, useUser } from '../components/Layout'
 import { Badge, CopyText, DayBars, Drawer, DrawerSection, Empty, Field, FilterTabs, FoxMark, Icon, Kv, Meter, Modal, MoreMenu, PageHead, SearchInput, SkeletonRows, Tip, billedBytes, fmtBps, fmtBytes, fmtDate, fmtDateShort } from '../components/ui'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { daily7Of } from '../lib/cardBits'
 import { UserDataPanel } from '../components/kit/UserDataPanel'
 import { DotMatrix } from '../components/kit/DotMatrix'
 import { Countdown } from '../components/kit/Countdown'
@@ -1341,7 +1340,7 @@ export default function Users() {
                   {Array.isArray(u.allow_ips) && u.allow_ips.length ? <Badge tone="muted">IP 白名单</Badge> : null}
                   {pkg ? <span className="uc-pkg-tag">{cycleTag(pkg)}</span> : null}
                 </div>
-                <UserDataPanel used={used} cap={cap} pct={pct} disabled={disabled} daily={daily7Of(u)} />
+                <UserDataPanel used={used} cap={cap} pct={pct} disabled={disabled} expired={expired} />
                 {hint ? <div className="truncate" style={{ fontSize: 'var(--fs-label)', color: 'var(--color-warn)', marginTop: 10 }} title={hint}>{hint}</div> : null}
                 <div className="uc-rows">
                   <div className="uc-row">
