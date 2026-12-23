@@ -4852,3 +4852,47 @@ html:not(.dark) .rt-box{background:#FAF8F2!important;border-color:#E9E5D9!import
     box-shadow:0 2px 4px rgba(16,24,40,.05),0 26px 44px -16px rgba(16,24,40,.24);
   }
 }
+
+/* ===== v0.15.9 瓷白卡 + 黑细框 + 去色带（用户定稿，card-ui-proposal 瓷白卡-黑细框，
+   并按用户追加原话「卡片都做成瓷白的，不要带绿线」整条移除左侧色带） =====
+   浅色模式：五类卡片填充改瓷白 #FCFBF7（与内容区底完全同色，分层不靠明度差、
+   靠边框），边框改 1px 黑细线 #1F242B（替 v0.15.7 的 1px 浅灰边），柔影按效果图
+   再轻一档；卡内数据面板改极浅灰白 #F6F6F3 + 边线 #EAEAE6（替 v0.15.8 的暖面）；
+   顶部统计小条 .lk-stat 是独立组件，一并对齐（瓷白 + 黑细框 + 同档柔影）。
+   左侧状态色带整条机制移除：四类卡的 ::before 色带在浅色与深色模式都不再
+   渲染，状态表达靠原有的状态点 / 状态文字 / 进度条颜色，不新增替代元素。
+   深色模式除去色带外配色不变；hover 悬浮沿用 v0.15.8 段。 */
+/* -- 去色带（浅色与深色模式都生效）：::before 不再生成 -- */
+.uc-card::before,.lk-ecard::before,.pkg-card::before,.fwd-card::before{content:none}
+/* -- 卡壳：瓷白填充 + 黑细框 + 轻影（仅浅色模式；排序占位卡沿用原占位底） -- */
+html.ux-admin:not(.dark) .uc-card,html:not(.dark) .uc-card,
+html.ux-admin:not(.dark) .lk-ecard:not(.is-sorting),html:not(.dark) .lk-ecard:not(.is-sorting),
+html.ux-admin:not(.dark) .pkg-card,html:not(.dark) .pkg-card,
+html.ux-admin:not(.dark) .fwd-card,html:not(.dark) .fwd-card{
+  background:#FCFBF7;border:1px solid #1F242B;
+  box-shadow:0 1px 2px rgba(16,24,40,.05),0 10px 24px -14px rgba(16,24,40,.12);
+}
+/* 拖拽浮层保留它原有的强投影（上一条会把浮层影压轻） */
+html:not(.dark) .lk-ecard.drag-float{box-shadow:0 18px 32px rgba(16,24,40,.14),0 28px 56px rgba(16,24,40,.16)}
+/* 停用态不再另给沉色底：全部卡片同为瓷白，停用靠文字与状态元素区分 */
+html:not(.dark) .lk-ecard.is-off:not(.is-sorting){background:#FCFBF7}
+html:not(.dark) .fwd-card.is-off{background:#FCFBF7!important}
+/* -- 卡内数据面板：极浅灰白（仅浅色模式；停用面板再沉半档，沿用旧口径的层级差） -- */
+html:not(.dark) .uc-panel{background:#F6F6F3;border-color:#EAEAE6}
+html:not(.dark) .svp{background:#F6F6F3;border-color:#EAEAE6}
+html:not(.dark) .lk-mini-stats,html:not(.dark) .lk-usage{background:#F6F6F3;border-color:#EAEAE6}
+html:not(.dark) .lk-ecard.is-off .lk-mini-stats{background:#EFEFEA}
+html:not(.dark) .rt-box{background:#F6F6F3!important;border-color:#EAEAE6!important}
+/* -- 顶部统计小条：独立组件，同口径对齐（仅浅色模式） -- */
+html:not(.dark) .lk-stat{background:#FCFBF7;border:1px solid #1F242B;box-shadow:0 1px 2px rgba(16,24,40,.05),0 10px 24px -14px rgba(16,24,40,.12)}
+/* -- hover 阴影加深（沿用 v0.15.8 口径）：本段卡壳影与 v0.15.8 段 hover 规则
+      特异性同级且位置在后，会把 hover 影压回静止影，故在此以更高特异性重申；
+      上浮 transform 仍由 v0.15.8 段负责 -- */
+@media (hover:hover){
+  html.ux-admin:not(.dark) .uc-card:hover,html:not(.dark) .uc-card:hover,
+  html.ux-admin:not(.dark) .lk-ecard:not(.is-sorting):hover,html:not(.dark) .lk-ecard:not(.is-sorting):hover,
+  html.ux-admin:not(.dark) .pkg-card:hover,html:not(.dark) .pkg-card:hover,
+  html.ux-admin:not(.dark) .fwd-card:hover,html:not(.dark) .fwd-card:hover{
+    box-shadow:0 2px 4px rgba(16,24,40,.05),0 26px 44px -16px rgba(16,24,40,.24);
+  }
+}
